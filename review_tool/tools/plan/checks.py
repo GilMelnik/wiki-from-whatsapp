@@ -2,19 +2,29 @@
 
 Each warning is ``{code, ids, text, tone}`` with an English sentence that names the items by
 title and says what to do; ``tone`` is ``warning``, or ``info`` for a page a little outside the
-usual size that may well be right. They are advice; nothing is refused because of them.
+usual size that may well be right. They are advice; nothing is refused because of them here.
+
+The page list's size: the assignment (step 7) sends every page's title and scope in one
+classifier question, and refuses to run when its largest request does not fit the classifier's
+limits (``step_7_assign.asker``, an estimate by characters). The same check is shown here:
+nothing while there is room, ``info`` once the list fills ``plan.review.page_list_nearly_full``
+of the limit, ``warning`` (step 7 will refuse) when it is over.
 """
 
 from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from review_tool.tools.plan.sizes import FOLD, GUIDE, LARGE, SMALL, SPLIT
+from step_5_same_complaint.claim_records import Record
 from step_6_plan.model import PLAN_CONFIG, iter_nodes
 from step_6_plan.operation_requests import quote
+from step_7_assign.asker import largest_request
+from step_7_assign.rules import ASSIGN_CONFIG
+from utils.llm_client import Classifier
 
 _PARENTHESIZED = re.compile(r"\([^)]*\)")
 _NOT_A_LETTER = re.compile(r"[^\w\s]")
@@ -112,6 +122,30 @@ def _budget(plan: dict[str, Any]) -> list[dict[str, Any]]:
                      "a new page or a split first needs another page merged or deleted."}]
 
 
+def _page_list_size(plan: dict[str, Any], claims: Collection[Record] | None) -> list[dict[str, Any]]:
+    """The page list against the classifier's limit (see the module docstring); nothing without
+    claim records (no longest claim to measure with)."""
+
+    if not claims:
+        return []
+    fit = Classifier.for_stage(ASSIGN_CONFIG["stage"]).request_fit(*largest_request(plan, claims))
+    if fit.tokens is None or fit.limit is None:
+        return []
+    numbers = (f"about {fit.tokens} of the {fit.limit} tokens the classifier takes "
+               f"({fit.limit_key}), by estimate with the longest claim")
+    if not fit.fits:
+        return [{"code": "page_list_too_long", "ids": [], "tone": "warning",
+                 "text": f"The page list is too long for the classifier: the assignment's largest "
+                         f"request comes to {numbers}. Step 7 will refuse to run. Shorten the "
+                         "longest scopes, or merge pages."}]
+    if fit.tokens < fit.limit * PLAN_CONFIG["review"]["page_list_nearly_full"]:
+        return []
+    return [{"code": "page_list_nearly_full", "ids": [], "tone": "info",
+             "text": f"The page list is nearly as long as the classifier takes: {numbers}. A new "
+                     "page or a longer scope may push it over, and then step 7 refuses to run; "
+                     "keep scopes short."}]
+
+
 _SIZE_ADVICE = {
     FOLD: ("warning", f"fewer than {GUIDE['fold_below']}: the size guide makes a subject this small "
                       "a section of a neighbouring page. Merge it into the page it belongs with, or "
@@ -145,13 +179,14 @@ def _sizes(plan: dict[str, Any], sizes: Mapping[str, Mapping[str, Any]] | None) 
 def plan_warnings(
     plan: dict[str, Any],
     *,
-    short_ids: set[str] | None,
+    claims: Mapping[str, Record] | None,
     sizes: Mapping[str, Mapping[str, Any]] | None,
 ) -> list[dict[str, Any]]:
-    """Every warning about ``plan``. ``short_ids`` = the claim records' ids (``None`` when there
-    are no claim records yet); ``sizes`` = ``sizes.page_sizes`` (``None`` before step 7 has
-    run)."""
+    """Every warning about ``plan``. ``claims`` = the claim records by short id (``None`` when
+    there are no claim records yet); ``sizes`` = ``sizes.page_sizes`` (``None`` before step 7
+    has run)."""
 
+    short_ids = set(claims) if claims is not None else None
     found = [
         *_budget(plan),
         *_label_like_page(plan),
@@ -160,4 +195,6 @@ def plan_warnings(
         *_lonely_kinds(plan),
         *_pages_without_examples(plan, short_ids),
     ]
-    return [*({"tone": "warning", **warning} for warning in found), *_sizes(plan, sizes)]
+    return [*({"tone": "warning", **warning} for warning in found),
+            *_page_list_size(plan, claims.values() if claims is not None else None),
+            *_sizes(plan, sizes)]

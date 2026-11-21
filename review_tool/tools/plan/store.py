@@ -177,7 +177,7 @@ class PlanStore:
                 "coverage": coverage,
                 "warnings": plan_warnings(
                     plan,
-                    short_ids=set(self.claims) if self.claims is not None else None,
+                    claims=self.claims,
                     sizes=self.view.summary()["sizes"] if self.assignments.usable else None,
                 ),
                 "newer_claims": self._newer_claims(),
