@@ -20,7 +20,7 @@ from step_5_same_complaint.claim_records import (
 from step_11_site.entity_tags import TAG, TAG_KIND, TAGS_CONFIG
 from tests.claim_fixtures import claim_record
 from tests.schema_check import schema_errors
-from tests.site_fixtures import build_html, make_page, make_site_plan, run_site
+from tests.site_fixtures import build_html, make_page, make_site_plan, run_site, strip_anchors
 from utils.config import PROJECT_ROOT, section
 from utils.okf import parse_page
 
@@ -54,7 +54,7 @@ def _inputs() -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[Record]]:
 
 
 def _read(docs: Path, rel: str) -> tuple[dict[str, Any], str]:
-    text = (docs / rel).read_text(encoding="utf-8")
+    text = strip_anchors((docs / rel).read_text(encoding="utf-8"))
     _, block, body = text.split("---\n", 2)
     return yaml.safe_load(block), body.strip()
 

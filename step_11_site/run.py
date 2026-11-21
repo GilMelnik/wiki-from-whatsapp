@@ -28,8 +28,16 @@ of the latest one), then writes:
 - ``docs/wiki_index.json``: the MCP index (contract C11);
 - ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``;
   every section heading carries a copy-link icon (the ``toc`` permalink, named by
-  ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link) and
-  gets a readable anchor made of its own words (the hook ``heading_hook.py``).
+  ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link);
+- ``heading_anchors.json`` (step 11's data folder): every h2–h4 heading of the pages above has
+  a short English anchor, written once by a model and stored there for good
+  (``step_11_site.heading_anchors``; the call: ``step_11_site.anchor_writer``). Only the
+  headings that are new ask the model, all in ONE resumable batch (``--sync``: one plain call
+  per page); a build with none makes no call. The anchor goes into the heading's line in
+  ``docs/`` (``## כותרת {#choosing-a-donor}``), so the section's link is
+  ``…/<page>/#choosing-a-donor``; a heading left without one stops the build
+  (``MissingAnchor``, naming the page and the heading) before anything is written, and the
+  mkdocs hook ``heading_hook.py`` refuses to build a page that has one.
 
 The step owns ``docs/``: files it did not write are removed, except the top-level entries in
 ``site.keep``. A file whose content is unchanged is not rewritten, so a re-run on unchanged
@@ -59,13 +67,16 @@ from step_5_same_complaint.release import withheld_ids
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, sentence_split
 from step_11_site import agent_hook, heading_hook, hebrew_search
 from step_11_site.agent_pages import AgentPages
+from step_11_site.anchor_writer import AnchorWriter
 from step_11_site.content import INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site
 from step_11_site.entity_tags import TagInputs, load_decisions
+from step_11_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
 from step_11_site.info_pages import STATEMENT_CONFIG
 from step_11_site.index import index_text
 from step_11_site.process_numbers import PipelineFiles, ProcessNumbers
 from step_11_site.rtl import HEBREW_CSS
-from utils.config import PROJECT_ROOT, section
+from utils.config import LLM_CONFIG, PROJECT_ROOT, section
+from utils.llm_client import LLMClient
 from utils.logging_setup import setup_step_logging
 from utils.paths import (
     DOCS_DIR,
@@ -130,7 +141,10 @@ def build_config(
             "terms_footer_text": SITE_CONFIG["terms"]["footer_link_text"],
             "accessibility": {**STATEMENT_CONFIG, "path": STATEMENT_CONFIG["file"].removesuffix(".md") + "/"},
             "agent_markdown": {key: AGENT_CONFIG[key] for key in ("dir", "twin_file")},
-            "heading_links": {key: HEADING_LINKS[key] for key in ("slugify", "copied", "copy_failed", "message_seconds", "icon")},
+            "heading_links": {
+                **{key: HEADING_LINKS[key] for key in ("copied", "copy_failed", "message_seconds", "icon")},
+                "anchors": {key: ANCHORS_CONFIG[key] for key in ("levels", "pattern")},
+            },
         },
         "extra_css": [HEBREW_CSS],
         "exclude_docs": f"/{AGENT_CONFIG['dir']}/",
@@ -193,6 +207,24 @@ def _load(path: Path, what: str) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _anchored(files: dict[str, str], anchors_path: Path, llm: LLMClient | None, use_batch: bool) -> dict[str, str]:
+    """``files`` with the stored English anchor in every section heading; the anchors of new
+    headings are asked from the model first and stored (``heading_anchors.json``)."""
+    anchors = HeadingAnchors(anchors_path, files)
+    written: dict[str, list[str]] = {}
+    model = LLM_CONFIG["stages"][ANCHORS_CONFIG["stage"]]["model"]
+    if anchors.asks:
+        llm = llm or LLMClient.for_stage(ANCHORS_CONFIG["stage"], logger=logger,
+                                         max_tokens=ANCHORS_CONFIG["max_output_tokens"])
+        batch = use_batch and ANCHORS_CONFIG["batch"] and llm.supports_batch()
+        written = AnchorWriter(llm, logger, batch=batch).write(anchors.asks)
+        model = llm.model
+    records = anchors.records(written)
+    if anchors.save(records, model):
+        logger.info(f"heading anchors stored in {anchors_path}: {len(anchors.asks)} pages had new headings")
+    return {**files, **anchors.files(records)}
+
+
 def run(
     *,
     plan_path: Path | None = None,
@@ -203,8 +235,15 @@ def run(
     mkdocs_path: Path = MKDOCS_PATH,
     decisions_path: Path = ENTITY_TAG_DECISIONS_PATH,
     numbers_files: PipelineFiles = PipelineFiles(),
+    anchors_path: Path = HEADING_ANCHORS_PATH,
+    use_batch: bool = True,
+    llm: LLMClient | None = None,
 ) -> dict[str, Any]:
     """Build the site into ``docs_dir`` + ``mkdocs_path``; nothing is written if an input fails.
+
+    The section headings take their anchors from ``anchors_path``; the new ones are asked from
+    ``llm`` (default: the client of ``site.heading_links.anchors.stage``, built only when a
+    heading is new) in one batch, or with ``use_batch=False`` (``--sync``) one call per page.
 
     The about page's numbers are counted from ``numbers_files`` (strict: ``MissingNumber`` when
     a file is missing), whose plan, pages, conversations and claim sources are always the ones
@@ -226,7 +265,8 @@ def run(
     counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
                 load_decisions(decisions_path), ProcessNumbers(counted, strict=True))
-    files = {**site.files, **AgentPages(site).files(), WIKI_INDEX_FILE: index_text(site, docs_dir / WIKI_INDEX_FILE)}
+    files = {**_anchored(site.files, anchors_path, llm, use_batch), **AgentPages(site).files(),
+             WIKI_INDEX_FILE: index_text(site, docs_dir / WIKI_INDEX_FILE)}
     config = build_config(
         site.nav,
         docs_dir=docs_dir,
@@ -274,9 +314,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Step 11: build docs/ and mkdocs.yml.")
     parser.add_argument("--docs-dir", type=Path, default=DOCS_DIR, help="the folder step 11 owns")
     parser.add_argument("--mkdocs-file", type=Path, default=MKDOCS_PATH, help="mkdocs.yml to write")
+    parser.add_argument("--sync", action="store_true",
+                        help="ask the anchors of new headings one page at a time instead of through the batch API")
     args = parser.parse_args(argv)
     setup_step_logging(STEP_11)
-    run(docs_dir=args.docs_dir, mkdocs_path=args.mkdocs_file)
+    run(docs_dir=args.docs_dir, mkdocs_path=args.mkdocs_file, use_batch=not args.sync)
 
 
 if __name__ == "__main__":

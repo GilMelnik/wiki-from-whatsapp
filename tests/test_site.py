@@ -15,13 +15,16 @@ from step_11_site.hebrew_search import prefix_variants
 from step_11_site.run import run, sync_docs
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.site_fixtures import (
+    ANCHORS_FILE,
     FIRST_MESSAGE,
     IDS,
+    FakeAnchors,
     issues_of,
     make_page,
     make_site_plan,
     make_threads,
     run_site,
+    strip_anchors,
     write_count_inputs,
 )
 from utils.paths import Artifact
@@ -51,7 +54,7 @@ def built(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
 
 
 def _read(docs: Path, name: str) -> tuple[dict[str, Any], str]:
-    return parse_page((docs / name).read_text(encoding="utf-8"))
+    return parse_page(strip_anchors((docs / name).read_text(encoding="utf-8")))
 
 
 def test_nav_follows_the_tree_and_skips_categories_without_published_pages(
@@ -183,7 +186,8 @@ def test_home_dates_follow_the_edited_threads_file_when_there_is_one(
     monkeypatch.setattr("utils.paths.THREADS", Artifact(original, edited))
     inputs = {"plan_path": tmp_path / "plan.json", "pages_path": tmp_path / "wiki_pages.json",
               "sources": write_claim_inputs(claim_records(4), tmp_path),
-              "numbers_files": write_count_inputs(tmp_path / "counted")}
+              "numbers_files": write_count_inputs(tmp_path / "counted"),
+              "anchors_path": tmp_path / ANCHORS_FILE, "llm": FakeAnchors()}
     run(**inputs, docs_dir=tmp_path / "docs", mkdocs_path=tmp_path / "mkdocs.yml")
     assert _read(tmp_path / "docs", "index.md")[1].split("\n\n")[0] == _home_sentence("ינואר 2020", "פברואר 2020", "about.md")
     edited.write_text(json.dumps(make_threads("2021-03-01T10:00:00", "2021-04-01T10:00:00")), encoding="utf-8")

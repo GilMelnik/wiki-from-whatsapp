@@ -16,7 +16,8 @@
       "update": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "medium"},
       "proofread": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "entity_judge": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
-      "same_complaint": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"}
+      "same_complaint": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
+      "heading_anchors": {"provider": "anthropic", "model": "claude-sonnet-5-5", "thinking_param": "low"}
     },
     "batch_poll_interval": 30.0,
     "max_tokens_ceiling": 16384,
@@ -576,8 +577,14 @@
         "copy_failed": "לא ניתן היה להעתיק. הקישור לסעיף מופיע בשורת הכתובת.",
         "message_seconds": 4,
         "icon": "material/link-variant",
-        "slugify": {
-          "case": "lower"
+        "anchors": {
+          "stage": "heading_anchors",
+          "max_chars": 50,
+          "max_output_tokens": 4000,
+          "batch": true,
+          "file": "heading_anchors.json",
+          "levels": [2, 3, 4],
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
         }
       },
       "references": {
@@ -710,7 +717,9 @@
             "title": "בניית האתר וגישה לסוכני AI",
             "text": "הדפים הופכים לאתר סטטי עם חיפוש שמותאם לעברית. כל דף זמין גם כ-Markdown, יש קובץ `llms.txt`, ושרת MCP מאפשר לעוזרי AI לחפש בוויקי ולקרוא ממנו.",
             "numbers": "נוספו {entity_tags} תגיות של ספקים, מקומות וגופים.",
-            "models": [],
+            "models": [
+              "llm_client.stages.heading_anchors.model"
+            ],
             "reviewed": false
           }
         ]
