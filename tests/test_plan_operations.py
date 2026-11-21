@@ -89,10 +89,13 @@ def test_rename_keeps_ids_and_syncs_the_tree(plan: dict) -> None:
     assert ops.rename(new, "usa", "ארה״ב").plan["labels"]["usa"]["title_he"] == "ארה״ב"
 
 
-def test_edit_fields_and_scope_change_asks_for_reassignment(plan: dict) -> None:
-    edit = ops.edit(plan, "costs", {"description": "חדש", "aliases": {"he": ["א"], "en": ["b"]}})
+def test_edit_fields_and_a_wording_change_asks_for_reassignment(plan: dict) -> None:
+    edit = ops.edit(plan, "costs", {"aliases": {"he": ["א"], "en": ["b"]}})
     assert edit.reassign == ()
+    edit = ops.edit(edit.plan, "costs", {"description": "חדש"})  # the classifier reads it
+    assert edit.reassign == ("costs",)
     assert find_node(edit.plan, "costs")[0]["description"] == "חדש"
+    assert ops.edit(edit.plan, "costs", {"description": "חדש"}).reassign == ()  # unchanged
     edit = ops.edit(edit.plan, "costs", {"scope": "צר יותר"})
     assert edit.reassign == ("costs",)
     assert ops.edit(plan, "usa", {"kind": "region"}).plan["labels"]["usa"]["kind"] == "region"

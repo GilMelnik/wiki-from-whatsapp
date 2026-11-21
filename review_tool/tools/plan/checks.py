@@ -4,11 +4,13 @@ Each warning is ``{code, ids, text, tone}`` with an English sentence that names 
 title and says what to do; ``tone`` is ``warning``, or ``info`` for a page a little outside the
 usual size that may well be right. They are advice; nothing is refused because of them here.
 
-The page list's size: the assignment (step 7) sends every page's title and scope in one
-classifier question, and refuses to run when its largest request does not fit the classifier's
-limits (``step_7_assign.asker``, an estimate by characters). The same check is shown here:
-nothing while there is room, ``info`` once the list fills ``plan.review.page_list_nearly_full``
-of the limit, ``warning`` (step 7 will refuse) when it is over.
+The page list's size: the assignment (step 7) first sends every page's title and one-sentence
+description in one classifier question (the shortlist question), then the full scopes of the
+few closest pages, and refuses to run when its largest requests do not fit the classifier's
+limits (``step_7_assign.asker.Asker.size_checks``, an estimate by characters). The same checks
+are shown here, for the request fullest against its limit: nothing while there is room,
+``info`` once it fills ``plan.review.page_list_nearly_full`` of the limit, ``warning`` (step 7
+will refuse) when it is over; the text names the longest descriptions or scopes.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from review_tool.tools.plan.sizes import FOLD, GUIDE, LARGE, SMALL, SPLIT
 from step_5_same_complaint.claim_records import Record
 from step_6_plan.model import PLAN_CONFIG, iter_nodes
 from step_6_plan.operation_requests import quote
-from step_7_assign.asker import largest_request
+from step_7_assign.asker import Asker
 from step_7_assign.rules import ASSIGN_CONFIG
 from utils.llm_client import Classifier
 
@@ -123,27 +125,31 @@ def _budget(plan: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _page_list_size(plan: dict[str, Any], claims: Collection[Record] | None) -> list[dict[str, Any]]:
-    """The page list against the classifier's limit (see the module docstring); nothing without
-    claim records (no longest claim to measure with)."""
+    """Step 7's largest requests against the classifier's limit (see the module docstring);
+    nothing without claim records (no longest claim to measure with)."""
 
     if not claims:
         return []
-    fit = Classifier.for_stage(ASSIGN_CONFIG["stage"]).request_fit(*largest_request(plan, claims))
-    if fit.tokens is None or fit.limit is None:
+    checks = [check for check in
+              Asker(plan, Classifier.for_stage(ASSIGN_CONFIG["stage"])).size_checks(claims)
+              if check.fit.tokens is not None and check.fit.limit is not None]
+    if not checks:
         return []
-    numbers = (f"about {fit.tokens} of the {fit.limit} tokens the classifier takes "
-               f"({fit.limit_key}), by estimate with the longest claim")
+    check = max(checks, key=lambda found: found.fit.tokens / found.fit.limit)
+    fit = check.fit
+    request = (f"the assignment's largest {check.name} ({check.holds}) comes to about "
+               f"{fit.tokens} of the {fit.limit} tokens the classifier takes ({fit.limit_key}), "
+               "by estimate with the longest claim")
     if not fit.fits:
         return [{"code": "page_list_too_long", "ids": [], "tone": "warning",
-                 "text": f"The page list is too long for the classifier: the assignment's largest "
-                         f"request comes to {numbers}. Step 7 will refuse to run. Shorten the "
-                         "longest scopes, or merge pages."}]
+                 "text": f"The page list is too long for the classifier: {request}. Step 7 will "
+                         f"refuse to run. {check.advice}"}]
     if fit.tokens < fit.limit * PLAN_CONFIG["review"]["page_list_nearly_full"]:
         return []
     return [{"code": "page_list_nearly_full", "ids": [], "tone": "info",
-             "text": f"The page list is nearly as long as the classifier takes: {numbers}. A new "
-                     "page or a longer scope may push it over, and then step 7 refuses to run; "
-                     "keep scopes short."}]
+             "text": f"The page list is nearly as long as the classifier takes: {request}. A new "
+                     "page or a longer text may push it over, and then step 7 refuses to run. "
+                     f"{check.advice}"}]
 
 
 _SIZE_ADVICE = {

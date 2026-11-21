@@ -23,10 +23,10 @@ from tests.plan_fixtures import PAGE_IDS, FakeClassifier, FakeLLM, make_proposal
 from utils.paths import Artifact
 
 # sha256 of the (task, system, user) of the plan, retry and revision calls below, taken on
-# task/75-plan-real-size when the prompt stated the page ceiling and the shorter scope, with the
-# size guide rescaled to single claims (plan.prompt_version 4): any change to the full-list
-# prompt must bump that version.
-FULL_LIST_PROMPTS_SHA256 = "7d1323be8281d42126c24b9ef45e024494735ce1c53283fe1d2017168af6ec1d"
+# task/77-two-step-assign when the prompt dropped the page ceiling and the scope length again
+# and said that the classifier narrows the pages down by their descriptions first
+# (plan.prompt_version 5): any change to the full-list prompt must bump that version.
+FULL_LIST_PROMPTS_SHA256 = "6134d243dc55655fb389517af5a3c17274ae5b07e960eb75b8daf7e17c39072f"
 
 
 def _spread_pick(state: str) -> dict[str, float]:

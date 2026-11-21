@@ -1,92 +1,143 @@
 """Step 7's classifier requests: the questions of one plan, asked for many claims at once.
 
-Each claim is asked the page question (``step_6_plan.coverage.page_question``: every page's id,
-title and scope in one ``choice`` question) and its label questions, at most
-``assign.max_label_questions`` of them per request, so a claim with more labels to answer
-gets more requests (only the first holds the page question). Screening for new or re-scoped
-pages asks one yes/no question per page, in chunks of the same size.
+A claim whose page is asked is placed in the two steps of ``step_6_plan.coverage.Placer``, the
+same placement as the plan's coverage check:
+
+- request one: the shortlist question (every page's id, title and one-sentence description,
+  plus "none") and the claim's label questions, at most ``assign.max_label_questions`` of them
+  per request, so a claim with more labels to answer gets more requests (only the first holds
+  the shortlist question; the labels do not depend on the shortlist);
+- request two: the page question (title + full scope, plus "none") over the
+  ``assign.shortlist.size`` pages the first answer found most probable, most probable first.
+  Its probabilities decide (``step_7_assign.rules.decide_pages``).
+
+A plan with no more pages than the shortlist size asks the page question over all its pages in
+request one, and there is no request two. A claim asked only labels gets request one without a
+page question. Screening for new or re-scoped pages asks one yes/no question per page, in
+chunks of ``assign.max_label_questions``.
 
 The classifier takes a limited size per question and per request (``Classifier.request_fit``,
-an estimate by characters). The largest request a run can send is the longest claim with the
-page question and the largest chunk of label questions (``largest_request``); a run checks it
-before anything is sent and refuses with ``size_refusal``'s message when it does not fit.
+an estimate by characters). ``Asker.size_checks`` measures the largest request of each kind a
+run can send: request one with the longest claim, the first question and the largest chunk of
+label questions; request two with the longest claim and the page question over the
+``shortlist.size`` pages with the longest scopes. A run checks them before anything is sent and
+refuses with ``size_refusal``'s message, which names the page texts to shorten, when one does
+not fit.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from step_5_same_complaint.claim_records import Record as Claim
-from step_6_plan.coverage import claim_state, longest_state, page_question
-from step_6_plan.model import PLAN_CONFIG
+from step_6_plan.coverage import (
+    SHORTLIST,
+    Placer,
+    Requests,
+    claim_state,
+    longest_state,
+    page_question,
+)
 from step_7_assign.rules import ASSIGN_CONFIG, item_id, kept, label_question, screen_question
 from utils.llm_client import Classifier, Question, RequestFit
 
-Requests = list[tuple[str, list[Question]]]
+@dataclass(frozen=True)
+class SizeCheck:
+    """The largest request of one kind (``name``: "request one" / "request two"; ``holds``:
+    what it holds) against the classifier's limits, and what to shorten when it does not fit
+    (``advice``, naming the longest page texts by id and length)."""
+
+    name: str
+    holds: str
+    fit: RequestFit
+    advice: str
 
 
 def _chunks(items: Sequence[Question], size: int) -> list[Sequence[Question]]:
     return [items[start:start + size] for start in range(0, len(items), size)] or [()]
 
 
-def largest_request(plan: Mapping[str, Any], claims: Iterable[Claim]) -> tuple[str, list[Question]]:
-    """The largest request a run over ``plan`` can send: the longest claim state with the page
-    question and the chunk of label questions with the most characters."""
+def _longest(plan: Mapping[str, Any], field: str) -> list[tuple[str, int]]:
+    """The ``assign.shortlist.size`` pages with the longest ``field``, longest first, as
+    ``(page_id, characters)``."""
 
-    labels = [label_question(lid, label) for lid, label in plan["labels"].items()]
-    chunk = max(_chunks(labels, ASSIGN_CONFIG["max_label_questions"]),
-                key=lambda questions: sum(len(question.text) for question in questions))
-    return longest_state(claims), [page_question(dict(plan)), *chunk]
+    lengths = [(pid, len(page[field])) for pid, page in plan["pages"].items()]
+    return sorted(lengths, key=lambda item: -item[1])[:SHORTLIST["size"]]
 
 
-def size_refusal(fit: RequestFit, plan: Mapping[str, Any]) -> str | None:
-    """Why the largest request (``largest_request``) cannot be sent, with what to change;
-    ``None`` when it fits."""
+def _listed(longest: Iterable[tuple[str, int]]) -> str:
+    return ", ".join(f"{pid} ({length} characters)" for pid, length in longest)
 
-    if fit.fits:
+
+def size_refusal(checks: Iterable[SizeCheck]) -> str | None:
+    """Why a run cannot send its largest requests (``Asker.size_checks``), with what to
+    shorten; ``None`` when they all fit."""
+
+    over = [check for check in checks if not check.fit.fits]
+    if not over:
         return None
-    longest = sorted(((len(page["scope"]), pid) for pid, page in plan["pages"].items()
-                      if len(page["scope"]) > PLAN_CONFIG["scope_chars"]), reverse=True)
-    scopes = (", ".join(f"{pid} ({length} characters)" for length, pid in longest)
-              if longest else f"none is over plan.scope_chars ({PLAN_CONFIG['scope_chars']})")
-    return (
-        f"Assignment refused before any classifier call: its largest request (the longest "
-        f"claim, the page question and the largest chunk of label questions) comes to about "
-        f"{fit.tokens} tokens by estimate in {fit.part}, over {fit.limit_key} ({fit.limit}). "
-        f"The page question lists all {len(plan['pages'])} pages with their scopes: shorten "
-        "the longest scopes or merge pages in the plan tool (python -m review_tool --tool "
-        f"plan); with many labels, lower assign.max_label_questions. Scopes longer than "
-        f"plan.scope_chars, longest first: {scopes}."
+    found = " ".join(
+        f"Its largest {check.name} ({check.holds}) comes to about {check.fit.tokens} tokens by "
+        f"estimate in {check.fit.part}, over {check.fit.limit_key} ({check.fit.limit}). "
+        f"{check.advice}"
+        for check in over
     )
+    return (f"Assignment refused before any classifier call. {found} Edit the plan in the plan "
+            "tool (python -m review_tool --tool plan).")
 
 
-class Asker:
+class Asker(Placer):
     """The classifier questions of one plan, asked for many claims at once."""
 
     def __init__(self, plan: Mapping[str, Any], classifier: Classifier) -> None:
-        self.plan = plan
-        self.classifier = classifier
-        self.page_question = page_question(dict(plan))
+        super().__init__(plan, classifier)
         self.label_questions = {lid: label_question(lid, label)
                                 for lid, label in plan["labels"].items()}
-        self.requests = 0
 
-    def _classify(self, items: Requests, task: str) -> list[list[Any]]:
-        self.requests += len(items)
-        return self.classifier.classify_many(items, task=task) if items else []
+    def size_checks(self, claims: Iterable[Claim]) -> list[SizeCheck]:
+        """Request one and (when the plan shortlists) request two at their largest, with the
+        longest of ``claims``; see the module docstring."""
+
+        state = longest_state(claims)
+        chunk = max(_chunks(list(self.label_questions.values()),
+                            ASSIGN_CONFIG["max_label_questions"]),
+                    key=lambda questions: sum(len(question.text) for question in questions))
+        first = "shortlist" if self.shortlisting else "page"
+        checks = [SizeCheck(
+            "request one",
+            f"the longest claim, the {first} question with every page's title and "
+            f"{self.first_field}, and the largest chunk of label questions",
+            self.classifier.request_fit(state, [self.first_question, *chunk]),
+            f"Shorten the longest page {self.first_field}s or merge pages; with many labels, "
+            f"lower assign.max_label_questions. The longest {self.first_field}s: "
+            f"{_listed(_longest(self.plan, self.first_field))}.",
+        )]
+        if self.shortlisting:
+            longest = _longest(self.plan, "scope")
+            checks.append(SizeCheck(
+                "request two",
+                f"the longest claim and the page question over the {len(longest)} pages with "
+                "the longest scopes",
+                self.classifier.request_fit(
+                    state, [page_question(self.plan, [pid for pid, _ in longest])]),
+                f"Shorten the longest scopes. The longest scopes: {_listed(longest)}.",
+            ))
+        return checks
 
     def items(self, claims: Mapping[str, Claim], page_ids: Collection[str],
               labels: Mapping[str, Sequence[str]]) -> tuple[Requests, list[str]]:
-        """The requests ``ask`` sends for these arguments, and the short id each one is for."""
+        """The first requests ``ask`` sends for these arguments (request one, in label
+        chunks), and the short id each one is for."""
 
         items: Requests = []
         owners: list[str] = []
         for short_id, claim in claims.items():
             wanted = [self.label_questions[lid] for lid in labels.get(short_id, ())]
             for index, chunk in enumerate(_chunks(wanted, ASSIGN_CONFIG["max_label_questions"])):
-                questions = [*([self.page_question] if index == 0 and short_id in page_ids else []),
-                             *chunk]
+                first = [self.first_question] if index == 0 and short_id in page_ids else []
+                questions = [*first, *chunk]
                 if questions:
                     items.append((claim_state(claim), questions))
                     owners.append(short_id)
@@ -94,19 +145,25 @@ class Asker:
 
     def ask(self, claims: Mapping[str, Claim], page_ids: Collection[str],
             labels: Mapping[str, Sequence[str]]) -> dict[str, dict[str, Any]]:
-        """Ask the page question of the claims in ``page_ids`` and the label questions in
-        ``labels[short_id]``; returns ``{short_id: {"p"?: kept page probs, "label_p": {...}}}``
-        (``label_p`` holds every asked label, below the floor as 0.0 so it can be removed)."""
+        """Place the claims in ``page_ids`` (both steps) and ask the label questions in
+        ``labels[short_id]``; returns ``{short_id: {"p"?: kept page probs of the deciding
+        question, "label_p": {...}}}`` (``label_p`` holds every asked label, below the floor
+        as 0.0 so it can be removed)."""
 
         items, owners = self.items(claims, page_ids, labels)
         results: dict[str, dict[str, Any]] = {}
-        for short_id, (_, questions), answers in zip(owners, items, self._classify(items, "assign")):
+        first: dict[str, Mapping[str, float]] = {}
+        for short_id, (_, questions), answers in zip(owners, items, self.classify(items, "assign")):
             result = results.setdefault(short_id, {"label_p": {}})
             for question, answer in zip(questions, answers):
-                if question is self.page_question:
-                    result["p"] = kept(answer.probabilities, self.plan["pages"])
+                if question is self.first_question:
+                    first[short_id] = answer.probabilities
                 else:
                     result["label_p"][item_id(question)] = answer.probabilities
+        states = [claim_state(claims[short_id]) for short_id in first]
+        for short_id, probabilities in zip(first, self.decide(states, list(first.values()),
+                                                              "assign")):
+            results[short_id]["p"] = kept(probabilities, self.plan["pages"])
         return results
 
     def screen(self, claims: Mapping[str, Claim], page_ids: Sequence[str]) -> set[str]:
@@ -115,8 +172,8 @@ class Asker:
         questions = [screen_question(pid, self.plan["pages"][pid]) for pid in page_ids]
         chunks = _chunks(questions, ASSIGN_CONFIG["max_label_questions"])
         pairs = [(sid, list(chunk)) for sid in claims for chunk in chunks]
-        answers = self._classify([(claim_state(claims[sid]), qs) for sid, qs in pairs],
-                                 "assign-screen")
+        answers = self.classify([(claim_state(claims[sid]), qs) for sid, qs in pairs],
+                                "assign-screen")
         floor = ASSIGN_CONFIG["screen_probability"]
         return {sid for (sid, _), answer in zip(pairs, answers)
                 if any(a.probabilities >= floor for a in answer)}

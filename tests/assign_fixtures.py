@@ -1,7 +1,8 @@
 """Synthetic inputs for the assignment step: a plan, claim inputs on disk and a fake classifier.
 
 The plan comes from ``tests.plan_fixtures`` (pages agencies / costs / clinics / hospital, labels
-usa / georgia), the claims from ``tests.claim_fixtures`` (claim ``i`` is "about topic i % 4").
+usa / georgia; ``wide_plan`` adds pages no claim is about, so that the plan has more pages than
+the shortlist), the claims from ``tests.claim_fixtures`` (claim ``i`` is "about topic i % 4").
 The fake classifier answers every question kind from small rules, so a test can say which page
 a claim "is about" by its topic number. Nothing here comes from real data.
 """
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from step_5_same_complaint.claim_records import Record, load_claim_records
+from step_6_plan import operations
 from step_6_plan.coverage import NONE
 from step_7_assign.run import run
 from tests.claim_fixtures import claim_records, write_claim_inputs
@@ -25,6 +27,17 @@ from utils.llm_client.providers.typesafe import TypeSafeClassifierProvider
 from utils.paths import Artifact
 
 PageRule = Callable[[str, Sequence[str]], dict[str, float]]
+
+
+def wide_plan(extra: int = 2) -> dict[str, Any]:
+    """``make_plan`` with ``extra`` more pages (``extra-1``, ...) at the end of "medical"."""
+
+    plan = make_plan()
+    for index in range(1, extra + 1):
+        plan = operations.add_page(plan, f"extra-{index}", parent_id="medical",
+                                   title_he=f"נוסף {index}", description=f"תיאור נוסף {index}",
+                                   scope=f"מה שייך לעמוד הנוסף {index}.").plan
+    return plan
 
 
 def topic(state: str) -> int:

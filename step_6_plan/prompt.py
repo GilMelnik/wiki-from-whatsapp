@@ -63,8 +63,8 @@ lists {listed}
 Your job is to propose the wiki's structure: a tree of content whose leaves are the wiki \
 pages, plus labels that cut across pages. You do not write the pages. The owner of the wiki \
 will review and edit your proposal by hand; then a fast, fairly literal classifier will read \
-only the page titles and scopes you wrote and assign every claim to a page and to the \
-labels that match it. So the structure must come from what the members actually talk about, \
+only the page titles, descriptions and scopes you wrote and assign every claim to a page and to \
+the labels that match it. So the structure must come from what the members actually talk about, \
 weighted by how much they talk about it, not from a generic table of contents.
 
 ## The tree
@@ -84,10 +84,7 @@ support counts show how much the community cares). A subject with more than abou
 {guide["split_above"]} claims is too much for one page: split it by sub-subject into pages \
 of their own. A subject with fewer than about {guide["fold_below"]} claims is not a page: \
 make it a section of the neighbouring page it belongs with. So no few long pages that each \
-cover many subjects, and no thin page for a subject that only a handful of claims touch.{scaled} \
-The wiki holds at most {PLAN_CONFIG["max_pages"]} pages in all: the classifier reads every \
-page's title and scope in one question, and more do not fit. If sizing by the guide gives \
-more, make the pages broader.
+cover many subjects, and no thin page for a subject that only a handful of claims touch.{scaled}
 - Well defined and self-contained: define each page so that every claim fits one page \
 easily and obviously. Pages must not overlap; where a subject could sit in two places, decide \
 where it goes and say so in both scopes. Together the pages must leave no common kind of \
@@ -101,13 +98,12 @@ so name the subject, not its position.
 - parent_id: the id of the category node the page sits in.
 - title_he: a short Hebrew page heading.
 - description: one Hebrew sentence saying what the page is about (shown under the title and \
-in search results).
-- scope: one to three short Hebrew sentences, at most about {PLAN_CONFIG["scope_chars"]} \
-characters in all, that say exactly what belongs on the page AND what does not, naming the \
-page that takes each neighbouring subject. The classifier and the owner decide where a claim \
-goes from this text alone, so make it concrete (the kinds of questions and statements it \
-covers), not abstract; and keep it short, because the classifier reads the scopes of all the \
-pages together for every claim.
+in search results). The classifier first narrows the pages down to a few from the titles and \
+these sentences alone, so name the page's subject concretely.
+- scope: two or three Hebrew sentences that say exactly what belongs on the page AND what does \
+not, naming the page that takes each neighbouring subject. The classifier's final choice among \
+the few closest pages, and the owner's, rest on this text, so make it concrete (the kinds of \
+questions and statements it covers), not abstract.
 - aliases_he, aliases_en: other names a reader might search for (a few each; may be empty).
 - example_claims: {_EXAMPLES["min"]} to {_EXAMPLES["max"]} ids of claims from the list that \
 clearly belong on the page.
@@ -267,7 +263,7 @@ def revision_request(
         f"This is the structure you proposed:\n"
         f"{json.dumps(proposal_from_plan(plan), ensure_ascii=False)}\n\n"
         f"A classifier then placed a random sample of {sample_size} claims, reading only "
-        f"the page titles and scopes. What it found:\n{found}\n{unlisted_lines}\n"
+        f"the page titles, descriptions and scopes. What it found:\n{found}\n{unlisted_lines}\n"
         "Revise the structure where these problems are real: sharpen scopes that overlap or "
         "are vague, split overloaded pages, fold pages that attract almost nothing into their "
         "neighbours, and give a home to the kinds of claims that fit nowhere. Keep the ids of "

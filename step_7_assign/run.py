@@ -1,9 +1,11 @@
 """Step 7: put every claim on its page(s) and labels (contract C8).
 
 How it works, in plain words: after the owner has reviewed the page plan, the cheap
-classifier (stage ``assign.stage``, Jev) reads each claim's text and entity names and
-answers, in one request, which page it belongs on (from the page titles and scopes only) and
-which labels apply. ``step_7_assign.rules`` turns the probabilities into pages (one, two
+classifier (stage ``assign.stage``, Jev) reads each claim's text and entity names and places
+it in two steps (``step_7_assign.asker``): first it picks the ``assign.shortlist.size`` most
+probable pages from every page's title and one-sentence description (in the same request it
+answers which labels apply), then it chooses among those pages from their titles and full
+scopes. ``step_7_assign.rules`` turns the second answer's probabilities into pages (one, two
 when the classifier clearly splits between two, or none) and labels. Claims that fit no page
 are not forced onto one: they are handed to the ``propose`` chat stage
 (``step_7_assign.proposals``), which proposes a missing page, label or wider scope. The
@@ -11,12 +13,13 @@ step never applies a proposal; only the owner does, in the plan tool.
 
 Re-runs (C14, custom merge): the run starts from the current EDITED assignments.
 ``metadata.inputs`` holds a fingerprint per claim, keyed by short id (the text the classifier
-reads), and ``metadata.plan`` one per page and label (what the questions say about it). New and
-changed claims are asked in full; removed ones are dropped. A plan change asks only what it
-affects: merged ids are followed, deleted ones cleared; claims on a re-scoped or deleted page,
-claims that leaned towards a re-scoped page and all unplaced claims are asked the page question
-again, and every other claim is screened with one cheap yes/no question per new or re-scoped
-page; a new or re-worded label is asked of every claim on its own. Records the owner set by
+reads), and ``metadata.plan`` one per page and label (what the questions say about it: a
+page's title, description and scope). New and changed claims are asked in full; removed ones
+are dropped. A plan change asks only what it affects: merged ids are followed, deleted ones
+cleared; claims on a re-scoped (re-worded) or deleted page, claims that leaned towards a
+re-scoped page and all unplaced claims are placed again (both steps), and every other claim is
+screened with one cheap yes/no question per new or re-scoped page (those it lets in are placed
+again too); a new or re-worded label is asked of every claim on its own. Records the owner set by
 hand (``manual: true``) are never re-decided, only followed through merges and cleared of
 deleted ids (one that loses all its pages that way is asked again and reported). Proposals
 keep the owner's status; a claim already named by a proposal, or already shown to the
@@ -25,15 +28,19 @@ file is newer than the output, so the review tool's stale notice clears).
 
     python -m step_7_assign.run [--rebuild] [--only SHORT_ID ...] [--estimate]
 
-Before anything is sent the run checks its largest classifier request (the longest claim
-with the page question, which lists every page's title and scope, and the largest chunk of
-label questions; ``step_7_assign.asker``) against the classifier's size limits, by estimate;
-when it does not fit, the run refuses with the numbers and the longest scopes to shorten.
+Before anything is sent the run checks its largest classifier requests (request one: the
+longest claim with the shortlist question, which lists every page's title and description, and
+the largest chunk of label questions; request two: the longest claim with the page question
+over the pages with the longest scopes; ``Asker.size_checks``) against the classifier's size
+limits, by estimate; when one does not fit, the run refuses with the numbers and the longest
+descriptions or scopes to shorten.
 
 ``--estimate`` asks nothing and writes nothing: it counts the claims the classifier would read
-in full, the classifier requests it would send with their estimated input tokens and dollars,
-and the same size check, and gives an upper bound of the proposal calls (the step's only chat
-calls).
+in full, the classifier requests it would send with their estimated input tokens and dollars
+(request one exactly as it would be sent; request two, whose shortlist is not known before
+asking, as the page question over ``assign.shortlist.size`` scopes of the plan's mean scope
+length), and the same size checks, and gives an upper bound of the proposal calls (the step's
+only chat calls).
 
 Output: ``assignments.json`` == ``assignments_edited.json`` (C8)::
 
@@ -56,9 +63,9 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.claim_records import Record as Claim
-from step_6_plan.coverage import claim_state
+from step_6_plan.coverage import SHORTLIST, claim_state
 from step_6_plan.model import PlanError, validation_errors
-from step_7_assign.asker import Asker, largest_request, size_refusal
+from step_7_assign.asker import Asker, size_refusal
 from step_7_assign.proposals import PROPOSALS_CONFIG, Proposer, proposed_claims
 from step_7_assign.rules import (
     ASSIGN_CONFIG,
@@ -219,8 +226,10 @@ class AssignmentRun:
         when the plan changed, else the claims asked in full and those unplaced now.
 
         The classifier requests are those ``assign`` sends for the claims asked in full (when
-        the plan changed: for every automatic claim, an upper bound), less the ones the disk
-        cache answers; their input tokens are the classifier's estimate by characters
+        the plan changed: for every automatic claim, an upper bound): their requests one, less
+        the ones the disk cache answers, and one request two each (``Placer.second_standin``:
+        the shortlist is not known before asking, so these are not looked up in the cache).
+        Their input tokens are the classifier's estimate by characters
         (``Classifier.request_fit``, upper-leaning), priced with ``utils.model_prices.usd``."""
 
         diff = diff_inputs(
@@ -246,12 +255,17 @@ class AssignmentRun:
         classifier = asker.classifier
         unsent = [(state, questions) for state, questions in items
                   if classifier.cached(state, questions) is None]
+        standin = asker.second_standin()
+        second = [] if standin is None else [(claim_state(self.claims[sid]), [standin])
+                                             for sid in asked]
         sizes = [classifier.request_fit(state, questions).request_tokens
-                 for state, questions in unsent]
+                 for state, questions in (*unsent, *second)]
         tokens = None if None in sizes else sum(sizes)
         return {"estimate": True, "claims_asked": len(full), "plan_changed": plan_changed,
                 "proposal_candidates_max": len(candidates), "proposal_calls_max": calls,
-                "classifier_requests": len(unsent), "classifier_cached": len(items) - len(unsent),
+                "classifier_requests": len(unsent) + len(second),
+                "classifier_second_requests": len(second),
+                "classifier_cached": len(items) - len(unsent),
                 "classifier_input_tokens": tokens,
                 "classifier_usd": None if tokens is None else round(usd(classifier.model, tokens), 4),
                 "written": False}
@@ -317,24 +331,27 @@ def _unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], original: 
 
 def _log_estimate(result: Mapping[str, Any], model: str, refusal: str | None,
                   logger: logging.Logger) -> None:
-    tokens, largest = result["classifier_input_tokens"], result["largest_request"]
+    tokens = result["classifier_input_tokens"]
     if tokens is None:
         price = "no size estimate (the classifier's provider has no size limits)"
     else:
         bound = ", an upper bound: the plan changed" if result["plan_changed"] else ""
         price = (f"about {tokens} input tokens, about ${result['classifier_usd']:.2f} ({model}; "
                  f"by characters, an upper-leaning estimate{bound})")
-    if refusal:
-        size = refusal
-    elif largest["tokens"] is None:
-        size = "The classifier has no size limits."
-    else:
-        size = (f"The largest request fits: about {largest['tokens']} of {largest['limit']} "
-                f"tokens by estimate ({largest['part']}).")
+    second = result["classifier_second_requests"]
+    seconds = (f"; {second} of them are requests two, priced as the page question over "
+               f"{SHORTLIST['size']} scopes of the plan's mean scope length, since a claim's "
+               "shortlist is not known before asking (not looked up in the cache)"
+               if second else "")
+    sizes = [f"{check['request']} {'fits' if check['fits'] else 'does NOT fit'}: about "
+             f"{check['tokens']} of {check['limit']} tokens by estimate ({check['part']})"
+             for check in result["largest_requests"] if check["tokens"] is not None]
+    size = refusal or (f"Largest requests: {'; '.join(sizes)}." if sizes
+                       else "The classifier has no size limits.")
     logger.info(
         f"Assignment estimate: {result['claims_asked']} claims asked in full; "
         f"{result['classifier_requests']} classifier requests to send "
-        f"({result['classifier_cached']} answered by the cache), {price}; at most "
+        f"({result['classifier_cached']} answered by the cache{seconds}), {price}; at most "
         f"{result['proposal_calls_max']} proposal calls for {result['proposal_candidates_max']} "
         f"candidates. {size}"
     )
@@ -361,9 +378,10 @@ def run(
     stay). ``classifier`` / ``llm``
     default to the configured stages (the chat client is built only when proposals are due).
     ``estimate``: ask nothing, write nothing; return ``AssignmentRun.estimate`` with the
-    largest request's size check (``largest_request``: ``fits``, ``tokens``, ``limit``,
-    ``part``) and ``refused``. A run raises ``ValueError`` (``asker.size_refusal``) before any
-    classifier call when that largest request does not fit the classifier's limits.
+    size checks of the largest requests (``largest_requests``: one ``{request, fits, tokens,
+    limit, part}`` per ``Asker.size_checks``) and ``refused``. A run raises ``ValueError``
+    (``asker.size_refusal``) before any classifier call when one of them does not fit the
+    classifier's limits.
     Returns the run counters (``full``, ``page_only``, ``label_only``, ``classifier_requests``,
     ``proposal_calls``, ...), ``summary``, ``written`` and ``backup``.
     """
@@ -381,12 +399,13 @@ def run(
     job = AssignmentRun(claims, plan, before, base, rebuild=rebuild, only=only, logger=logger)
     classifier = classifier or Classifier.for_stage(ASSIGN_CONFIG["stage"], logger=logger)
     asker = Asker(plan, classifier)
-    fit = classifier.request_fit(*largest_request(plan, claims))
-    refusal = size_refusal(fit, plan)
+    checks = asker.size_checks(claims)
+    refusal = size_refusal(checks)
     if estimate:
         result = {**job.estimate(asker), "refused": refusal is not None,
-                  "largest_request": {"fits": fit.fits, "tokens": fit.tokens,
-                                      "limit": fit.limit, "part": fit.part}}
+                  "largest_requests": [{"request": check.name, "fits": check.fit.fits,
+                                        "tokens": check.fit.tokens, "limit": check.fit.limit,
+                                        "part": check.fit.part} for check in checks]}
         _log_estimate(result, classifier.model, refusal, logger)
         return result
     if refusal:
