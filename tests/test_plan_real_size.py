@@ -1,8 +1,9 @@
 """Step 6 at the real corpus's size, with fakes only (no model, classifier or endpoint is
-called): a page list too long for the classifier is a validation error that drives the one
-retry, a config no page list could fit is refused before any call, a revision request over
-the input budget is skipped and the first plan kept, and the plan call goes through a
-resumable batch of one request (or plain calls with ``--sync``)."""
+called): a page list whose shortlist question is too long for the classifier is a validation
+error that drives the one retry (long scopes are not), a revision request over the input
+budget is skipped and the first plan kept, the plan call goes through a resumable batch of one
+request (or plain calls with ``--sync``), and the estimate prices a coverage check of an
+assumed plan."""
 
 from __future__ import annotations
 
@@ -16,14 +17,15 @@ import pytest
 
 from step_6_plan import coverage
 from step_6_plan import run as plan_run
-from step_6_plan.claim_list import PlanningRefused
+from step_6_plan.estimate import assumed_plan
 from step_6_plan.model import PLAN_CONFIG, PlanError
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.plan_fixtures import PAGE_IDS, FakeClassifier, FakeLLM, make_proposal
 from utils.llm_client import BatchRequest, LLMClient
+from utils.model_prices import usd
 from utils.paths import Artifact
 
-LONG_SCOPE = "ש" * 10_000  # four of these are more than one classifier question takes
+LONG_TEXT = "ש" * 10_000  # four of these are more than one classifier question takes
 
 
 def _even_pick(state: str) -> dict[str, float]:
@@ -31,10 +33,10 @@ def _even_pick(state: str) -> dict[str, float]:
     return {**{p: 0.0 for p in PAGE_IDS}, coverage.NONE: 0.0, page: 0.9}
 
 
-def _too_long() -> dict[str, Any]:
+def _long(field: str) -> dict[str, Any]:
     proposal = make_proposal()
     for page in proposal["pages"]:
-        page["scope"] = LONG_SCOPE
+        page[field] = LONG_TEXT
     return proposal
 
 
@@ -67,40 +69,65 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
     return Setup(tmp_path)
 
 
-def test_a_page_list_too_long_for_the_classifier_gets_the_retry_with_the_size(
+def test_a_shortlist_question_too_long_for_the_classifier_gets_the_retry_with_the_size(
     setup: Setup,
 ) -> None:
-    llm = FakeLLM([_too_long(), make_proposal()])
+    llm = FakeLLM([_long("description"), make_proposal()])
     result = setup.run(llm)
     assert result["written"] and [call["task"] for call in llm.calls] == ["plan", "plan-retry"]
     retry = " ".join(llm.calls[1]["user"].split())
-    assert "The page list is too long for the classifier" in retry
-    assert "at most 32000 fit in one classifier question" in retry
-    assert "Shorten the scopes, keeping what tells a page from its neighbours, or merge pages." in retry
-    assert all(page["scope"] != LONG_SCOPE for page in setup.plan()["pages"].values())
+    assert ("The page list is too long for the classifier that assigns the claims: every page's "
+            "id, title and one-sentence description, with the longest claim, come to about "
+            in retry)
+    assert ("at most 32000 fit in one classifier question. Shorten the descriptions or merge "
+            "pages." in retry)
+    assert all(page["description"] != LONG_TEXT for page in setup.plan()["pages"].values())
 
 
-def test_a_page_list_too_long_twice_is_a_plan_error_and_nothing_is_written(setup: Setup) -> None:
-    llm = FakeLLM([_too_long(), _too_long()])
+def test_a_shortlist_question_too_long_twice_is_a_plan_error_and_nothing_is_written(
+    setup: Setup,
+) -> None:
+    llm = FakeLLM([_long("description"), _long("description")])
     with pytest.raises(PlanError, match="failed validation twice.*too long for the classifier"):
         setup.run(llm)
     assert len(llm.calls) == 2 and not setup.artifact.edited.exists()
 
 
-def test_a_config_no_page_list_could_fit_is_refused_before_any_call(
-    setup: Setup, monkeypatch: pytest.MonkeyPatch,
+def test_long_scopes_are_not_squeezed(setup: Setup) -> None:
+    """The classifier reads the scopes of a few pages only: scopes that together would not fit
+    one question are no validation error."""
+
+    llm = FakeLLM([_long("scope")])
+    assert setup.run(llm)["written"] and [call["task"] for call in llm.calls] == ["plan"]
+    assert all(page["scope"] == LONG_TEXT for page in setup.plan()["pages"].values())
+
+
+def test_the_estimate_prices_one_coverage_check_of_an_assumed_plan(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setitem(PLAN_CONFIG, "scope_chars", 1000)  # 80 scopes of 1,000 characters
-    llm = FakeLLM([make_proposal()])
-    with pytest.raises(PlanningRefused, match=r"plan\.max_pages \(80\) scopes of "
-                       r"plan\.scope_chars \(1000\).*classifier\.typesafe\.max_question_tokens "
-                       r"\(32000\).*necessary condition only"):
-        setup.run(llm)
-    assert llm.calls == [] and setup.counted == [] and not setup.artifact.edited.exists()
-    estimate = setup.run(llm, estimate=True)
-    assert estimate["refused"] and not estimate["page_list_ceiling"]["fits"]
-    assert estimate["page_list_ceiling"]["tokens"] > 80 * 1000 / 1.15
-    assert llm.calls == []
+    shape = PLAN_CONFIG["estimate"]["coverage_plan"]
+    assert shape == {"pages": 60, "description_chars": 100, "scope_chars": 500}
+    llm = FakeLLM([])
+    with caplog.at_level(logging.INFO):
+        estimate = setup.run(llm, estimate=True)
+    claims = coverage.sample_claims(claim_records())  # all 12: fewer than the sample size
+    plan = assumed_plan()
+    assert len(plan["pages"]) == 60 and {len(page["description"]) for page in
+                                         plan["pages"].values()} == {100}
+    ids = list(plan["pages"])[:5]
+    questions = [coverage.shortlist_question(plan), coverage.page_question(plan, ids)]
+    classifier = FakeClassifier(_even_pick)
+    tokens = sum(classifier.request_fit(coverage.claim_state(claim), [question]).request_tokens
+                 for claim in claims for question in questions)
+    assert estimate["coverage_requests"] == 2 * len(claims)
+    assert estimate["coverage_input_tokens"] == tokens
+    assert estimate["coverage_usd"] == round(usd("jev-1.14.0", estimate["coverage_input_tokens"]), 4)
+    assert llm.calls == [] and "page_list_ceiling" not in estimate
+    line = next(r.message for r in caplog.records if r.message.startswith("Plan estimate"))
+    assert ("for an ASSUMED plan of 60 pages with descriptions of 100 and scopes of 500 "
+            "characters" in line)
+    monkeypatch.setitem(shape, "pages", 5)  # no more pages than the shortlist: one question
+    assert setup.run(llm, estimate=True)["coverage_requests"] == len(claims)
 
 
 def test_a_revision_request_over_the_input_budget_is_skipped_and_the_first_plan_kept(

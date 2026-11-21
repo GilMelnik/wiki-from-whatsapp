@@ -228,12 +228,25 @@ def test_coverage_arithmetic(monkeypatch: pytest.MonkeyPatch) -> None:
     assert any("'agencies'" in f and "split it by sub-subject" in f for f in found)
 
 
-def test_coverage_question_uses_titles_and_scopes_only() -> None:
+def test_the_page_question_uses_titles_and_scopes_of_the_given_pages_only() -> None:
     plan = make_plan()
-    question = coverage.page_question(plan)
-    assert question.options == (*PAGE_IDS, coverage.NONE)
+    question = coverage.page_question(plan, ["clinics", "costs"])
+    assert question.options == ("clinics", "costs", coverage.NONE)
     assert plan["pages"]["costs"]["scope"] in question.text
     assert plan["pages"]["costs"]["description"] not in question.text
+    assert plan["pages"]["agencies"]["scope"] not in question.text
+    assert question.text.index("- clinics:") < question.text.index("- costs:")
+
+
+def test_the_shortlist_question_uses_titles_and_descriptions_of_every_page() -> None:
+    plan = make_plan()
+    question = coverage.shortlist_question(plan)
+    assert question.options == (*PAGE_IDS, coverage.NONE) and question.id == "page"
+    assert question.text.startswith(
+        "Which wiki page does this claim belong on? Each page below is described by its title "
+        'and one sentence. Answer "none" only if no page covers the claim.\n')
+    assert "- costs: כותרת costs. תיאור costs" in question.text
+    assert plan["pages"]["costs"]["scope"] not in question.text
     claims = claim_records(coverage.COVERAGE_CONFIG["sample_size"] + 500)
     sample = coverage.sample_claims(claims)
     assert len(sample) == coverage.COVERAGE_CONFIG["sample_size"] == 2000

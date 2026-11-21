@@ -5,24 +5,24 @@ the claim records (C6, ``step_5_same_complaint.claim_records``) without the clai
 the wiki now (``step_6_plan.claim_list``), one compact line each (or, when they do not fit
 ``plan.max_input_tokens``, a sample of them: ``step_6_plan.fit``), and proposes a tree of
 content: an abstraction layer on top (for example the phases of the process), categories
-below it, and pages as the leaves (sized by ``plan.page_claims``, at most ``plan.max_pages``
-of them, which the prompt states), each with a short scope (about ``plan.scope_chars``
-characters) that says what belongs on it and what does not, plus labels that cut across pages
-(for example by country). The answer is validated (``step_6_plan.model``), and so is the size
-of its page list: the classifier that assigns the claims reads every page's title and scope in
-one question, so a page question that does not fit beside the longest claim of the list
-(``Classifier.request_fit``, an estimate) is a validation error too. On failure the model gets
-ONE retry with the errors. A coverage check (``step_6_plan.coverage``) then asks the cheap
-classifier to place a fixed sample of claims using only titles and scopes; if it finds real
-problems, the model gets ONE revision call, kept only when it is valid and does not lower the
-confident share. At most ``plan.max_model_calls`` model calls per run.
+below it, and pages as the leaves (sized by ``plan.page_claims``), each with a one-sentence
+description and a scope that says what belongs on it and what does not, plus labels that cut
+across pages (for example by country). The answer is validated (``step_6_plan.model``; its
+``plan.max_pages`` is a safety net the prompt does not state), and so is the size of its page
+list: the classifier that assigns the claims first reads every page's title and description in
+one question (``coverage.shortlist_question``), so a shortlist question that does not fit
+beside the longest claim of the list (``Classifier.request_fit``, an estimate) is a validation
+error too. On failure the model gets ONE retry with the errors. A coverage check
+(``step_6_plan.coverage``) then asks the cheap classifier to place a fixed sample of claims the
+way step 7 does (a shortlist from titles and descriptions, then the page question over the
+closest pages with their scopes); if it finds real problems, the model gets ONE revision call,
+kept only when it is valid and does not lower the confident share. At most
+``plan.max_model_calls`` model calls per run.
 
-Nothing is paid for that a free check could refuse: before the first call a run refuses when
-no page list the prompt allows (``plan.max_pages`` scopes of ``plan.scope_chars`` characters)
-could fit the classifier (``coverage.ceiling_fit``). The prompt's token count is checked with
-the counting endpoint before each call: a first prompt that would not fit the context window
-(minus ``plan.max_output_tokens``) fails with a clear message instead of being truncated; a
-revision request that would not fit is skipped with a warning and the first plan is kept.
+The prompt's token count is checked with the counting endpoint before each call: a first
+prompt that would not fit the context window (minus ``plan.max_output_tokens``) fails with a
+clear message instead of being truncated; a revision request that would not fit is skipped
+with a warning and the first plan is kept.
 
 The calls go through the batch API (half price; the answer comes within minutes to about an
 hour) when ``plan.batch`` is on and the plan stage's client has one: each call (plan, retry,
@@ -58,14 +58,12 @@ from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim
 from step_6_plan.claim_list import PlanningList, PlanningRefused
 from step_6_plan.coverage import (
     COVERAGE_CONFIG,
-    ceiling_fit,
-    ceiling_refusal,
     coverage_check,
     findings,
     longest_state,
     named_claims,
     page_list_error,
-    page_question,
+    shortlist_question,
 )
 from step_6_plan.estimate import estimate_plan
 from step_6_plan.fit import fitted_prompt
@@ -92,7 +90,7 @@ from utils.token_counters import AnthropicTokenCounter, TokenCounter
 class Planner:
     """The model calls of one planning run over a fixed list of claims (the prompt lists all of
     them or a sample that fits ``plan.max_input_tokens``). ``classifier`` sizes each answer's
-    page question; ``batch``: send each call as a resumable batch of one request."""
+    shortlist question; ``batch``: send each call as a resumable batch of one request."""
 
     def __init__(
         self,
@@ -169,11 +167,11 @@ class Planner:
         return self._call(user, tokens, task)
 
     def _checked(self, raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-        """The answer as a plan and every problem with it, the page question's size beside the
-        longest claim of the list included."""
+        """The answer as a plan and every problem with it, the shortlist question's size beside
+        the longest claim of the list included."""
 
         plan, errors = plan_from_proposal(raw, self.short_ids)
-        fit = self.classifier.request_fit(self.longest_state, [page_question(plan)])
+        fit = self.classifier.request_fit(self.longest_state, [shortlist_question(plan)])
         return plan, errors if fit.fits else [*errors, page_list_error(fit)]
 
     def propose(self) -> dict[str, Any]:
@@ -275,8 +273,7 @@ def run(
     ``step_6_plan.estimate.estimate_plan``'s numbers. ``use_batch=False`` (``--sync``): plain
     calls; otherwise the batch API when ``plan.batch`` is on and the client has one. A
     planning run raises ``PlanningRefused`` before any model call while an entity list waits
-    for the same-complaint check, or when no page list the prompt allows could fit the
-    classifier (``coverage.ceiling_refusal``).
+    for the same-complaint check.
     """
 
     logger = setup_step_logging(STEP_6)
@@ -311,7 +308,7 @@ def run(
         return estimate_plan(planning, count_tokens or AnthropicTokenCounter(model), model,
                              classifier, would_call=would_call, batch=batch, logger=logger)
     claims = planning.claims
-    refusal = planning.refusal() or ceiling_refusal(ceiling_fit(claims, classifier))
+    refusal = planning.refusal()
     if refusal:
         raise PlanningRefused(refusal)
     logger.info(f"Planning list: {len(claims)} of {len(records)} claims; "

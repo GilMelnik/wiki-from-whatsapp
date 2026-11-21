@@ -266,15 +266,14 @@
     "estimate": {"chars_per_token": 1.7, "output_tokens_per_call": {"low": 150, "high": 600}}
   },
   "plan": {
-    "prompt_version": 4,
-    "max_pages": 80,
+    "prompt_version": 5,
+    "max_pages": 200,
     "page_claims": {
       "fold_below": 40,
       "typical_min": 75,
       "typical_max": 250,
       "split_above": 300
     },
-    "scope_chars": 300,
     "min_depth": 3,
     "max_depth": 4,
     "slug_pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
@@ -287,7 +286,10 @@
     "sample_seed": 56,
     "max_model_calls": 3,
     "batch": false,
-    "estimate": {"output_tokens_per_call": {"low": 40000, "high": 110000}},
+    "estimate": {
+      "output_tokens_per_call": {"low": 40000, "high": 110000},
+      "coverage_plan": {"pages": 60, "description_chars": 100, "scope_chars": 500}
+    },
     "example_claims": {"min": 3, "max": 8},
     "coverage": {
       "stage": "assign",
@@ -315,6 +317,7 @@
     "screen_probability": 0.3,
     "kept_probability": 0.1,
     "max_label_questions": 100,
+    "shortlist": {"size": 5},
     "question_prefix": {"label": "label:", "screen": "screen:"},
     "proposals": {
       "stage": "propose",

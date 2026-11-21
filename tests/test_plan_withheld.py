@@ -147,10 +147,8 @@ def test_the_estimate_follows_the_list_makes_no_call_and_writes_nothing(
     call = [round(usd(model, TOKENS, low), 4), round(usd(model, TOKENS, high), 4)]
     half = [round(usd(model, TOKENS, low) / 2, 4), round(usd(model, TOKENS, high) / 2, 4)]
     calls = PLAN_CONFIG["max_model_calls"]
-    ceiling = waiting["page_list_ceiling"]
-    assert ceiling["fits"] and ceiling["limit"] == 32000
-    assert ceiling["tokens"] > PLAN_CONFIG["max_pages"] * PLAN_CONFIG["scope_chars"] / 1.15
-    coverage_tokens = 2 * ceiling["tokens"]  # both claims of the list, each with the page list
+    coverage_tokens = waiting["coverage_input_tokens"]
+    assert coverage_tokens > 2 * 60 * 100 / 1.15  # each claim of the list with 60 descriptions
     assert waiting == {
         "estimate": True, "written": False, "model_calls": 0, "model": "claude-fable-5-2",
         "claim_count": 2, "withheld_left_out": 6, "shown_claim_count": 2,
@@ -159,9 +157,8 @@ def test_the_estimate_follows_the_list_makes_no_call_and_writes_nothing(
                 "ceiling": [round(calls * call[0], 4), round(calls * call[1], 4)]},
         "usd_batch": {"call": half, "revision": half,
                       "ceiling": [round(calls * half[0], 4), round(calls * half[1], 4)]},
-        "batch": False, "coverage_input_tokens_max": coverage_tokens,
-        "coverage_usd_max": round(usd("jev-1.14.0", coverage_tokens), 4),
-        "page_list_ceiling": ceiling,
+        "batch": False, "coverage_requests": 4, "coverage_input_tokens": coverage_tokens,
+        "coverage_usd": round(usd("jev-1.14.0", coverage_tokens), 4),
         "max_model_calls": calls, "waiting_lists": 2, "would_call": True, "refused": True,
     }
     (system, user), = planning.counted  # the first call's prompt, over the list

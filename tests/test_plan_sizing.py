@@ -1,5 +1,6 @@
-"""Step 6 page sizing: the prompt's size guide, the safety ceiling, the prompt version and the
-coverage flags for pages outside the guide. No model is called anywhere."""
+"""Step 6 page sizing: the prompt's size guide (no page ceiling, no scope length), the safety
+net of the validation, the prompt version and the coverage flags for pages outside the guide.
+No model is called anywhere."""
 
 from __future__ import annotations
 
@@ -22,35 +23,38 @@ GUIDE = PLAN_CONFIG["page_claims"]
 PLAN_SYSTEM = plan_system(100, 100)  # the instructions for a full list
 
 
-def test_prompt_carries_the_guide_and_the_ceiling_from_config() -> None:
+def test_prompt_carries_the_guide_from_config_and_no_page_ceiling() -> None:
     pages_rule = next(line for line in PLAN_SYSTEM.split("\n- ") if line.startswith("Pages:"))
     pages_rule = " ".join(pages_rule.split())
     assert f"roughly {GUIDE['typical_min']} to {GUIDE['typical_max']} claims" in pages_rule
     assert f"more than about {GUIDE['split_above']} claims" in pages_rule
     assert f"fewer than about {GUIDE['fold_below']} claims" in pages_rule
     assert "no target number of pages" in pages_rule
-    assert pages_rule.endswith(
-        f"The wiki holds at most {PLAN_CONFIG['max_pages']} pages in all: the classifier reads "
-        "every page's title and scope in one question, and more do not fit. If sizing by the "
-        "guide gives more, make the pages broader.")
-    assert re.findall(r"at most \d+ pages", PLAN_SYSTEM) == [f"at most {PLAN_CONFIG['max_pages']} pages"]
+    assert pages_rule.endswith("a subject that only a handful of claims touch.")
+    assert re.findall(r"at most \d+ pages", PLAN_SYSTEM) == []
+    assert str(PLAN_CONFIG["max_pages"]) not in PLAN_SYSTEM
 
 
-def test_prompt_asks_for_a_short_scope() -> None:
-    scope_rule = next(line for line in PLAN_SYSTEM.split("\n- ") if line.startswith("scope:"))
-    scope_rule = " ".join(scope_rule.split())
-    assert scope_rule.startswith(
-        f"scope: one to three short Hebrew sentences, at most about {PLAN_CONFIG['scope_chars']} "
-        "characters in all, that say exactly what belongs on the page AND what does not")
-    assert scope_rule.endswith("because the classifier reads the scopes of all the pages "
-                               "together for every claim.")
+def test_prompt_says_how_the_classifier_reads_descriptions_and_scopes() -> None:
+    rules = {line.split(":")[0]: " ".join(line.split())
+             for line in PLAN_SYSTEM.split("\n- ") if line.startswith(("description:", "scope:"))}
+    assert rules["description"] == (
+        "description: one Hebrew sentence saying what the page is about (shown under the title "
+        "and in search results). The classifier first narrows the pages down to a few from the "
+        "titles and these sentences alone, so name the page's subject concretely.")
+    assert rules["scope"] == (
+        "scope: two or three Hebrew sentences that say exactly what belongs on the page AND what "
+        "does not, naming the page that takes each neighbouring subject. The classifier's final "
+        "choice among the few closest pages, and the owner's, rest on this text, so make it "
+        "concrete (the kinds of questions and statements it covers), not abstract.")
+    assert "page titles, descriptions and scopes you wrote" in " ".join(PLAN_SYSTEM.split())
 
 
 def test_guide_numbers_are_ordered_and_sized_for_single_claims() -> None:
     assert GUIDE["fold_below"] < GUIDE["typical_min"] < GUIDE["typical_max"] < GUIDE["split_above"]
     assert (GUIDE["fold_below"], GUIDE["typical_min"], GUIDE["typical_max"],
             GUIDE["split_above"]) == (40, 75, 250, 300)
-    assert (PLAN_CONFIG["max_pages"], PLAN_CONFIG["scope_chars"]) == (80, 300)
+    assert PLAN_CONFIG["max_pages"] == 200 and "scope_chars" not in PLAN_CONFIG
 
 
 def test_prompt_labels_are_facets_and_never_for_contact_details() -> None:

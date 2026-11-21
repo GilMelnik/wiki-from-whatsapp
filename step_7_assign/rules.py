@@ -12,14 +12,16 @@ be applied again (after a merge, or with other thresholds) without asking again.
 ``manual: true`` was set by the owner: its pages and labels are never re-decided, only
 followed through merges and cleared of deleted ids.
 
-Questions (classifier stage ``assign.stage``): the coverage check's page question
-(``step_6_plan.coverage.page_question``: one choice over the page ids + "none", from titles and scopes)
-and one yes/no question per label from its title and description, in the same request. After
-a new page or a scope change, a yes/no "screen" question per changed page finds the claims
-that might move to it, so only those are asked the page question again.
+Questions (classifier stage ``assign.stage``): a claim is placed as the coverage check places
+it (``step_6_plan.coverage.Placer``, ``step_7_assign.asker``): a shortlist question over every
+page (title + one-sentence description), asked with one yes/no question per label from its
+title and description in the same request, then the page question (title + scope, plus
+"none") over the few pages it found most probable. After a new page or a change of a page's
+wording (title, description or scope), a yes/no "screen" question per changed page finds the
+claims that might move to it, so only those are placed again.
 
-Decision rules (thresholds chosen on the dev corpus, task 24's report). With ``p1 >= p2`` the
-two most probable pages:
+Decision rules (thresholds chosen on the dev corpus, task 24's report), on the probabilities of
+the deciding page question (``p``). With ``p1 >= p2`` the two most probable pages:
 - two pages ``[top, second]`` when the classifier splits between them: ``p2 >=
   second_page.min_probability`` and ``p1 + p2 >= second_page.min_pair_probability``;
 - else one page when ``p1 >= confident_probability``;
@@ -114,10 +116,11 @@ def redirects(plan: Mapping[str, Any]) -> dict[str, str]:
 
 
 def plan_snapshot(plan: Mapping[str, Any]) -> dict[str, dict[str, str]]:
-    """Fingerprints of what the questions say about each page and label."""
+    """Fingerprints of what the questions say about each page (its title, description and
+    scope) and label."""
 
     return {
-        "pages": {pid: fingerprint([page["title_he"], page["scope"]])
+        "pages": {pid: fingerprint([page["title_he"], page["description"], page["scope"]])
                   for pid, page in plan["pages"].items()},
         "labels": {lid: fingerprint(label_question(lid, label).text)
                    for lid, label in plan["labels"].items()},
@@ -221,7 +224,7 @@ def follow(record: Record, changes: PlanChanges, plan: Mapping[str, Any]) -> tup
 
 def affected(assignments: Mapping[str, Record], changes: PlanChanges) -> set[str]:
     """The automatic assignments a page change may move (before ``follow``): claims on a
-    re-scoped or deleted page, claims that gave a re-scoped page some probability, and every
+    re-scoped (re-worded) or deleted page, claims that gave a re-scoped page some probability, and every
     unplaced claim whenever pages were added, re-scoped or removed."""
 
     touched = set(changes.rescoped_pages) | (set(changes.removed_pages) - set(changes.redirects))

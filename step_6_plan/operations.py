@@ -162,7 +162,8 @@ def rename(plan: dict[str, Any], item_id: str, title_he: str) -> PlanEdit:
 
 def edit(plan: dict[str, Any], item_id: str, changes: Mapping[str, Any]) -> PlanEdit:
     """Set fields other than the title: ``EDITABLE_FIELDS[kind]`` (e.g. a page's scope or
-    aliases ``{"he": [...], "en": [...]}``, a label's kind). A scope change asks task 24 to
+    aliases ``{"he": [...], "en": [...]}``, a label's kind). A change of a page's scope or
+    description (both are read by the classifier that assigns the claims) asks task 24 to
     classify the page's claims again (``reassign``)."""
 
     new = copy.deepcopy(plan)
@@ -175,7 +176,8 @@ def edit(plan: dict[str, Any], item_id: str, changes: Mapping[str, Any]) -> Plan
         target = find_node(new, item_id)[0]
     else:
         target = new["pages" if kind == "page" else "labels"][item_id]
-    rescoped = kind == "page" and "scope" in changes and changes["scope"] != target["scope"]
+    rescoped = kind == "page" and any(name in changes and changes[name] != target[name]
+                                      for name in ("description", "scope"))
     target.update(copy.deepcopy(dict(changes)))
     return _done(new, reassign=(item_id,) if rescoped else ())
 
