@@ -3,8 +3,10 @@ claim records (C6) and the period of the chat messages (``utils.threads_io.messa
 
 ``Site(plan, pages, claims, period)`` decides which planned pages are published (those that have a written
 page), builds the navigation from the plan's tree, renders every generated markdown file
-(pages with their OKF front matter, label pages, the home page, redirect stubs for merged
-ids) and collects the problems found on the way in ``issues``. Nothing here touches the disk.
+(pages with their OKF front matter, label pages, the home page, the info pages, redirect stubs
+for merged ids) and collects the problems found on the way in ``issues``. Nothing here writes to
+the disk. The about page's numbers (``numbers``, ``step_11_site.process_numbers``) are counted
+from the pipeline's files, plus the entity tag pages counted here.
 
 Entity tags (``step_11_site.entity_tags``, the owner's rule over the claims each page cites) are
 labels of kind ``site.entity_tags.kind`` that only the site has: ``catalog`` holds the plan's
@@ -33,6 +35,7 @@ import yaml
 from step_6_plan.model import check_plan, iter_nodes
 from step_11_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_tags
 from step_11_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
+from step_11_site.process_numbers import ProcessNumbers
 from step_8_write_pages.checks import cited_ids
 from step_8_write_pages.inputs import hebrew_month
 from step_11_site.references import References
@@ -98,6 +101,7 @@ class Site:
         withheld: Collection[str] = (),
         entity_names: Mapping[str, Sequence[str]] | None = None,
         tag_decisions: Mapping[str, str] | None = None,
+        numbers: ProcessNumbers | None = None,
     ) -> None:
         self.plan = check_plan(plan)
         self.period = period
@@ -129,6 +133,7 @@ class Site:
         self.entity_tags: dict[str, Candidate] = {tag.tag_id: tag for tag in tags.tags}
         self.waiting = tags.waiting
         self._add_entity_tags()
+        self.about = about_body(numbers.with_counts(entity_tags=len(self.entity_tags)) if numbers else None)
         self.related = {page_id: self._resolve_related(page_id) for page_id in self.order}
         self.references = References(claims)
         self.bodies = {page_id: self._resolve_marks(page_id) for page_id in self.order}
@@ -287,12 +292,11 @@ class Site:
                 files[label_file(old)] = self._stub(label_file(old), label_file(label_id), title)
         return files
 
-    @staticmethod
-    def _info_pages() -> dict[str, str]:
+    def _info_pages(self) -> dict[str, str]:
         """The about, terms and accessibility pages: not wiki content, so they stay out of the search."""
         search = {"exclude": True}
         return {
-            ABOUT_FILE: with_front_matter({"title": ABOUT_CONFIG["title"], "search": search}, about_body()),
+            ABOUT_FILE: with_front_matter({"title": ABOUT_CONFIG["title"], "search": search}, self.about),
             TERMS_FILE: with_front_matter({"title": TERMS_CONFIG["title"], "search": search}, terms_body()),
             STATEMENT_FILE: with_front_matter({"title": STATEMENT_CONFIG["title"], "search": search}, statement_body()),
         }

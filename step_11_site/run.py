@@ -16,7 +16,9 @@ of the latest one), then writes:
   counted in a warning);
 - ``docs/index.md``: the home page, an intro with the months of the first and the last message,
   then the plan's tree with each page's one-line description;
-- ``docs/about.md`` ("how this wiki was made", linked only from the home page),
+- ``docs/about.md`` ("how this wiki was made", linked only from the home page; its numbers are
+  counted from the pipeline's files, ``process_numbers``: a number whose file is missing stops
+  the build with ``MissingNumber`` naming it and the file),
   ``docs/terms.md`` (the terms, linked from the banner and the footer) and
   ``docs/accessibility.md`` (the accessibility statement, linked from the header, its menu and
   the footer); none is in the nav;
@@ -42,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import json
 import logging
 from collections import Counter
@@ -60,6 +63,7 @@ from step_11_site.content import INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site
 from step_11_site.entity_tags import TagInputs, load_decisions
 from step_11_site.info_pages import STATEMENT_CONFIG
 from step_11_site.index import index_text
+from step_11_site.process_numbers import PipelineFiles, ProcessNumbers
 from step_11_site.rtl import HEBREW_CSS
 from utils.config import PROJECT_ROOT, section
 from utils.logging_setup import setup_step_logging
@@ -198,8 +202,13 @@ def run(
     docs_dir: Path = DOCS_DIR,
     mkdocs_path: Path = MKDOCS_PATH,
     decisions_path: Path = ENTITY_TAG_DECISIONS_PATH,
+    numbers_files: PipelineFiles = PipelineFiles(),
 ) -> dict[str, Any]:
     """Build the site into ``docs_dir`` + ``mkdocs_path``; nothing is written if an input fails.
+
+    The about page's numbers are counted from ``numbers_files`` (strict: ``MissingNumber`` when
+    a file is missing), whose plan, pages, conversations and claim sources are always the ones
+    this build reads.
 
     Returns ``published`` (page count), ``labels`` (label pages of the plan), ``entity_tags``
     (tag pages), ``entity_tags_waiting`` (entities waiting for the owner's decision),
@@ -207,13 +216,16 @@ def run(
     name), ``issues``, ``issue_counts`` and ``unproofread`` (published pages holding text never
     proofread).
     """
-    plan = _load(plan_path or resolve_plan_path(), "plan (step 6)")
-    pages = _load(pages_path or resolve_wiki_pages_path(), "written pages (step 8)")["pages"]
+    plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
+    threads_path = threads_path or resolve_threads_path()
+    plan = _load(plan_path, "plan (step 6)")
+    pages = _load(pages_path, "written pages (step 8)")["pages"]
     claims = load_claim_records(sources)
-    period = messages_period(_load(threads_path or resolve_threads_path(), "conversations (step 1)"))
+    period = messages_period(_load(threads_path, "conversations (step 1)"))
     names = TagInputs(sources).names()
+    counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
-                load_decisions(decisions_path))
+                load_decisions(decisions_path), ProcessNumbers(counted, strict=True))
     files = {**site.files, **AgentPages(site).files(), WIKI_INDEX_FILE: index_text(site, docs_dir / WIKI_INDEX_FILE)}
     config = build_config(
         site.nav,

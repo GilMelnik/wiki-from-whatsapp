@@ -34,7 +34,7 @@ from step_11_site.content import (
     label_file,
     page_file,
 )
-from step_11_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
+from step_11_site.info_pages import STATEMENT_CONFIG, statement_body, terms_body
 from utils.config import section
 
 SITE_CONFIG = section("site")
@@ -122,7 +122,7 @@ class AgentPages:
         site = self.site
         twins = {
             HOME_FILE: self._home(),
-            ABOUT_FILE: self._plain(ABOUT_CONFIG["title"], ABOUT_FILE, about_body()),
+            ABOUT_FILE: self._plain(ABOUT_CONFIG["title"], ABOUT_FILE, site.about),
             TERMS_FILE: self._plain(TERMS_CONFIG["title"], TERMS_FILE, terms_body()),
             STATEMENT_FILE: self._plain(STATEMENT_CONFIG["title"], STATEMENT_FILE, statement_body()),
             **{page_file(page_id): self._wiki_page(page_id) for page_id in site.order},
