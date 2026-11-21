@@ -24,7 +24,10 @@ of the latest one), then writes:
   hook ``agent_hook.py``) and ``docs/llms.txt``: the site for AI agents (``agent_pages.py``);
 - a redirect stub at the old id of every merged page / label;
 - ``docs/wiki_index.json``: the MCP index (contract C11);
-- ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``.
+- ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``;
+  every section heading carries a copy-link icon (the ``toc`` permalink, named by
+  ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link) and
+  gets a readable anchor made of its own words (the hook ``heading_hook.py``).
 
 The step owns ``docs/``: files it did not write are removed, except the top-level entries in
 ``site.keep``. A file whose content is unchanged is not rewritten, so a re-run on unchanged
@@ -51,7 +54,7 @@ import yaml
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import withheld_ids
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, sentence_split
-from step_11_site import agent_hook, hebrew_search
+from step_11_site import agent_hook, heading_hook, hebrew_search
 from step_11_site.agent_pages import AgentPages
 from step_11_site.content import INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site
 from step_11_site.entity_tags import TagInputs, load_decisions
@@ -75,6 +78,7 @@ from utils.threads_io import messages_period
 logger = logging.getLogger(__name__)
 SITE_CONFIG = section("site")
 AGENT_CONFIG = SITE_CONFIG["agent_markdown"]
+HEADING_LINKS = SITE_CONFIG["heading_links"]
 SEARCH_CONFIG = section("mcp")["search"]
 
 
@@ -84,6 +88,14 @@ def _config_path(target: Path, mkdocs_path: Path) -> str:
         return target.resolve().relative_to(mkdocs_path.resolve().parent).as_posix()
     except ValueError:
         return str(target.resolve())
+
+
+def _with_permalinks(extension: str | dict[str, Any]) -> str | dict[str, Any]:
+    """The ``toc`` extension with a link at the end of every heading, named (and titled) by
+    ``site.heading_links.label``; any other extension as it is."""
+    if extension != "toc":
+        return extension
+    return {"toc": {"permalink": HEADING_LINKS["label"], "permalink_title": HEADING_LINKS["label"]}}
 
 
 def build_config(
@@ -101,7 +113,7 @@ def build_config(
             "custom_dir": _config_path(PROJECT_ROOT / SITE_CONFIG["custom_dir"], mkdocs_path),
         },
         "plugins": base["plugins"],
-        "markdown_extensions": base["markdown_extensions"],
+        "markdown_extensions": [_with_permalinks(extension) for extension in base["markdown_extensions"]],
         "extra": {
             **base.get("extra", {}),
             "coffee_text": SITE_CONFIG["coffee_text"],
@@ -114,10 +126,11 @@ def build_config(
             "terms_footer_text": SITE_CONFIG["terms"]["footer_link_text"],
             "accessibility": {**STATEMENT_CONFIG, "path": STATEMENT_CONFIG["file"].removesuffix(".md") + "/"},
             "agent_markdown": {key: AGENT_CONFIG[key] for key in ("dir", "twin_file")},
+            "heading_links": {key: HEADING_LINKS[key] for key in ("slugify", "copied", "copy_failed", "message_seconds", "icon")},
         },
         "extra_css": [HEBREW_CSS],
         "exclude_docs": f"/{AGENT_CONFIG['dir']}/",
-        "hooks": [_config_path(Path(agent_hook.__file__), mkdocs_path)],
+        "hooks": [_config_path(Path(hook.__file__), mkdocs_path) for hook in (agent_hook, heading_hook)],
     }
     search = SITE_CONFIG["hebrew_search"]
     if search["enabled"]:

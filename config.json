@@ -563,6 +563,16 @@
         "state_off": "מוסתרות",
         "storage_key": "wiki-show-references"
       },
+      "heading_links": {
+        "label": "העתקת קישור לסעיף",
+        "copied": "הקישור לסעיף הועתק",
+        "copy_failed": "לא ניתן היה להעתיק. הקישור לסעיף מופיע בשורת הכתובת.",
+        "message_seconds": 4,
+        "icon": "material/link-variant",
+        "slugify": {
+          "case": "lower"
+        }
+      },
       "references": {
         "start_mark": "‏",
         "separator": " · ",
