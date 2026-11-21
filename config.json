@@ -285,7 +285,7 @@
     "chars_per_token": 1.49,
     "sample_seed": 56,
     "max_model_calls": 3,
-    "batch": false,
+    "batch": true,
     "estimate": {
       "output_tokens_per_call": {"low": 40000, "high": 110000},
       "coverage_plan": {"pages": 60, "description_chars": 100, "scope_chars": 500}

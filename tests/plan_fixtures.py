@@ -73,13 +73,17 @@ def make_plan() -> dict[str, Any]:
 
 
 class FakeLLM:
-    """Returns the queued answers in order and records every call."""
+    """Returns the queued answers in order and records every call. A client without a batch
+    API, so a run takes the plain route whatever ``plan.batch`` says."""
 
     model = "fake-opus"
 
     def __init__(self, answers: Sequence[dict[str, Any]]) -> None:
         self.answers = [copy.deepcopy(a) for a in answers]
         self.calls: list[dict[str, Any]] = []
+
+    def supports_batch(self) -> bool:
+        return False
 
     def complete_json(
         self, system: Any, user: Any, task: str = "", response_schema: dict | None = None
