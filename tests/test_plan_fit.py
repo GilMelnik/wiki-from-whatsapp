@@ -22,11 +22,10 @@ from tests.claim_fixtures import claim_record, claim_records, write_claim_inputs
 from tests.plan_fixtures import PAGE_IDS, FakeClassifier, FakeLLM, make_proposal
 from utils.paths import Artifact
 
-# sha256 of the (task, system, user) of the plan, retry and revision calls below, taken on
-# task/77-two-step-assign when the prompt dropped the page ceiling and the scope length again
-# and said that the classifier narrows the pages down by their descriptions first
-# (plan.prompt_version 5): any change to the full-list prompt must bump that version.
-FULL_LIST_PROMPTS_SHA256 = "6134d243dc55655fb389517af5a3c17274ae5b07e960eb75b8daf7e17c39072f"
+# sha256 of the (task, system, user) of the plan, retry and revision calls below, taken when
+# the opening sentence said that the community's surrogacy is mostly abroad and in some cases
+# in Israel (plan.prompt_version 6): any change to the full-list prompt must bump that version.
+FULL_LIST_PROMPTS_SHA256 = "3765e7c7fef4bfd524c8bda31ae874231ad279f652b3a4d1227720c8f222b17c"
 
 
 def _spread_pick(state: str) -> dict[str, float]:

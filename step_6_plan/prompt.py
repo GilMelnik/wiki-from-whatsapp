@@ -54,7 +54,8 @@ def plan_system(shown: int, total: int) -> str:
     )
     return f"""\
 You are designing the structure of a Hebrew wiki for an Israeli WhatsApp community of gay \
-couples and gay men who are going through surrogacy abroad or considering it. Over several \
+couples and gay men who are going through surrogacy or considering it, mostly abroad and in \
+some cases in Israel. Over several \
 years members asked questions and shared experience, recommendations and warnings. Their \
 statements were extracted as claims, each taken from one conversation, so the same thing may \
 be said by several claims from different conversations, which is normal. The user message \

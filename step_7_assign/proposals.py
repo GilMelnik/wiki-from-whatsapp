@@ -41,7 +41,8 @@ PENDING = "pending"
 
 PROPOSE_SYSTEM = f"""\
 You help the owner curate a Hebrew wiki for an Israeli WhatsApp community of gay couples and \
-gay men going through surrogacy abroad. The wiki's structure is a plan: categories, pages \
+gay men going through surrogacy, mostly abroad and in some cases in Israel. The wiki's \
+structure is a plan: categories, pages \
 (each with a scope that says what belongs on it and what does not) and labels that cut across \
 pages (for example by country). Claims were extracted from the chat, each from one \
 conversation, and a fast classifier put each claim on a page by reading only the page titles \

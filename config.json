@@ -267,7 +267,7 @@
     "estimate": {"chars_per_token": 1.7, "output_tokens_per_call": {"low": 150, "high": 600}}
   },
   "plan": {
-    "prompt_version": 5,
+    "prompt_version": 6,
     "max_pages": 200,
     "page_claims": {
       "fold_below": 40,
