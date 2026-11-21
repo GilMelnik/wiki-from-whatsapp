@@ -84,7 +84,10 @@ support counts show how much the community cares). A subject with more than abou
 {guide["split_above"]} claims is too much for one page: split it by sub-subject into pages \
 of their own. A subject with fewer than about {guide["fold_below"]} claims is not a page: \
 make it a section of the neighbouring page it belongs with. So no few long pages that each \
-cover many subjects, and no thin page for a subject that only a handful of claims touch.{scaled}
+cover many subjects, and no thin page for a subject that only a handful of claims touch.{scaled} \
+The wiki holds at most {PLAN_CONFIG["max_pages"]} pages in all: the classifier reads every \
+page's title and scope in one question, and more do not fit. If sizing by the guide gives \
+more, make the pages broader.
 - Well defined and self-contained: define each page so that every claim fits one page \
 easily and obviously. Pages must not overlap; where a subject could sit in two places, decide \
 where it goes and say so in both scopes. Together the pages must leave no common kind of \
@@ -99,10 +102,12 @@ so name the subject, not its position.
 - title_he: a short Hebrew page heading.
 - description: one Hebrew sentence saying what the page is about (shown under the title and \
 in search results).
-- scope: two or three Hebrew sentences that say exactly what belongs on the page AND what does \
-not, naming the page that takes each neighbouring subject. The classifier and the owner decide \
-where a claim goes from this text alone, so make it concrete (the kinds of questions and \
-statements it covers), not abstract.
+- scope: one to three short Hebrew sentences, at most about {PLAN_CONFIG["scope_chars"]} \
+characters in all, that say exactly what belongs on the page AND what does not, naming the \
+page that takes each neighbouring subject. The classifier and the owner decide where a claim \
+goes from this text alone, so make it concrete (the kinds of questions and statements it \
+covers), not abstract; and keep it short, because the classifier reads the scopes of all the \
+pages together for every claim.
 - aliases_he, aliases_en: other names a reader might search for (a few each; may be empty).
 - example_claims: {_EXAMPLES["min"]} to {_EXAMPLES["max"]} ids of claims from the list that \
 clearly belong on the page.

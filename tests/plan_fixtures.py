@@ -9,12 +9,14 @@ of claim records 0, 1 and 2 (and one id no record has). Nothing here comes from 
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Sequence
 from typing import Any
 
 from step_6_plan.prompt import plan_from_proposal
 from tests.claim_fixtures import claim_record, claim_records
-from utils.llm_client import Answer, Question
+from utils.llm_client import Answer, Question, RequestFit
+from utils.llm_client.providers.typesafe import TypeSafeClassifierProvider
 
 PAGE_IDS = ("agencies", "costs", "clinics", "hospital")
 
@@ -87,7 +89,10 @@ class FakeLLM:
 
 
 class FakeClassifier:
-    """Answers every page question with the probabilities ``pick(state)`` returns."""
+    """Answers every page question with the probabilities ``pick(state)`` returns; sizes a
+    request as the TypeSafe provider does (its limits from config)."""
+
+    model = "jev-1.14.0"
 
     def __init__(self, pick: Any) -> None:
         self.pick = pick
@@ -98,3 +103,7 @@ class FakeClassifier:
     ) -> list[list[Answer]]:
         self.items.extend(items)
         return [[Answer(questions[0].id, self.pick(state))] for state, questions in items]
+
+    def request_fit(self, state: str, questions: Sequence[Question]) -> RequestFit:
+        return TypeSafeClassifierProvider(self.model, logging.getLogger(__name__)).request_fit(
+            state, questions)

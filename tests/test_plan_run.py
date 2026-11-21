@@ -234,6 +234,7 @@ def test_coverage_question_uses_titles_and_scopes_only() -> None:
     assert question.options == (*PAGE_IDS, coverage.NONE)
     assert plan["pages"]["costs"]["scope"] in question.text
     assert plan["pages"]["costs"]["description"] not in question.text
-    sample = coverage.sample_claims(claim_records(500))
-    assert len(sample) == coverage.COVERAGE_CONFIG["sample_size"]
-    assert sample == coverage.sample_claims(claim_records(500))
+    claims = claim_records(coverage.COVERAGE_CONFIG["sample_size"] + 500)
+    sample = coverage.sample_claims(claims)
+    assert len(sample) == coverage.COVERAGE_CONFIG["sample_size"] == 2000
+    assert sample == coverage.sample_claims(claims)

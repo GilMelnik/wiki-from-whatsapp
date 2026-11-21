@@ -8,18 +8,25 @@ to "none", how the sample spreads over the pages (projected onto all claims), an
 fall outside the size guide ``plan.page_claims`` (too small to be a page, too large for one).
 It is part of the run's report, not of the plan. Step 7 builds the real assignment on
 ``page_question`` and ``claim_state``.
+
+The page question lists every page, so a long page list can be more than the classifier takes
+in one question (``Classifier.request_fit``, an estimate by characters). ``page_list_error``
+words that for the planning model (a plan whose page question does not fit beside the longest
+claim is invalid, ``step_6_plan.run``); ``ceiling_fit`` is the free check before any paid
+call that a plan at the ceiling (``plan.max_pages`` scopes of ``plan.scope_chars``
+characters) can fit at all.
 """
 
 from __future__ import annotations
 
 import random
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from step_5_same_complaint.claim_records import Record
 from step_6_plan.model import PLAN_CONFIG
-from utils.llm_client import Classifier, Question
+from utils.llm_client import Classifier, Question, RequestFit
 
 COVERAGE_CONFIG = PLAN_CONFIG["coverage"]
 PAGE_CLAIMS = PLAN_CONFIG["page_claims"]
@@ -47,6 +54,50 @@ def claim_state(claim: Record) -> str:
 
     names = ", ".join(claim["entity_names"])
     return f"{claim['claim_text']}\n({names})" if names else claim["claim_text"]
+
+
+def longest_state(claims: Iterable[Record]) -> str:
+    """The longest ``claim_state`` of ``claims``: the claim that leaves the least room for the
+    questions of a request."""
+
+    return max((claim_state(claim) for claim in claims), key=len, default="")
+
+
+def page_list_error(fit: RequestFit) -> str:
+    """The validation error, worded for the planning model, of a plan whose page question
+    does not fit the classifier beside the longest claim."""
+
+    return (
+        f"The page list is too long for the classifier that assigns the claims: every page's "
+        f"id, title and scope, with the longest claim, come to about {fit.tokens} tokens by "
+        f"estimate, and at most {fit.limit} fit in one classifier question. Shorten the "
+        "scopes, keeping what tells a page from its neighbours, or merge pages."
+    )
+
+
+def ceiling_fit(claims: Iterable[Record], classifier: Classifier) -> RequestFit:
+    """Whether ``plan.max_pages`` scopes of ``plan.scope_chars`` characters alone fit one
+    classifier question beside the longest claim state: a necessary condition only (page ids,
+    titles and the question's own words come on top). Free: nothing is sent."""
+
+    scopes = "x" * (PLAN_CONFIG["max_pages"] * PLAN_CONFIG["scope_chars"])
+    return classifier.request_fit(longest_state(claims), [Question("page", "noul", scopes)])
+
+
+def ceiling_refusal(fit: RequestFit) -> str | None:
+    """Why no plan at the ceiling can fit the classifier (``ceiling_fit``), naming the
+    config values to change; ``None`` when it may fit."""
+
+    if fit.fits:
+        return None
+    return (
+        f"Planning refused before any model call: plan.max_pages ({PLAN_CONFIG['max_pages']}) "
+        f"scopes of plan.scope_chars ({PLAN_CONFIG['scope_chars']}) characters, with the "
+        f"longest claim, come to about {fit.tokens} tokens by estimate, over "
+        f"{fit.limit_key} ({fit.limit}): no plan the prompt allows would fit the classifier "
+        "that assigns the claims. Lower plan.max_pages or plan.scope_chars. (A necessary "
+        "condition only: page ids and titles come on top.)"
+    )
 
 
 def sample_claims(claims: Sequence[Record]) -> list[Record]:

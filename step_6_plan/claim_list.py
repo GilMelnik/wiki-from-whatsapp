@@ -19,7 +19,8 @@ from step_5_same_complaint.release import WAITING, Check, withheld_ids
 
 
 class PlanningRefused(RuntimeError):
-    """A planning call would run before the same-complaint check answered every list."""
+    """Planning may not start: the same-complaint check has a list to answer, or no page list
+    the prompt allows could fit the classifier (``step_6_plan.coverage.ceiling_refusal``)."""
 
 
 @dataclass(frozen=True)
