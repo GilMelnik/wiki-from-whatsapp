@@ -14,7 +14,16 @@ from step_11_site.agent_pages import twin_docs_path, twin_url
 from step_11_site.hebrew_search import prefix_variants
 from step_11_site.run import run, sync_docs
 from tests.claim_fixtures import claim_records, write_claim_inputs
-from tests.site_fixtures import FIRST_MESSAGE, IDS, issues_of, make_page, make_site_plan, make_threads, run_site
+from tests.site_fixtures import (
+    FIRST_MESSAGE,
+    IDS,
+    issues_of,
+    make_page,
+    make_site_plan,
+    make_threads,
+    run_site,
+    write_count_inputs,
+)
 from utils.paths import Artifact
 from utils.threads_io import messages_period
 from utils.config import PROJECT_ROOT, section
@@ -173,7 +182,8 @@ def test_home_dates_follow_the_edited_threads_file_when_there_is_one(
     original.write_text(json.dumps(make_threads("2020-01-01T10:00:00", "2020-02-01T10:00:00")), encoding="utf-8")
     monkeypatch.setattr("utils.paths.THREADS", Artifact(original, edited))
     inputs = {"plan_path": tmp_path / "plan.json", "pages_path": tmp_path / "wiki_pages.json",
-              "sources": write_claim_inputs(claim_records(4), tmp_path)}
+              "sources": write_claim_inputs(claim_records(4), tmp_path),
+              "numbers_files": write_count_inputs(tmp_path / "counted")}
     run(**inputs, docs_dir=tmp_path / "docs", mkdocs_path=tmp_path / "mkdocs.yml")
     assert _read(tmp_path / "docs", "index.md")[1].split("\n\n")[0] == _home_sentence("ינואר 2020", "פברואר 2020", "about.md")
     edited.write_text(json.dumps(make_threads("2021-03-01T10:00:00", "2021-04-01T10:00:00")), encoding="utf-8")
@@ -234,7 +244,8 @@ def test_rerun_on_unchanged_inputs_writes_nothing(tmp_path: Path) -> None:
     stamps = {path: path.stat().st_mtime_ns for path in files}
     second = run_site(tmp_path, plan, _pages(plan))
     assert (second["written"], second["removed"]) == ([], [])
-    inputs = ("plan.json", "wiki_pages.json", "claims.json", "entities.json", "audit.json", "threads.json")
+    inputs = ("plan.json", "wiki_pages.json", "claims.json", "entities.json", "audit.json", "threads.json",
+              "chat_export.json", "classified.json", "assignments.json", "suggestions.json", "proofread.json")
     changed = [path for path in files if path.name not in inputs]
     assert all(path.stat().st_mtime_ns == stamps[path] for path in changed)
 

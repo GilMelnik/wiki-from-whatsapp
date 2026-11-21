@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 
 {#- Everything the reader sees on top of Material: the disclaimer, the references toggle, the
-    footer lines (terms and accessibility statement links, support line); the accessibility button
-    and its menu are in partials/header.html. The wording and the settings come from config.json
-    (`site`). a11y.js is loaded in the head so that the reader's settings apply before the first
-    paint. -#}
+    copy-link icons of the section headings and their status line, the footer lines (terms and
+    accessibility statement links, support line); the accessibility button and its menu are in
+    partials/header.html. The wording and the settings come from config.json (`site`). a11y.js
+    is loaded in the head so that the reader's settings apply before the first paint. The icon
+    of the heading links is the svg named by `heading_links.icon`, handed to wiki.css as a
+    custom property (python-markdown writes the link itself, so no svg can go inside it). -#}
 
 {% block extrahead %}
   <link rel="stylesheet" href="{{ 'assets/wiki/wiki.css' | url }}">
@@ -13,6 +15,10 @@
   <script src="{{ 'assets/wiki/refs-toggle.js' | url }}" data-storage-key="{{ config.extra.refs_toggle.storage_key | e }}"></script>
   {% set a11y = config.extra.accessibility %}
   <script src="{{ 'assets/wiki/a11y.js' | url }}" data-storage-key="{{ a11y.storage_key | e }}" data-text-sizes='{{ a11y.text_sizes | tojson }}' data-toggles='{{ a11y.toggles | tojson }}'></script>
+  {% set heading_links = config.extra.heading_links %}
+  {% set link_icon %}{% include ".icons/" ~ heading_links.icon ~ ".svg" %}{% endset %}
+  <style>:root { --wiki-heading-link-icon: url("data:image/svg+xml,{{ link_icon | trim | urlencode }}"); }</style>
+  <script src="{{ 'assets/wiki/heading-links.js' | url }}" data-copied="{{ heading_links.copied | e }}" data-failed="{{ heading_links.copy_failed | e }}" data-seconds="{{ heading_links.message_seconds }}"></script>
 {% endblock %}
 
 {#- The disclaimer in Material's own info admonition (what `!!! info "title"` renders), which the
@@ -34,7 +40,8 @@
   </aside>
 {% endblock %}
 
-{#- Only wiki pages carry claims in their front matter: they are the pages with references. -#}
+{#- Only wiki pages carry claims in their front matter: they are the pages with references.
+    The status line of the heading links is empty until a link is copied (heading-links.js). -#}
 {% block content %}
   {% if page and page.meta and page.meta.claims %}
     {% set toggle = config.extra.refs_toggle %}
@@ -47,6 +54,7 @@
     </div>
   {% endif %}
   {{ super() }}
+  <div class="wiki-copy-status" role="status"></div>
 {% endblock %}
 
 {#- Material's footer (partials/footer.html without the page links, which the site does not turn

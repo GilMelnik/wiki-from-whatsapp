@@ -16,7 +16,9 @@ of the latest one), then writes:
   counted in a warning);
 - ``docs/index.md``: the home page, an intro with the months of the first and the last message,
   then the plan's tree with each page's one-line description;
-- ``docs/about.md`` ("how this wiki was made", linked only from the home page),
+- ``docs/about.md`` ("how this wiki was made", linked only from the home page; its numbers are
+  counted from the pipeline's files, ``process_numbers``: a number whose file is missing stops
+  the build with ``MissingNumber`` naming it and the file),
   ``docs/terms.md`` (the terms, linked from the banner and the footer) and
   ``docs/accessibility.md`` (the accessibility statement, linked from the header, its menu and
   the footer); none is in the nav;
@@ -24,7 +26,10 @@ of the latest one), then writes:
   hook ``agent_hook.py``) and ``docs/llms.txt``: the site for AI agents (``agent_pages.py``);
 - a redirect stub at the old id of every merged page / label;
 - ``docs/wiki_index.json``: the MCP index (contract C11);
-- ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``.
+- ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``;
+  every section heading carries a copy-link icon (the ``toc`` permalink, named by
+  ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link) and
+  gets a readable anchor made of its own words (the hook ``heading_hook.py``).
 
 The step owns ``docs/``: files it did not write are removed, except the top-level entries in
 ``site.keep``. A file whose content is unchanged is not rewritten, so a re-run on unchanged
@@ -39,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import json
 import logging
 from collections import Counter
@@ -51,12 +57,13 @@ import yaml
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import withheld_ids
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, sentence_split
-from step_11_site import agent_hook, hebrew_search
+from step_11_site import agent_hook, heading_hook, hebrew_search
 from step_11_site.agent_pages import AgentPages
 from step_11_site.content import INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site
 from step_11_site.entity_tags import TagInputs, load_decisions
 from step_11_site.info_pages import STATEMENT_CONFIG
 from step_11_site.index import index_text
+from step_11_site.process_numbers import PipelineFiles, ProcessNumbers
 from step_11_site.rtl import HEBREW_CSS
 from utils.config import PROJECT_ROOT, section
 from utils.logging_setup import setup_step_logging
@@ -75,6 +82,7 @@ from utils.threads_io import messages_period
 logger = logging.getLogger(__name__)
 SITE_CONFIG = section("site")
 AGENT_CONFIG = SITE_CONFIG["agent_markdown"]
+HEADING_LINKS = SITE_CONFIG["heading_links"]
 SEARCH_CONFIG = section("mcp")["search"]
 
 
@@ -84,6 +92,14 @@ def _config_path(target: Path, mkdocs_path: Path) -> str:
         return target.resolve().relative_to(mkdocs_path.resolve().parent).as_posix()
     except ValueError:
         return str(target.resolve())
+
+
+def _with_permalinks(extension: str | dict[str, Any]) -> str | dict[str, Any]:
+    """The ``toc`` extension with a link at the end of every heading, named (and titled) by
+    ``site.heading_links.label``; any other extension as it is."""
+    if extension != "toc":
+        return extension
+    return {"toc": {"permalink": HEADING_LINKS["label"], "permalink_title": HEADING_LINKS["label"]}}
 
 
 def build_config(
@@ -101,7 +117,7 @@ def build_config(
             "custom_dir": _config_path(PROJECT_ROOT / SITE_CONFIG["custom_dir"], mkdocs_path),
         },
         "plugins": base["plugins"],
-        "markdown_extensions": base["markdown_extensions"],
+        "markdown_extensions": [_with_permalinks(extension) for extension in base["markdown_extensions"]],
         "extra": {
             **base.get("extra", {}),
             "coffee_text": SITE_CONFIG["coffee_text"],
@@ -114,10 +130,11 @@ def build_config(
             "terms_footer_text": SITE_CONFIG["terms"]["footer_link_text"],
             "accessibility": {**STATEMENT_CONFIG, "path": STATEMENT_CONFIG["file"].removesuffix(".md") + "/"},
             "agent_markdown": {key: AGENT_CONFIG[key] for key in ("dir", "twin_file")},
+            "heading_links": {key: HEADING_LINKS[key] for key in ("slugify", "copied", "copy_failed", "message_seconds", "icon")},
         },
         "extra_css": [HEBREW_CSS],
         "exclude_docs": f"/{AGENT_CONFIG['dir']}/",
-        "hooks": [_config_path(Path(agent_hook.__file__), mkdocs_path)],
+        "hooks": [_config_path(Path(hook.__file__), mkdocs_path) for hook in (agent_hook, heading_hook)],
     }
     search = SITE_CONFIG["hebrew_search"]
     if search["enabled"]:
@@ -185,8 +202,13 @@ def run(
     docs_dir: Path = DOCS_DIR,
     mkdocs_path: Path = MKDOCS_PATH,
     decisions_path: Path = ENTITY_TAG_DECISIONS_PATH,
+    numbers_files: PipelineFiles = PipelineFiles(),
 ) -> dict[str, Any]:
     """Build the site into ``docs_dir`` + ``mkdocs_path``; nothing is written if an input fails.
+
+    The about page's numbers are counted from ``numbers_files`` (strict: ``MissingNumber`` when
+    a file is missing), whose plan, pages, conversations and claim sources are always the ones
+    this build reads.
 
     Returns ``published`` (page count), ``labels`` (label pages of the plan), ``entity_tags``
     (tag pages), ``entity_tags_waiting`` (entities waiting for the owner's decision),
@@ -194,13 +216,16 @@ def run(
     name), ``issues``, ``issue_counts`` and ``unproofread`` (published pages holding text never
     proofread).
     """
-    plan = _load(plan_path or resolve_plan_path(), "plan (step 6)")
-    pages = _load(pages_path or resolve_wiki_pages_path(), "written pages (step 8)")["pages"]
+    plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
+    threads_path = threads_path or resolve_threads_path()
+    plan = _load(plan_path, "plan (step 6)")
+    pages = _load(pages_path, "written pages (step 8)")["pages"]
     claims = load_claim_records(sources)
-    period = messages_period(_load(threads_path or resolve_threads_path(), "conversations (step 1)"))
+    period = messages_period(_load(threads_path, "conversations (step 1)"))
     names = TagInputs(sources).names()
+    counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
-                load_decisions(decisions_path))
+                load_decisions(decisions_path), ProcessNumbers(counted, strict=True))
     files = {**site.files, **AgentPages(site).files(), WIKI_INDEX_FILE: index_text(site, docs_dir / WIKI_INDEX_FILE)}
     config = build_config(
         site.nav,

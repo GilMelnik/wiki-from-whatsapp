@@ -17,7 +17,7 @@ import pytest
 from review_tool.steps import Step
 from step_11_site.run import run as build_site
 from tests.claim_fixtures import write_claim_inputs
-from tests.site_fixtures import make_page, make_site_plan, make_threads
+from tests.site_fixtures import make_page, make_site_plan, make_threads, write_count_inputs
 from tests.update_support import PAID_STEPS, World, message, old_chat
 from utils.config import section
 from utils.paths import (
@@ -69,7 +69,8 @@ class SiteWorld(World):
         return build_site(
             plan_path=self.site_dir / "plan.json", pages_path=self.site_dir / "pages.json",
             sources=self.sources, threads_path=self.node("threads").original,
-            docs_dir=self.site_dir / "docs", mkdocs_path=self.site_dir / "mkdocs.yml")
+            docs_dir=self.site_dir / "docs", mkdocs_path=self.site_dir / "mkdocs.yml",
+            numbers_files=write_count_inputs(self.site_dir / "counted"))
 
     def home_sentence(self) -> str:
         return (self.site_dir / "docs" / "index.md").read_text(encoding="utf-8").split("\n\n")[1].split(" [")[0]

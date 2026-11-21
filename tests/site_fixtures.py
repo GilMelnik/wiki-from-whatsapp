@@ -4,7 +4,8 @@ The plan is ``plan_fixtures.make_plan`` (phases ``before`` / ``during``, categor
 ``choosing`` / ``medical``, pages agencies, costs, clinics, hospital, country labels usa and
 georgia) plus an empty category and a category whose only page is never written. The claim
 records (C6, for the references) are ``claim_fixtures.claim_records(4)`` unless a test passes its
-own; ``IDS[n]`` (``pages_fixtures.IDS``) is the short id of record ``n``.
+own; ``IDS[n]`` (``pages_fixtures.IDS``) is the short id of record ``n``. The files only the
+about page's numbers read (the export, step 2, 7, 9 and 10) come from ``write_count_inputs``.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from step_6_plan import operations
 from step_6_plan.model import find_node
 from step_5_same_complaint.claim_records import ClaimSources, Record
 from step_11_site.entity_tags import write_decisions
+from step_11_site.process_numbers import PipelineFiles
 from step_11_site.run import run
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.pages_fixtures import IDS
@@ -85,6 +87,32 @@ def make_threads(*moments: str) -> dict[str, Any]:
                         {"thread_id": "t2", "messages": messages[:0:-1]}], "metadata": {}}
 
 
+def write_count_inputs(root: Path) -> PipelineFiles:
+    """Small synthetic files for the about page's numbers under ``root``: an export of three
+    messages (one without text), two classified conversations (one kept), two assignments (one
+    placed), three review suggestions (one accepted, one applied, one rejected) and a step 10
+    record; the plan, pages, conversations and claims are the build's own."""
+    export = [{"id": f"m{n}", "date": "15/01/2023", "time": "09:30", "sender": "s", "text": text}
+              for n, text in enumerate(("שלום", "", "מה נשמע"))]
+    classified = {"threads": [{"thread_id": "t1", "is_knowledge_bearing": True},
+                              {"thread_id": "t2", "is_knowledge_bearing": False}], "metadata": {}}
+    assignments = {"assignments": {IDS[0]: {"pages": ["agencies"], "labels": [], "p": {}},
+                                   IDS[1]: {"pages": [], "labels": [], "p": {}}},
+                   "proposals": [], "metadata": {}}
+    suggestions = {"suggestions": [{"id": f"s{n}", "status": status}
+                                   for n, status in enumerate(("accepted", "applied", "rejected"))],
+                   "metadata": {}}
+    files = PipelineFiles(export=root / "chat_export.json", classified=root / "classified.json",
+                          assignments=root / "assignments.json", suggestions=root / "suggestions.json",
+                          proofread=root / "proofread.json")
+    payloads = {files.export: export, files.classified: classified, files.assignments: assignments,
+                files.suggestions: suggestions, files.proofread: {"pages": {}, "left": [], "metadata": {}}}
+    root.mkdir(parents=True, exist_ok=True)
+    for path, payload in payloads.items():
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return files
+
+
 def run_site(
     tmp_path: Path,
     plan: dict[str, Any],
@@ -117,6 +145,7 @@ def run_site(
         docs_dir=tmp_path / "docs",
         mkdocs_path=tmp_path / "mkdocs.yml",
         decisions_path=decisions_path,
+        numbers_files=write_count_inputs(tmp_path / "counted"),
     )
 
 

@@ -1,5 +1,5 @@
-/* Reader-facing additions of step 11: the disclaimer's place, the references toggle and the
-   two lines above the footer. */
+/* Reader-facing additions of step 11: the disclaimer's place, the references toggle, the
+   copy-link icons of the section headings and the two lines above the footer. */
 
 /* ---- disclaimer: Material's info admonition (main.html), always visible, no way to close it.
    Only its place is set here: the side padding of the content below it, a little air above. */
@@ -64,6 +64,94 @@ html.wiki-js .wiki-tools {
 html:not(.wiki-refs-on) .wiki-refs-toggle__state--on,
 html.wiki-refs-on .wiki-refs-toggle__state--off {
   display: none;
+}
+
+/* ---- copy-link icon of every section heading (h2 to h4) ----
+   python-markdown's toc ends each heading in <a class="headerlink" href="#anchor"> whose text
+   is the Hebrew name (site.heading_links.label): the text is kept for screen readers and the
+   icon (--wiki-heading-link-icon, set in main.html) is drawn instead. Material shows the link
+   only on hover; here it is always there, since a phone has no hover. It sits after the text,
+   so on the left of a Hebrew heading (Material's own margin), and is at least 24 x 24 px. */
+.md-typeset .headerlink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  inline-size: calc(1.2rem * var(--wiki-a11y-scale, 1));
+  block-size: calc(1.2rem * var(--wiki-a11y-scale, 1));
+  vertical-align: middle;
+  border-radius: 0.2rem;
+  overflow: hidden;
+  color: var(--md-default-fg-color--light);
+  font-size: 0;
+  opacity: 1;
+}
+
+.md-typeset .headerlink::before {
+  content: "";
+  inline-size: 70%;
+  block-size: 70%;
+  background-color: currentColor;
+  -webkit-mask: var(--wiki-heading-link-icon) center / contain no-repeat;
+  mask: var(--wiki-heading-link-icon) center / contain no-repeat;
+}
+
+.md-typeset .headerlink:hover,
+.md-typeset .headerlink:focus-visible {
+  color: var(--md-accent-fg-color);
+}
+
+.md-typeset .headerlink:focus-visible {
+  outline: 0.1rem solid var(--md-accent-fg-color);
+  outline-offset: 0.05rem;
+}
+
+/* The page title and the smallest headings get no link. */
+.md-typeset h1 > .headerlink,
+.md-typeset h5 > .headerlink,
+.md-typeset h6 > .headerlink {
+  display: none;
+}
+
+/* Windows high contrast replaces colours: draw the icon in the link colour it chooses. */
+@media (forced-colors: active) {
+  .md-typeset .headerlink::before {
+    background-color: LinkText;
+    forced-color-adjust: none;
+  }
+}
+
+/* "Copied": a line at the bottom of the window, empty (and so invisible) when there is
+   nothing to say. role="status" in main.html; heading-links.js fills and empties it. */
+.wiki-copy-status {
+  position: fixed;
+  z-index: 5;
+  inset-block-end: 1rem;
+  inset-inline: 0.8rem;
+  box-sizing: border-box;
+  inline-size: fit-content;
+  max-inline-size: calc(100vw - 1.6rem);
+  margin-inline: auto;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.2rem;
+  background-color: var(--md-default-fg-color);
+  box-shadow: var(--md-shadow-z2);
+  color: var(--md-default-bg-color);
+  font-size: calc(0.7rem * var(--wiki-a11y-scale, 1));
+  line-height: 1.4;
+  text-align: center;
+}
+
+.wiki-copy-status:empty {
+  padding: 0;
+  box-shadow: none;
+}
+
+@media print {
+  .md-typeset .headerlink,
+  .wiki-copy-status {
+    display: none;
+  }
 }
 
 /* ---- above the footer: the terms link, the support line right under it ---- */
