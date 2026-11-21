@@ -75,7 +75,7 @@ def test_the_judge_groups_are_applied(tmp_path: Path) -> None:
     assert {"names": ["Nereda Clinic", "Nerida Clinic"], "reason": "not clear",
             "source": "judge"} in matches["unsure"]
     assert matches["metadata"]["counts"]["bundles"] >= 3
-    assert matches["metadata"]["prompt_versions"] == {"screen": 1, "judge": 1, "senses": 1}
+    assert matches["metadata"]["prompt_versions"] == {"screen": 1, "judge": 2, "senses": 2}
 
 
 def test_a_seed_alias_with_two_meanings_is_divided_per_claim(tmp_path: Path) -> None:

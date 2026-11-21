@@ -66,7 +66,8 @@ CLAIM_ID = "C"
 
 SYSTEM = """\
 You help build a Hebrew wiki from the conversations of an Israeli WhatsApp group of gay men \
-going through surrogacy abroad. The wiki publishes a complaint about a named provider, place \
+going through surrogacy, mostly abroad and in some cases in Israel. The wiki publishes a \
+complaint about a named provider, place \
 or public body only when at least two different members made that same complaint. A \
 complaint that only one member made stays out of the wiki.
 

@@ -86,7 +86,7 @@
       },
       "judge": {
         "stage": "entity_judge",
-        "prompt_version": 1,
+        "prompt_version": 2,
         "max_bundle_names": 40,
         "max_output_tokens": 128000,
         "batch": true,
@@ -95,7 +95,7 @@
         "bundle_hash_chars": 10
       },
       "senses": {
-        "prompt_version": 1,
+        "prompt_version": 2,
         "claims_per_call": 60,
         "context_claims": 3,
         "request_hash_chars": 16,
@@ -260,7 +260,7 @@
   "withhold": {"stance": "negative", "min_supporters": 2, "reason": "withheld"},
   "same_complaint": {
     "stage": "same_complaint",
-    "prompt_version": 1,
+    "prompt_version": 2,
     "max_claims_per_call": 150,
     "max_output_tokens": 32000,
     "batch": true,

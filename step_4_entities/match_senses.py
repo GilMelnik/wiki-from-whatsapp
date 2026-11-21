@@ -32,7 +32,8 @@ REQUEST_PREFIX = "senses-"
 
 SENSES_SYSTEM = """\
 You help build a Hebrew wiki from the conversations of an Israeli WhatsApp group of gay men \
-going through surrogacy abroad. One name string is used in the chat for more than one \
+going through surrogacy, mostly abroad and in some cases in Israel. One name string is used \
+in the chat for more than one \
 real-world thing (for example a short name that is both a lawyer's first name and the name of \
 an insurance company).
 

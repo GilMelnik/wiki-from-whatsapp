@@ -45,8 +45,9 @@ gay men going through surrogacy, mostly abroad and in some cases in Israel. The 
 structure is a plan: categories, pages \
 (each with a scope that says what belongs on it and what does not) and labels that cut across \
 pages (for example by country). Claims were extracted from the chat, each from one \
-conversation, and a fast classifier put each claim on a page by reading only the page titles \
-and scopes. The user message lists the plan and the claims the classifier could NOT place on \
+conversation, and a fast classifier put each claim on a page by reading only the page titles, \
+descriptions and scopes. The user message lists the plan and the claims the classifier could \
+NOT place on \
 any page. The same thing may be said by several claims from different conversations; that is \
 normal.
 

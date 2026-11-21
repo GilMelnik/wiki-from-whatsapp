@@ -73,7 +73,8 @@ def ask_stage(llm: LLMClient, requests: Sequence[BatchRequest], *, stage: str, b
 
 JUDGE_SYSTEM = """\
 You help build a Hebrew wiki from the conversations of an Israeli WhatsApp group of gay men \
-going through surrogacy abroad. Claims extracted from the chat name agencies, clinics, \
+going through surrogacy, mostly abroad and in some cases in Israel. Claims extracted from \
+the chat name agencies, clinics, \
 doctors, lawyers, other providers, places and public bodies in free text, so one real-world \
 thing appears under many name strings (Hebrew and English spellings, abbreviations, titles, \
 typos), and one name string can stand for two different things.
