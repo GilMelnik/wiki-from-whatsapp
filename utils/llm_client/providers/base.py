@@ -24,6 +24,7 @@ from utils.llm_client.models import (
     BatchRequest,
     PromptInput,
     Question,
+    RequestFit,
 )
 
 
@@ -111,6 +112,12 @@ class ClassifierProvider(ABC):
         answer; they become part of the classifier's cache key."""
 
         return {}
+
+    def request_fit(self, state: str, questions: Sequence[Question]) -> RequestFit:
+        """Whether a request of ``state`` and ``questions`` fits this backend's size limits
+        (an estimate, see ``RequestFit``). A backend without such limits always fits."""
+
+        return RequestFit(fits=True)
 
     @abstractmethod
     def classify(self, state: str, questions: Sequence[Question]) -> list[Answer]:

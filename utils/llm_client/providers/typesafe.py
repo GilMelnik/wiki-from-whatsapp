@@ -12,14 +12,20 @@ the C4 question kinds:
   returns the expected position on the levels (0 .. last level), normalised
   here to 0..1.
 
-Service limits: 64k tokens per request (state + all questions) and 32k per
-question (state + that question); up to 255 choice options and 10 score levels;
-no batch endpoint, so many items are sent as concurrent requests. Rate limits
-are per organisation; the SDK retries 429/5xx itself and honours ``retry-after``.
+Service limits: ``classifier.typesafe.max_request_tokens`` (64k) per request
+(state + all questions) and ``max_question_tokens`` (32k) per question (state + that
+question); a request over either is refused with HTTP 400 ``max_tokens_exceeded``.
+``request_fit`` checks a request against both before it is sent, by an estimate from
+characters (``classifier.typesafe.chars_per_token``: 1.15, a little below the 1.17 to 1.28
+measured on Hebrew requests on 2026-11-21, so the estimate errs high). Up to 255 choice
+options and 10 score levels; no batch endpoint, so many items are sent as concurrent
+requests. Rate limits are per organisation; the SDK retries 429/5xx itself and honours
+``retry-after``.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Sequence
 
 from typesafe_sdk import (
@@ -33,8 +39,11 @@ from typesafe_sdk import (
     TypeSafeError,
 )
 
-from utils.llm_client.models import Answer, ClassifierError, Question
+from utils.llm_client.models import Answer, ClassifierError, Question, RequestFit
 from utils.llm_client.providers.base import ClassifierProvider
+from utils.llm_client.settings import CLASSIFIER_CONFIG
+
+LIMITS = CLASSIFIER_CONFIG["typesafe"]
 
 
 class TypeSafeClassifierProvider(ClassifierProvider):
@@ -68,6 +77,26 @@ class TypeSafeClassifierProvider(ClassifierProvider):
             for question in questions
         ]
 
+    def request_fit(self, state: str, questions: Sequence[Question]) -> RequestFit:
+        """Each question (state + its text + its option texts) against
+        ``max_question_tokens``, the whole request (state + every question) against
+        ``max_request_tokens``; an estimate by characters, never a count. The answer names the
+        fullest part."""
+
+        def tokens(chars: int) -> int:
+            return math.ceil(chars / LIMITS["chars_per_token"])
+
+        sizes = [_chars(question) for question in questions]
+        total = tokens(len(state) + sum(sizes))
+        parts = [(f"question {question.id!r}", tokens(len(state) + size),
+                  LIMITS["max_question_tokens"], "classifier.typesafe.max_question_tokens")
+                 for question, size in zip(questions, sizes)]
+        parts.append(("the whole request", total, LIMITS["max_request_tokens"],
+                      "classifier.typesafe.max_request_tokens"))
+        part, used, limit, key = max(parts, key=lambda entry: entry[1] / entry[2])
+        return RequestFit(fits=used <= limit, part=part, tokens=used, limit=limit,
+                          limit_key=key, request_tokens=total)
+
     @staticmethod
     def _sdk_question(question: Question) -> Noul | Choice | Score:
         options = question.options or ()
@@ -88,3 +117,9 @@ class TypeSafeClassifierProvider(ClassifierProvider):
         if isinstance(answer, ChoiceAnswer):
             return Answer(question.id, dict(answer.probabilities))
         return Answer(question.id, self._normalised_score(question, answer.score))
+
+
+def _chars(question: Question) -> int:
+    """The characters of one question the service reads: its text and its option texts."""
+
+    return len(question.text) + sum(len(option) for option in question.options or ())

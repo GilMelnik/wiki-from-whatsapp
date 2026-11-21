@@ -19,6 +19,9 @@ Provider and model per stage come from the ``classifier`` section of
 ``config.json``. ``fallback`` there only documents what to paste into a stage if
 its provider is unavailable: the code never switches providers on its own.
 
+``classifier.request_fit(state, questions)`` estimates, for free, whether a request
+fits the provider's size limits (``RequestFit``), so a step can refuse before it sends.
+
 Answers are cached on disk under ``<data dir>/<classifier.cache_dir>``, keyed by
 provider, model, the provider's answer-changing settings, the state and the
 questions. Failed requests are appended to ``<data dir>/<classifier.failure_log>``
@@ -36,7 +39,7 @@ from typing import Sequence
 
 from utils.llm_client.cache import LLMCache
 from utils.llm_client.failure_log import append_failure
-from utils.llm_client.models import Answer, ClassifierError, Question
+from utils.llm_client.models import Answer, ClassifierError, Question, RequestFit
 from utils.llm_client.providers import create_classifier_provider
 from utils.llm_client.settings import CLASSIFIER_CONFIG as CONFIG, DATA_DIR
 
@@ -154,6 +157,14 @@ class Classifier:
             f"{len(items)} items done in {time.monotonic() - started:.1f}s"
         )
         return [results[key] for key in keys]
+
+    def request_fit(self, state: str, questions: Sequence[Question]) -> RequestFit:
+        """Whether a request of ``state`` and ``questions`` fits the provider's size limits:
+        an estimate by characters, never a count, and free (nothing is sent). A provider
+        without such limits always fits. Check it before a run sends anything, so that an
+        oversized question is refused with a clear message instead of failing mid-run."""
+
+        return self._provider.request_fit(state, questions)
 
     def cached(self, state: str, questions: Sequence[Question]) -> list[Answer] | None:
         """The answers in the disk cache for this request, or ``None`` (never asks the

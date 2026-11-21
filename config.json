@@ -148,7 +148,8 @@
     "failure_log": "shared/classifier_failures.jsonl",
     "max_choice_options": 255,
     "max_score_levels": 10,
-    "anthropic": {"effort": "low", "max_tokens": 4096}
+    "anthropic": {"effort": "low", "max_tokens": 4096},
+    "typesafe": {"max_question_tokens": 32000, "max_request_tokens": 64000, "chars_per_token": 1.15}
   },
   "threads": {
     "format": "threads-c1",
