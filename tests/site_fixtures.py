@@ -6,14 +6,19 @@ georgia) plus an empty category and a category whose only page is never written.
 records (C6, for the references) are ``claim_fixtures.claim_records(4)`` unless a test passes its
 own; ``IDS[n]`` (``pages_fixtures.IDS``) is the short id of record ``n``. The files only the
 about page's numbers read (the export, step 2, 7, 9 and 10) come from ``write_count_inputs``.
+The anchors of the section headings come from ``FakeAnchors`` (no model) into a file of the
+test's own folder.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -27,11 +32,61 @@ from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.pages_fixtures import IDS
 from tests.plan_fixtures import make_plan
 from utils.config import PROJECT_ROOT, section
+from utils.llm_client import BatchRequest
 from utils.okf import build_front_matter
 
 GENERATED_AT = "2026-11-01T10:00:00Z"
 FIRST_MESSAGE, LAST_MESSAGE = "2023-01-15T09:30:00", "2024-06-20T21:05:00"
 SOURCE_RESOURCE_PREFIX = section("pages")["source_resource_prefix"]
+ANCHORS_FILE = "heading_anchors.json"
+_ASKED = re.compile(r"^(\d+)\. h\d: (.*)$", re.MULTILINE)
+_ANCHOR_MARK = re.compile(r" \{#[a-z0-9-]+\}$", re.MULTILINE)
+
+
+def strip_anchors(text: str) -> str:
+    """A docs file without the ``{#anchor}`` marks step 11 puts at the end of its headings."""
+    return _ANCHOR_MARK.sub("", text)
+
+
+def asked_headings(user: str) -> list[str]:
+    """The texts of the headings an anchors request asks for, in their numbers' order."""
+    return [text for _, text in _ASKED.findall(user)]
+
+
+def auto_anchors(user: str) -> dict[str, Any]:
+    """An answer giving each asked heading ``section-<hash of the request and its number>``:
+    valid, distinct, and never one the request lists as taken (the list is in the hash)."""
+    return {"anchors": [{"number": number, "anchor": "section-" + hashlib.sha256(f"{user}#{number}".encode()).hexdigest()[:10]}
+                        for number in range(1, len(asked_headings(user)) + 1)]}
+
+
+class FakeAnchors:
+    """A fake ``LLMClient`` for the heading anchors' stage: ``respond(user)`` is the answer to
+    a request (``auto_anchors`` by default). ``batch``: it has a batch API. Records the tasks
+    of every batch, of every plain call, and every user message."""
+
+    model = "fake-anchors"
+
+    def __init__(self, respond: Callable[[str], Any] = auto_anchors, *, batch: bool = True) -> None:
+        self.respond = respond
+        self.batch = batch
+        self.batches: list[list[str]] = []
+        self.calls: list[str] = []
+        self.users: list[str] = []
+
+    def supports_batch(self) -> bool:
+        return self.batch
+
+    def complete_json(self, system: Any, user: str, task: str = "", response_schema: dict | None = None) -> Any:
+        self.calls.append(task)
+        self.users.append(user)
+        return self.respond(user)
+
+    def complete_batch_json(self, requests: Sequence[BatchRequest], *, resumable: bool = False) -> dict[str, Any]:
+        assert self.batch and resumable, "the anchors' batch is resumable"
+        self.batches.append([request.task for request in requests])
+        self.users += [request.user for request in requests]
+        return {request.request_id: self.respond(request.user) for request in requests}
 
 
 def make_site_plan() -> dict[str, Any]:
@@ -121,11 +176,13 @@ def run_site(
     threads: dict[str, Any] | None = None,
     sources: ClaimSources | None = None,
     decisions: dict[str, str] | None = None,
+    llm: FakeAnchors | None = None,
 ) -> dict[str, Any]:
     """Write the inputs under ``tmp_path`` and build the site into ``tmp_path/docs``; the
     messages run from ``FIRST_MESSAGE`` to ``LAST_MESSAGE`` unless ``threads`` says otherwise.
     ``sources``: claim inputs already written (then ``claims`` is not used); ``decisions``:
-    the owner's entity tag decisions (none by default)."""
+    the owner's entity tag decisions (none by default); ``llm``: the anchors' fake model (a
+    ``FakeAnchors`` by default), the anchors kept in ``tmp_path/ANCHORS_FILE``."""
     plan_path, pages_path = tmp_path / "plan.json", tmp_path / "wiki_pages.json"
     threads_path = tmp_path / "threads.json"
     chat = make_threads(FIRST_MESSAGE, "2023-08-01T12:00:00", LAST_MESSAGE) if threads is None else threads
@@ -146,6 +203,8 @@ def run_site(
         mkdocs_path=tmp_path / "mkdocs.yml",
         decisions_path=decisions_path,
         numbers_files=write_count_inputs(tmp_path / "counted"),
+        anchors_path=tmp_path / ANCHORS_FILE,
+        llm=llm or FakeAnchors(),
     )
 
 
@@ -159,6 +218,11 @@ def build_html(
     """Step 11 into ``tmp_path/docs``, then ``mkdocs build --strict`` into ``tmp_path/out``."""
     shutil.copytree(PROJECT_ROOT / "docs" / "stylesheets", tmp_path / "docs" / "stylesheets")
     run_site(tmp_path, plan, pages, claims)
-    command = [sys.executable, "-m", "mkdocs", "build", "--strict", "-f", str(tmp_path / "mkdocs.yml")]
-    built = subprocess.run([*command, "-d", str(tmp_path / "out")], capture_output=True, text=True, check=False)
+    built = mkdocs_build(tmp_path / "mkdocs.yml", tmp_path / "out")
     assert built.returncode == 0, built.stderr
+
+
+def mkdocs_build(mkdocs_path: Path, out: Path) -> subprocess.CompletedProcess[str]:
+    """``mkdocs build --strict`` of ``mkdocs_path`` into ``out`` (output captured, never raises)."""
+    command = [sys.executable, "-m", "mkdocs", "build", "--strict", "-f", str(mkdocs_path), "-d", str(out)]
+    return subprocess.run(command, capture_output=True, text=True, check=False)

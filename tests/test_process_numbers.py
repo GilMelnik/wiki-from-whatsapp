@@ -23,7 +23,7 @@ from step_11_site.process_numbers import (
 )
 from step_11_site.run import run
 from tests.claim_fixtures import claim_record, claim_records, write_claim_inputs
-from tests.site_fixtures import make_page, make_site_plan, make_threads, run_site, write_count_inputs
+from tests.site_fixtures import ANCHORS_FILE, FakeAnchors, make_page, make_site_plan, make_threads, run_site, write_count_inputs
 from utils.config import section
 
 ABOUT = section("site")["about"]
@@ -158,4 +158,5 @@ def _run_site_with(root: Path, plan: dict[str, Any], pages: dict[str, Any], file
     threads = _write(root / "threads.json", make_threads("2023-01-15T09:30:00", "2023-02-01T10:00:00"))
     run(plan_path=_write(root / "plan.json", plan), pages_path=_write(root / "pages.json", {"pages": pages, "metadata": {}}),
         sources=write_claim_inputs(claim_records(4), root), threads_path=threads, docs_dir=root / "docs",
-        mkdocs_path=root / "mkdocs.yml", decisions_path=root / "decisions.json", numbers_files=files)
+        mkdocs_path=root / "mkdocs.yml", decisions_path=root / "decisions.json", numbers_files=files,
+        anchors_path=root / ANCHORS_FILE, llm=FakeAnchors())
