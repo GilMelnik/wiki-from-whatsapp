@@ -9,6 +9,7 @@ a claim "is about" by its topic number. Nothing here comes from real data.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,8 @@ from step_7_assign.run import run
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.plan_fixtures import PAGE_IDS, FakeLLM, make_plan
 from utils.json_io import write_json_file
-from utils.llm_client import Answer, Question
+from utils.llm_client import Answer, Question, RequestFit
+from utils.llm_client.providers.typesafe import TypeSafeClassifierProvider
 from utils.paths import Artifact
 
 PageRule = Callable[[str, Sequence[str]], dict[str, float]]
@@ -46,10 +48,11 @@ def usa_for_even(state: str, label_id: str) -> float:
 
 
 class FakeClassifier:
-    """Answers page (choice), label and screen (noul) questions; records every request."""
+    """Answers page (choice), label and screen (noul) questions; records every request. Sizes a
+    request as the TypeSafe provider does (its limits from config) and caches nothing."""
 
     provider = "fake"
-    model = "fake-jev"
+    model = "jev-1.14.0"
 
     def __init__(self, page: PageRule = by_topic,
                  label: Callable[[str, str], float] = usa_for_even,
@@ -63,6 +66,13 @@ class FakeClassifier:
         self.items.extend(items)
         self.tasks.append(task)
         return [[self._answer(state, q) for q in questions] for state, questions in items]
+
+    def request_fit(self, state: str, questions: Sequence[Question]) -> RequestFit:
+        return TypeSafeClassifierProvider(self.model, logging.getLogger(__name__)).request_fit(
+            state, questions)
+
+    def cached(self, state: str, questions: Sequence[Question]) -> list[Answer] | None:
+        return None
 
     def _answer(self, state: str, question: Question) -> Answer:
         if question.kind == "choice":

@@ -5,7 +5,8 @@ Public API (import from ``utils.llm_client``):
 - ``LLMClient`` - the chat orchestrator (caching, JSON-retry, batch, failure logging)
 - ``CacheSegment`` / ``BatchRequest`` - prompt/batch inputs
 - ``Classifier`` with ``Question`` / ``Answer`` / ``ClassifierError`` - typed
-  questions about a state, answered with probabilities (see ``classifier``)
+  questions about a state, answered with probabilities (see ``classifier``);
+  ``RequestFit`` - whether a request fits the provider's size limits (an estimate)
 - ``extract_json`` - lenient JSON parser
 - ``MAX_TOKENS_CEILING`` - the JSON-retry token ceiling
 
@@ -24,6 +25,7 @@ from utils.llm_client.models import (
     CacheSegment,
     ClassifierError,
     Question,
+    RequestFit,
 )
 from utils.llm_client.prompts import _flatten, _to_blocks, extract_json
 from utils.llm_client.settings import CONFIG
@@ -36,6 +38,7 @@ __all__ = [
     "Question",
     "Answer",
     "ClassifierError",
+    "RequestFit",
     "BatchGone",
     "BatchUnfinished",
     "BatchRequest",

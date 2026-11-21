@@ -22,20 +22,35 @@ GUIDE = PLAN_CONFIG["page_claims"]
 PLAN_SYSTEM = plan_system(100, 100)  # the instructions for a full list
 
 
-def test_prompt_carries_the_guide_from_config_and_no_page_count() -> None:
+def test_prompt_carries_the_guide_and_the_ceiling_from_config() -> None:
     pages_rule = next(line for line in PLAN_SYSTEM.split("\n- ") if line.startswith("Pages:"))
     pages_rule = " ".join(pages_rule.split())
     assert f"roughly {GUIDE['typical_min']} to {GUIDE['typical_max']} claims" in pages_rule
     assert f"more than about {GUIDE['split_above']} claims" in pages_rule
     assert f"fewer than about {GUIDE['fold_below']} claims" in pages_rule
     assert "no target number of pages" in pages_rule
-    assert not re.search(r"at most \d+ (?:wiki )?pages", PLAN_SYSTEM)
-    assert str(PLAN_CONFIG["max_pages"]) not in PLAN_SYSTEM
+    assert pages_rule.endswith(
+        f"The wiki holds at most {PLAN_CONFIG['max_pages']} pages in all: the classifier reads "
+        "every page's title and scope in one question, and more do not fit. If sizing by the "
+        "guide gives more, make the pages broader.")
+    assert re.findall(r"at most \d+ pages", PLAN_SYSTEM) == [f"at most {PLAN_CONFIG['max_pages']} pages"]
 
 
-def test_guide_numbers_are_ordered_and_the_ceiling_is_a_ceiling() -> None:
+def test_prompt_asks_for_a_short_scope() -> None:
+    scope_rule = next(line for line in PLAN_SYSTEM.split("\n- ") if line.startswith("scope:"))
+    scope_rule = " ".join(scope_rule.split())
+    assert scope_rule.startswith(
+        f"scope: one to three short Hebrew sentences, at most about {PLAN_CONFIG['scope_chars']} "
+        "characters in all, that say exactly what belongs on the page AND what does not")
+    assert scope_rule.endswith("because the classifier reads the scopes of all the pages "
+                               "together for every claim.")
+
+
+def test_guide_numbers_are_ordered_and_sized_for_single_claims() -> None:
     assert GUIDE["fold_below"] < GUIDE["typical_min"] < GUIDE["typical_max"] < GUIDE["split_above"]
-    assert PLAN_CONFIG["max_pages"] == 80
+    assert (GUIDE["fold_below"], GUIDE["typical_min"], GUIDE["typical_max"],
+            GUIDE["split_above"]) == (40, 75, 250, 300)
+    assert (PLAN_CONFIG["max_pages"], PLAN_CONFIG["scope_chars"]) == (80, 300)
 
 
 def test_prompt_labels_are_facets_and_never_for_contact_details() -> None:
@@ -99,7 +114,9 @@ def test_a_page_exactly_on_a_limit_is_not_flagged() -> None:
 
 def test_findings_name_the_guide_and_the_action() -> None:
     plan = make_plan()
-    report = _report({"agencies": 300, "costs": 60, "clinics": 60, "hospital": 5})
+    middle = GUIDE["typical_min"]
+    report = _report({"agencies": GUIDE["split_above"] + 50, "costs": middle, "clinics": middle,
+                      "hospital": GUIDE["fold_below"] - 5})
     found = coverage.findings(report, plan)
     assert any("'agencies'" in f and "more than " + str(GUIDE["split_above"]) in f
                and "split it by sub-subject" in f for f in found)

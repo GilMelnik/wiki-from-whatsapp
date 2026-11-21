@@ -69,6 +69,25 @@ class Answer:
     probabilities: dict[str, float] | float
 
 
+@dataclass(frozen=True)
+class RequestFit:
+    """Whether one classifier request (a state and its questions) fits the provider's size
+    limits, by an ESTIMATE from characters (never a count: nothing is sent to find out).
+
+    ``tokens`` / ``limit`` / ``limit_key`` describe the part of the request that is fullest
+    against its limit (``part``: one question, or the whole request), so a caller can word a
+    clear message; ``request_tokens`` is the whole request's estimate. A provider without
+    size limits always fits and leaves the numbers ``None``.
+    """
+
+    fits: bool
+    part: str = ""
+    tokens: int | None = None
+    limit: int | None = None
+    limit_key: str = ""
+    request_tokens: int | None = None
+
+
 class BatchUnfinished(RuntimeError):
     """A resumable batch ended with items that never ran (``expired`` or ``canceled``). The
     answered items are cached, so the next call submits only these."""

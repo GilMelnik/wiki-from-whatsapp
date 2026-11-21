@@ -22,8 +22,9 @@ never change once assigned. An id merged away (``merged_from``) or deleted
 assignment can never silently point at something new.
 
 Depth counts levels from the top (a top-level node has depth 1); every page sits at a depth
-between ``plan.min_depth`` and ``plan.max_depth``. ``plan.max_pages`` is only a safety ceiling on
-the page count: the planning prompt sizes pages by ``plan.page_claims``, not by a page count.
+between ``plan.min_depth`` and ``plan.max_depth``. ``plan.max_pages`` is a ceiling on the page
+count: the planning prompt sizes pages by ``plan.page_claims`` and states the ceiling (the
+classifier reads every page's title and scope in one question, so more pages do not fit).
 """
 
 from __future__ import annotations

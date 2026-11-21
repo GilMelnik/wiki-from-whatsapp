@@ -77,7 +77,7 @@ def test_first_run_writes_c8_in_claim_order(ws: Workspace) -> None:
     meta = payload["metadata"]
     assert set(meta["inputs"]) == set(payload["assignments"])
     assert set(meta["plan"]) == {"pages", "labels"}
-    assert meta["classifier"] == "fake/fake-jev"
+    assert meta["classifier"] == "fake/jev-1.14.0"
     assert "SECRET" not in ws.artifact.edited.read_text(encoding="utf-8")  # short ids only
     assert meta["summary"]["page_sizes"]["agencies"] == {"all": 3, "primary": 3}
     assert meta["summary"]["label_counts"] == {"usa": 6, "georgia": 0}

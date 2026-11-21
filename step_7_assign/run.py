@@ -25,8 +25,15 @@ file is newer than the output, so the review tool's stale notice clears).
 
     python -m step_7_assign.run [--rebuild] [--only SHORT_ID ...] [--estimate]
 
+Before anything is sent the run checks its largest classifier request (the longest claim
+with the page question, which lists every page's title and scope, and the largest chunk of
+label questions; ``step_7_assign.asker``) against the classifier's size limits, by estimate;
+when it does not fit, the run refuses with the numbers and the longest scopes to shorten.
+
 ``--estimate`` asks nothing and writes nothing: it counts the claims the classifier would read
-in full and gives an upper bound of the proposal calls (the step's only chat calls).
+in full, the classifier requests it would send with their estimated input tokens and dollars,
+and the same size check, and gives an upper bound of the proposal calls (the step's only chat
+calls).
 
 Output: ``assignments.json`` == ``assignments_edited.json`` (C8)::
 
@@ -49,25 +56,23 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.claim_records import Record as Claim
-from step_6_plan.coverage import claim_state, page_question
+from step_6_plan.coverage import claim_state
 from step_6_plan.model import PlanError, validation_errors
+from step_7_assign.asker import Asker, largest_request, size_refusal
 from step_7_assign.proposals import PROPOSALS_CONFIG, Proposer, proposed_claims
 from step_7_assign.rules import (
     ASSIGN_CONFIG,
     Record,
     claims_on_page,
     follow_all,
-    item_id,
-    kept,
-    label_question,
     plan_changes,
     plan_snapshot,
     redecide,
-    screen_question,
 )
 from utils.json_io import read_json_if_present
-from utils.llm_client import Classifier, LLMClient, Question
+from utils.llm_client import Classifier, LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
+from utils.model_prices import usd
 from utils.paths import (
     ASSIGNMENTS,
     PLAN,
@@ -81,64 +86,6 @@ from utils.timestamps import utc_now
 
 COMPARED = ("assignments", "proposals")
 COMPARED_METADATA = ("inputs", "plan", "considered")
-
-
-def _chunks(items: Sequence[Question], size: int) -> list[Sequence[Question]]:
-    return [items[start:start + size] for start in range(0, len(items), size)] or [()]
-
-
-class Asker:
-    """The classifier questions of one plan, asked for many claims at once."""
-
-    def __init__(self, plan: Mapping[str, Any], classifier: Classifier) -> None:
-        self.plan = plan
-        self.classifier = classifier
-        self.page_question = page_question(dict(plan))
-        self.label_questions = {lid: label_question(lid, label)
-                                for lid, label in plan["labels"].items()}
-        self.requests = 0
-
-    def _classify(self, items: list[tuple[str, list[Question]]], task: str) -> list[list[Any]]:
-        self.requests += len(items)
-        return self.classifier.classify_many(items, task=task) if items else []
-
-    def ask(self, claims: Mapping[str, Claim], page_ids: Collection[str],
-            labels: Mapping[str, Sequence[str]]) -> dict[str, dict[str, Any]]:
-        """Ask the page question of the claims in ``page_ids`` and the label questions in
-        ``labels[short_id]``; returns ``{short_id: {"p"?: kept page probs, "label_p": {...}}}``
-        (``label_p`` holds every asked label, below the floor as 0.0 so it can be removed)."""
-
-        items: list[tuple[str, list[Question]]] = []
-        owners: list[str] = []
-        for short_id, claim in claims.items():
-            wanted = [self.label_questions[lid] for lid in labels.get(short_id, ())]
-            for index, chunk in enumerate(_chunks(wanted, ASSIGN_CONFIG["max_label_questions"])):
-                questions = [*([self.page_question] if index == 0 and short_id in page_ids else []),
-                             *chunk]
-                if questions:
-                    items.append((claim_state(claim), questions))
-                    owners.append(short_id)
-        results: dict[str, dict[str, Any]] = {}
-        for short_id, (_, questions), answers in zip(owners, items, self._classify(items, "assign")):
-            result = results.setdefault(short_id, {"label_p": {}})
-            for question, answer in zip(questions, answers):
-                if question is self.page_question:
-                    result["p"] = kept(answer.probabilities, self.plan["pages"])
-                else:
-                    result["label_p"][item_id(question)] = answer.probabilities
-        return results
-
-    def screen(self, claims: Mapping[str, Claim], page_ids: Sequence[str]) -> set[str]:
-        """The claims that might belong on one of ``page_ids`` (a yes/no question per page)."""
-
-        questions = [screen_question(pid, self.plan["pages"][pid]) for pid in page_ids]
-        chunks = _chunks(questions, ASSIGN_CONFIG["max_label_questions"])
-        pairs = [(sid, list(chunk)) for sid in claims for chunk in chunks]
-        answers = self._classify([(claim_state(claims[sid]), qs) for sid, qs in pairs],
-                                 "assign-screen")
-        floor = ASSIGN_CONFIG["screen_probability"]
-        return {sid for (sid, _), answer in zip(pairs, answers)
-                if any(a.probabilities >= floor for a in answer)}
 
 
 def _update(record: Record | None, result: Mapping[str, Any], *, full: bool) -> Record:
@@ -235,7 +182,7 @@ class AssignmentRun:
         forced = set(self.claims) if self.rebuild or self.scope is not None else set()
         return set(self.automatic({*diff_ids, *unpinned, *missing, *forced}))
 
-    def assign(self, classifier: Classifier) -> None:
+    def assign(self, asker: Asker) -> None:
         """Ask what has to be asked and re-decide every automatic record."""
 
         diff = diff_inputs(
@@ -247,7 +194,6 @@ class AssignmentRun:
         reask, screen_pages, changed_labels = self.follow_plan()
         full = self.full_set((*diff.new, *diff.changed))
         page_only = set(self.automatic(reask)) - full
-        asker = Asker(self.plan, classifier)
         rest = self.automatic(sid for sid in self.claims if sid not in full and sid not in page_only)
         if screen_pages and rest:
             page_only |= asker.screen({sid: self.claims[sid] for sid in rest}, screen_pages)
@@ -265,12 +211,17 @@ class AssignmentRun:
                           label_only=len(set(labels) - full - page_only), removed=len(diff.removed),
                           classifier_requests=asker.requests)
 
-    def estimate(self) -> dict[str, Any]:
+    def estimate(self, asker: Asker) -> dict[str, Any]:
         """What ``assign`` + ``propose`` would do at most, without asking anything.
 
         A proposal candidate is an automatic claim, not named by a proposal and not shown to
         the proposer with its current text, that can be unplaced after the run: any such claim
-        when the plan changed, else the claims asked in full and those unplaced now."""
+        when the plan changed, else the claims asked in full and those unplaced now.
+
+        The classifier requests are those ``assign`` sends for the claims asked in full (when
+        the plan changed: for every automatic claim, an upper bound), less the ones the disk
+        cache answers; their input tokens are the classifier's estimate by characters
+        (``Classifier.request_fit``, upper-leaning), priced with ``utils.model_prices.usd``."""
 
         diff = diff_inputs(
             {sid: fp for sid, fp in self.old_inputs.items() if self.in_scope(sid)},
@@ -288,8 +239,21 @@ class AssignmentRun:
                       if sid not in named and self.considered.get(sid) != self.inputs[sid]]
         calls = (0 if len(candidates) < PROPOSALS_CONFIG["min_claims"]
                  else math.ceil(len(candidates) / PROPOSALS_CONFIG["max_claims_per_call"]))
+        asked = self.automatic(self.claims if plan_changed else full)
+        label_ids = list(self.plan["labels"])
+        items, _ = asker.items({sid: self.claims[sid] for sid in asked}, set(asked),
+                               {sid: label_ids for sid in asked})
+        classifier = asker.classifier
+        unsent = [(state, questions) for state, questions in items
+                  if classifier.cached(state, questions) is None]
+        sizes = [classifier.request_fit(state, questions).request_tokens
+                 for state, questions in unsent]
+        tokens = None if None in sizes else sum(sizes)
         return {"estimate": True, "claims_asked": len(full), "plan_changed": plan_changed,
                 "proposal_candidates_max": len(candidates), "proposal_calls_max": calls,
+                "classifier_requests": len(unsent), "classifier_cached": len(items) - len(unsent),
+                "classifier_input_tokens": tokens,
+                "classifier_usd": None if tokens is None else round(usd(classifier.model, tokens), 4),
                 "written": False}
 
     def propose(self, llm: LLMClient | None) -> None:
@@ -351,6 +315,31 @@ def _unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], original: 
             and all(payload["metadata"][key] == old_meta.get(key) for key in COMPARED_METADATA))
 
 
+def _log_estimate(result: Mapping[str, Any], model: str, refusal: str | None,
+                  logger: logging.Logger) -> None:
+    tokens, largest = result["classifier_input_tokens"], result["largest_request"]
+    if tokens is None:
+        price = "no size estimate (the classifier's provider has no size limits)"
+    else:
+        bound = ", an upper bound: the plan changed" if result["plan_changed"] else ""
+        price = (f"about {tokens} input tokens, about ${result['classifier_usd']:.2f} ({model}; "
+                 f"by characters, an upper-leaning estimate{bound})")
+    if refusal:
+        size = refusal
+    elif largest["tokens"] is None:
+        size = "The classifier has no size limits."
+    else:
+        size = (f"The largest request fits: about {largest['tokens']} of {largest['limit']} "
+                f"tokens by estimate ({largest['part']}).")
+    logger.info(
+        f"Assignment estimate: {result['claims_asked']} claims asked in full; "
+        f"{result['classifier_requests']} classifier requests to send "
+        f"({result['classifier_cached']} answered by the cache), {price}; at most "
+        f"{result['proposal_calls_max']} proposal calls for {result['proposal_candidates_max']} "
+        f"candidates. {size}"
+    )
+
+
 def run(
     *,
     sources: ClaimSources = ClaimSources(),
@@ -371,7 +360,10 @@ def run(
     as they are. ``rebuild``: ask every automatic claim again (manual records and proposals
     stay). ``classifier`` / ``llm``
     default to the configured stages (the chat client is built only when proposals are due).
-    ``estimate``: ask nothing, write nothing; return ``AssignmentRun.estimate``.
+    ``estimate``: ask nothing, write nothing; return ``AssignmentRun.estimate`` with the
+    largest request's size check (``largest_request``: ``fits``, ``tokens``, ``limit``,
+    ``part``) and ``refused``. A run raises ``ValueError`` (``asker.size_refusal``) before any
+    classifier call when that largest request does not fit the classifier's limits.
     Returns the run counters (``full``, ``page_only``, ``label_only``, ``classifier_requests``,
     ``proposal_calls``, ...), ``summary``, ``written`` and ``backup``.
     """
@@ -387,12 +379,19 @@ def run(
     base = read_json_if_present(artifact.original) or {}
     before = read_json_if_present(artifact.edited) or base
     job = AssignmentRun(claims, plan, before, base, rebuild=rebuild, only=only, logger=logger)
-    if estimate:
-        result = job.estimate()
-        logger.info(f"Assignment estimate: {result}")
-        return result
     classifier = classifier or Classifier.for_stage(ASSIGN_CONFIG["stage"], logger=logger)
-    job.assign(classifier)
+    asker = Asker(plan, classifier)
+    fit = classifier.request_fit(*largest_request(plan, claims))
+    refusal = size_refusal(fit, plan)
+    if estimate:
+        result = {**job.estimate(asker), "refused": refusal is not None,
+                  "largest_request": {"fits": fit.fits, "tokens": fit.tokens,
+                                      "limit": fit.limit, "part": fit.part}}
+        _log_estimate(result, classifier.model, refusal, logger)
+        return result
+    if refusal:
+        raise ValueError(refusal)
+    job.assign(asker)
     job.propose(llm)
     payload = job.payload(source, plan_source, classifier)
     result = {**job.stats, "summary": payload["metadata"]["summary"], "backup": None}

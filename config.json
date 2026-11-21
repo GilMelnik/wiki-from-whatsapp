@@ -148,7 +148,8 @@
     "failure_log": "shared/classifier_failures.jsonl",
     "max_choice_options": 255,
     "max_score_levels": 10,
-    "anthropic": {"effort": "low", "max_tokens": 4096}
+    "anthropic": {"effort": "low", "max_tokens": 4096},
+    "typesafe": {"max_question_tokens": 32000, "max_request_tokens": 64000, "chars_per_token": 1.15}
   },
   "threads": {
     "format": "threads-c1",
@@ -265,30 +266,32 @@
     "estimate": {"chars_per_token": 1.7, "output_tokens_per_call": {"low": 150, "high": 600}}
   },
   "plan": {
-    "prompt_version": 3,
+    "prompt_version": 4,
     "max_pages": 80,
     "page_claims": {
-      "fold_below": 15,
-      "typical_min": 30,
-      "typical_max": 100,
-      "split_above": 120
+      "fold_below": 40,
+      "typical_min": 75,
+      "typical_max": 250,
+      "split_above": 300
     },
+    "scope_chars": 300,
     "min_depth": 3,
     "max_depth": 4,
     "slug_pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
     "slug_max_length": 40,
     "stage": "plan",
-    "max_output_tokens": 100000,
+    "max_output_tokens": 128000,
     "context_window_tokens": 1000000,
-    "max_input_tokens": 800000,
+    "max_input_tokens": 780000,
     "chars_per_token": 1.49,
     "sample_seed": 56,
     "max_model_calls": 3,
-    "estimate": {"output_tokens_per_call": {"low": 20000, "high": 60000}},
+    "batch": false,
+    "estimate": {"output_tokens_per_call": {"low": 40000, "high": 110000}},
     "example_claims": {"min": 3, "max": 8},
     "coverage": {
       "stage": "assign",
-      "sample_size": 300,
+      "sample_size": 2000,
       "seed": 23,
       "none_option": "none",
       "confident_probability": 0.6,
@@ -300,7 +303,8 @@
       "claims_page_size": 50,
       "max_claims_page_size": 200,
       "scope_sample": 5,
-      "label_findings": {"few_claims": 10, "large_share": 0.25}
+      "label_findings": {"few_claims": 10, "large_share": 0.25},
+      "page_list_nearly_full": 0.9
     }
   },
   "assign": {

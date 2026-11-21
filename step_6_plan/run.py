@@ -5,16 +5,30 @@ the claim records (C6, ``step_5_same_complaint.claim_records``) without the clai
 the wiki now (``step_6_plan.claim_list``), one compact line each (or, when they do not fit
 ``plan.max_input_tokens``, a sample of them: ``step_6_plan.fit``), and proposes a tree of
 content: an abstraction layer on top (for example the phases of the process), categories
-below it, and pages as the leaves (sized by ``plan.page_claims``, with ``plan.max_pages``
-only as a safety ceiling), each with a scope that says
-what belongs on it and what does not, plus labels that cut across pages (for example by
-country). The answer is validated (``step_6_plan.model``); on failure the model gets ONE retry
-with the errors. A coverage check (``step_6_plan.coverage``) then asks the cheap classifier to
-place a fixed sample of claims using only titles and scopes; if it finds real problems, the
-model gets ONE revision call, kept only when it does not lower the confident share. At most
-``plan.max_model_calls`` model calls per run. The prompt's token count is checked with the
-counting endpoint before each call: a prompt that would not fit the context window fails with a
-clear message instead of being truncated.
+below it, and pages as the leaves (sized by ``plan.page_claims``, at most ``plan.max_pages``
+of them, which the prompt states), each with a short scope (about ``plan.scope_chars``
+characters) that says what belongs on it and what does not, plus labels that cut across pages
+(for example by country). The answer is validated (``step_6_plan.model``), and so is the size
+of its page list: the classifier that assigns the claims reads every page's title and scope in
+one question, so a page question that does not fit beside the longest claim of the list
+(``Classifier.request_fit``, an estimate) is a validation error too. On failure the model gets
+ONE retry with the errors. A coverage check (``step_6_plan.coverage``) then asks the cheap
+classifier to place a fixed sample of claims using only titles and scopes; if it finds real
+problems, the model gets ONE revision call, kept only when it is valid and does not lower the
+confident share. At most ``plan.max_model_calls`` model calls per run.
+
+Nothing is paid for that a free check could refuse: before the first call a run refuses when
+no page list the prompt allows (``plan.max_pages`` scopes of ``plan.scope_chars`` characters)
+could fit the classifier (``coverage.ceiling_fit``). The prompt's token count is checked with
+the counting endpoint before each call: a first prompt that would not fit the context window
+(minus ``plan.max_output_tokens``) fails with a clear message instead of being truncated; a
+revision request that would not fit is skipped with a warning and the first plan is kept.
+
+The calls go through the batch API (half price; the answer comes within minutes to about an
+hour) when ``plan.batch`` is on and the plan stage's client has one: each call (plan, retry,
+revision) is one resumable batch of one request, so an interrupted run picks its batch up
+again (``LLMClient``; the answers are in the disk cache either way). ``--sync``
+(``run(use_batch=False)``) keeps plain calls. ``metadata.batch`` records the route.
 
 A plan is curated, not derived: the owner edits it (``step_6_plan.operations``, the plan
 review tool). So a normal run on an existing plan makes NO model call and writes nothing: it
@@ -26,7 +40,7 @@ still waits for the same-complaint check (step 5): the owner reviews the Withhel
 ``--estimate`` (``step_6_plan.estimate``) reports what a planning run would send and cost; no
 model call, nothing written.
 
-    python -m step_6_plan.run [--rebuild] [--estimate]
+    python -m step_6_plan.run [--rebuild] [--estimate] [--sync]
 
 Output: ``wiki_plan.json`` == ``wiki_plan_edited.json`` after a planning run (C7, see
 ``step_6_plan.model``) and ``coverage_report.json`` (the coverage numbers of that run).
@@ -42,7 +56,17 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
 from step_6_plan.claim_list import PlanningList, PlanningRefused
-from step_6_plan.coverage import COVERAGE_CONFIG, coverage_check, findings, named_claims
+from step_6_plan.coverage import (
+    COVERAGE_CONFIG,
+    ceiling_fit,
+    ceiling_refusal,
+    coverage_check,
+    findings,
+    longest_state,
+    named_claims,
+    page_list_error,
+    page_question,
+)
 from step_6_plan.estimate import estimate_plan
 from step_6_plan.fit import fitted_prompt
 from step_6_plan.model import PLAN_CONFIG, PlanError, validation_errors
@@ -55,7 +79,8 @@ from step_6_plan.prompt import (
 )
 from utils.config import LLM_CONFIG
 from utils.json_io import write_json_file
-from utils.llm_client import Classifier, LLMClient
+from utils.llm_client import BatchRequest, Classifier, LLMClient
+from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import stage_model
 from utils.paths import PLAN, PLAN_COVERAGE_PATH, STEP_6, Artifact, resolve, resolve_claims_path
@@ -66,20 +91,28 @@ from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
 class Planner:
     """The model calls of one planning run over a fixed list of claims (the prompt lists all of
-    them or a sample that fits ``plan.max_input_tokens``)."""
+    them or a sample that fits ``plan.max_input_tokens``). ``classifier`` sizes each answer's
+    page question; ``batch``: send each call as a resumable batch of one request."""
 
     def __init__(
         self,
         claims: Sequence[Record],
         llm: LLMClient,
         count_tokens: TokenCounter,
+        classifier: Classifier,
         logger: logging.Logger,
+        *,
+        batch: bool,
     ) -> None:
         self.claims = claims
         self.short_ids = {claim["short_id"] for claim in claims}
         self.llm = llm
         self.count_tokens = count_tokens
+        self.classifier = classifier
+        self.longest_state = longest_state(claims)
         self.logger = logger
+        self.batch = batch
+        self.budget = PLAN_CONFIG["context_window_tokens"] - PLAN_CONFIG["max_output_tokens"]
         self.prompt = fitted_prompt(claims)
         self.shown_count = len(self.prompt.shown)
         self.input_tokens: list[int] = []
@@ -93,13 +126,38 @@ class Planner:
     def calls_left(self) -> int:
         return PLAN_CONFIG["max_model_calls"] - len(self.input_tokens)
 
-    def _ask(self, user: str, task: str) -> dict[str, Any]:
+    def _counted(self, request: str) -> tuple[str, int]:
+        """The user message for ``request`` and its input tokens (counting endpoint)."""
+
+        user = self.prompt.user(request)
+        return user, self.count_tokens(self.prompt.system, user)
+
+    def _call(self, user: str, tokens: int, task: str) -> dict[str, Any]:
+        """One model call, plain or as a resumable batch of one request."""
+
+        self.input_tokens.append(tokens)
+        route = "through the batch API" if self.batch else "plain call"
+        self.logger.info(f"Plan {task}: {tokens} input tokens; calling {self.llm.model} ({route})")
+        if not self.batch:
+            return self.llm.complete_json(
+                self.prompt.system, user, task=task, response_schema=PROPOSAL_SCHEMA
+            )
+        request = BatchRequest(task, self.prompt.system, user, task=task,
+                               response_schema=PROPOSAL_SCHEMA)
+        answers = ask_json(self.llm, [request], batch=True, logger=self.logger, resumable=True)
+        if task not in answers:
+            raise RuntimeError(
+                f"The plan's {task} call through the batch API gave no usable answer "
+                "(unparseable, refused or cut off at plan.max_output_tokens; see the LLM log "
+                "and its failure log). Nothing was written."
+            )
+        return answers[task]
+
+    def _ask(self, request: str, task: str) -> dict[str, Any]:
         if self.calls_left <= 0:
             raise RuntimeError(f"plan.max_model_calls ({PLAN_CONFIG['max_model_calls']}) used up")
-        user = self.prompt.user(user)
-        tokens = self.count_tokens(self.prompt.system, user)
-        budget = PLAN_CONFIG["context_window_tokens"] - PLAN_CONFIG["max_output_tokens"]
-        if tokens > budget:
+        user, tokens = self._counted(request)
+        if tokens > self.budget:
             raise ValueError(
                 f"The planning prompt has {tokens} input tokens ({self.shown_count} of "
                 f"{len(self.claims)} claims listed); with plan.max_output_tokens="
@@ -108,31 +166,36 @@ class Planner:
                 f"to plan.max_input_tokens={PLAN_CONFIG['max_input_tokens']} by characters "
                 f"(plan.chars_per_token={PLAN_CONFIG['chars_per_token']}): lower one of them."
             )
-        self.input_tokens.append(tokens)
-        self.logger.info(f"Plan {task}: {tokens} input tokens; calling {self.llm.model}")
-        return self.llm.complete_json(
-            self.prompt.system, user, task=task, response_schema=PROPOSAL_SCHEMA
-        )
+        return self._call(user, tokens, task)
+
+    def _checked(self, raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        """The answer as a plan and every problem with it, the page question's size beside the
+        longest claim of the list included."""
+
+        plan, errors = plan_from_proposal(raw, self.short_ids)
+        fit = self.classifier.request_fit(self.longest_state, [page_question(plan)])
+        return plan, errors if fit.fits else [*errors, page_list_error(fit)]
 
     def propose(self) -> dict[str, Any]:
         """A fresh, valid plan (one retry with the validation errors), else ``PlanError``."""
 
         raw = self._ask(initial_request(self.shown_count, len(self.claims)), "plan")
-        plan, errors = plan_from_proposal(raw, self.short_ids)
+        plan, errors = self._checked(raw)
         if errors and self.calls_left > 0:
             self.logger.warning(f"Plan failed validation ({len(errors)} problems); retrying: {errors}")
             raw = self._ask(
                 retry_request(self.shown_count, len(self.claims), raw, errors), "plan-retry"
             )
-            plan, errors = plan_from_proposal(raw, self.short_ids)
+            plan, errors = self._checked(raw)
         if errors:
             raise PlanError(["the planning model's answer failed validation twice", *errors])
         return plan
 
     def revise(self, plan: dict[str, Any], report: dict[str, Any]) -> dict[str, Any] | None:
         """One revision call fed with the coverage report's findings (and the lines of the
-        claims they name that the list does not show); ``None`` if no call is left or the
-        revised plan is invalid (the caller keeps the plan it has)."""
+        claims they name that the list does not show); ``None`` if no call is left, the
+        request does not fit the input budget (no call is made) or the revised plan is invalid
+        (the caller keeps the plan it has)."""
 
         if self.calls_left <= 0:
             self.logger.info("Plan revision skipped: no model call left")
@@ -140,8 +203,17 @@ class Planner:
         named = set(named_claims(report)) - {claim["short_id"] for claim in self.prompt.shown}
         unlisted = [claim for claim in self.claims if claim["short_id"] in named]
         request = revision_request(plan, report["sample_size"], report["findings"], unlisted)
-        raw = self._ask(request, "plan-revise")
-        revised, errors = plan_from_proposal(raw, self.short_ids)
+        user, tokens = self._counted(request)
+        if tokens > self.budget:
+            self.logger.warning(
+                f"Plan revision skipped, no call made: its request has {tokens} input tokens, "
+                f"more than the {self.budget} that fit (plan.context_window_tokens "
+                f"{PLAN_CONFIG['context_window_tokens']} - plan.max_output_tokens "
+                f"{PLAN_CONFIG['max_output_tokens']}); the first plan is kept. Lower "
+                "plan.max_input_tokens to leave the revision more room."
+            )
+            return None
+        revised, errors = self._checked(self._call(user, tokens, "plan-revise"))
         if errors:
             self.logger.warning(f"Revised plan is invalid; keeping the first plan: {errors}")
             return None
@@ -156,11 +228,10 @@ def _coverage_line(report: dict[str, Any]) -> str:
     )
 
 
-def _plan_and_check(
-    planner: Planner, claims: Sequence[Record], classifier: Classifier
-) -> tuple[dict[str, Any], dict[str, Any]]:
+def _plan_and_check(planner: Planner) -> tuple[dict[str, Any], dict[str, Any]]:
     """Propose, check coverage and revise at most once; returns ``(plan, coverage report)``."""
 
+    claims, classifier = planner.claims, planner.classifier
     plan = planner.propose()
     report = coverage_check(plan, claims, classifier)
     report["findings"] = findings(report, plan)
@@ -187,6 +258,7 @@ def run(
     artifact: Artifact = PLAN,
     rebuild: bool = False,
     estimate: bool = False,
+    use_batch: bool = True,
     llm: LLMClient | None = None,
     classifier: Classifier | None = None,
     count_tokens: TokenCounter | None = None,
@@ -200,9 +272,11 @@ def run(
     ``label_count``, ``plan_path`` and, after a planning run, ``input_tokens``, ``coverage``
     (the report) and ``backup``; after a check run, ``unplanned_claims`` (claim records not
     among the plan's ``planned_claims``). ``estimate``: no model call, nothing written; returns
-    ``step_6_plan.estimate.estimate_plan``'s numbers. A planning run raises
-    ``PlanningRefused`` before any model call while an entity list waits for the
-    same-complaint check.
+    ``step_6_plan.estimate.estimate_plan``'s numbers. ``use_batch=False`` (``--sync``): plain
+    calls; otherwise the batch API when ``plan.batch`` is on and the client has one. A
+    planning run raises ``PlanningRefused`` before any model call while an entity list waits
+    for the same-complaint check, or when no page list the prompt allows could fit the
+    classifier (``coverage.ceiling_refusal``).
     """
 
     logger = setup_step_logging(STEP_6)
@@ -227,22 +301,25 @@ def run(
                 "plan_path": str(current)}
 
     planning = PlanningList.load(records, sources)
-    if estimate:
-        model = stage_model(PLAN_CONFIG["stage"])
-        return estimate_plan(planning, count_tokens or AnthropicTokenCounter(model), model,
-                             would_call=would_call, logger=logger)
-    refusal = planning.refusal()
-    if refusal:
-        raise PlanningRefused(refusal)
-    claims = planning.claims
-    logger.info(f"Planning list: {len(claims)} of {len(records)} claims; "
-                f"{planning.withheld_left_out} withheld from the wiki are left out")
     llm = llm or LLMClient.for_stage(
         PLAN_CONFIG["stage"], max_tokens=PLAN_CONFIG["max_output_tokens"], logger=logger
     )
+    batch = use_batch and bool(PLAN_CONFIG["batch"]) and llm.supports_batch()
     classifier = classifier or Classifier.for_stage(COVERAGE_CONFIG["stage"], logger=logger)
-    planner = Planner(claims, llm, count_tokens or AnthropicTokenCounter(llm.model), logger)
-    plan, report = _plan_and_check(planner, claims, classifier)
+    if estimate:
+        model = stage_model(PLAN_CONFIG["stage"])
+        return estimate_plan(planning, count_tokens or AnthropicTokenCounter(model), model,
+                             classifier, would_call=would_call, batch=batch, logger=logger)
+    claims = planning.claims
+    refusal = planning.refusal() or ceiling_refusal(ceiling_fit(claims, classifier))
+    if refusal:
+        raise PlanningRefused(refusal)
+    logger.info(f"Planning list: {len(claims)} of {len(records)} claims; "
+                f"{planning.withheld_left_out} withheld from the wiki are left out; route: "
+                f"{'the batch API' if batch else 'plain calls'}")
+    planner = Planner(claims, llm, count_tokens or AnthropicTokenCounter(llm.model), classifier,
+                      logger, batch=batch)
+    plan, report = _plan_and_check(planner)
     plan["metadata"] = {
         **plan["metadata"],
         "source": str(sources.claims or resolve_claims_path()),
@@ -260,6 +337,7 @@ def run(
         "planned_claims": sorted(planner.short_ids),
         "model_calls": len(planner.input_tokens),
         "input_tokens": planner.input_tokens,
+        "batch": batch,
         "retired_ids": [],
     }
     backup = guarded_write(artifact.edited, plan, backup=True)
@@ -284,8 +362,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--estimate", action="store_true",
                         help="count the planning prompt's tokens and price a planning run; no "
                              "model call, nothing written")
+    parser.add_argument("--sync", action="store_true",
+                        help="plain calls instead of the batch API (when plan.batch is on)")
     args = parser.parse_args(argv)
-    run(rebuild=args.rebuild, estimate=args.estimate)
+    run(rebuild=args.rebuild, estimate=args.estimate, use_batch=not args.sync)
 
 
 if __name__ == "__main__":
