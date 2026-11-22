@@ -29,8 +29,9 @@ function ScopeEditor({ page, saving, scopeRef, onSave }) {
         <span className="text-xs text-slate-500">{countText(draft.length, "character", formatCount)}</span>
       </div>
       <p className="mb-2 text-xs text-slate-500">
-        What belongs on the page and what does not. The classifier reads only the title and the scope to
-        place every claim, so every sentence here decides where claims go.
+        What belongs on the page and what does not. The classifier first picks the few closest pages by
+        title and short description, then chooses among them by title and scope, so every sentence here
+        decides where claims go. The page's writer reads the scope too.
       </p>
       <TextArea ref={scopeRef} value={draft} onChange={setDraft} rows={9} className="field w-full text-base leading-relaxed" />
       <div className="mt-2 flex items-center gap-2">
@@ -129,7 +130,7 @@ function PageDetails({ overview, page, pageId, detail, saving, scopeRef, on }) {
         <div className="space-y-6 xl:col-span-3">
           <ScopeEditor page={page} saving={saving} scopeRef={scopeRef} onSave={(scope) => on.editScope(pageId, scope)} />
           <EditableText label="Title" value={page.title_he} disabled={saving} onSave={(title) => on.rename(pageId, title)} />
-          <EditableText label="Short description (shown in the navigation)" value={page.description} disabled={saving} onSave={(text) => on.edit(pageId, { description: text })} />
+          <EditableText label="Short description (shown in the navigation; the classifier reads it first)" value={page.description} disabled={saving} onSave={(text) => on.edit(pageId, { description: text })} />
           <AliasesEditor page={page} saving={saving} onSave={(aliases) => on.edit(pageId, { aliases })} />
           <MergedFrom ids={page.merged_from} />
         </div>

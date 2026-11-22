@@ -37,7 +37,7 @@ function PageFields({ page, scopeRows = 6 }) {
       <Field label="Title">
         <TextInput value={form.title} onChange={set("title")} />
       </Field>
-      <Field label="Short description (one line, shown in the navigation)">
+      <Field label="Short description (one line, shown in the navigation; the classifier reads it first)">
         <TextInput value={form.description} onChange={set("description")} />
       </Field>
       <Field label="Scope" hint={SCOPE_HINT}>
