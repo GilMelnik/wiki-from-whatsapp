@@ -9,6 +9,8 @@ Where things are:
   never loads another tool)
 - ``review_tool.toolset``: ``TOOL_SPECS``, the tools the server hosts (a tool is hosted by
   adding it there)
+- ``review_tool.login`` and ``review_tool.login_http``: the password in front of the whole
+  site when ``review.login.password_env`` is set (``login_http`` says what every request gets)
 - ``review_tool/web/``: the web app (Vite + React; a tool's page is
   ``src/tools/<name>/index.jsx``), built into the folder ``config.json`` names as
   ``review.web_dist``

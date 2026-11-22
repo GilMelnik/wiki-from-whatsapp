@@ -1,8 +1,10 @@
-"""Pin ``WIKI_DATA_DIR`` to a throw-away folder so tests can never touch real data, and make
-every real classifier, embedder or LLM client fail, so no test can spend money.
+"""Pin ``WIKI_DATA_DIR`` to a throw-away folder so tests can never touch real data, make
+every real classifier, embedder or LLM client fail, so no test can spend money, and empty the
+review site's login password, so a password in ``.env`` never turns the login on in a test.
 
 This module is imported by pytest before any test module, hence before ``utils.config``
-reads the variable. Fixtures that change ``WIKI_DATA_DIR`` and reload ``utils.config`` /
+reads the variables (``load_dotenv`` keeps a variable that is already set, also an empty one).
+A test that needs the login sets a made-up password with ``monkeypatch.setenv``. Fixtures that change ``WIKI_DATA_DIR`` and reload ``utils.config`` /
 ``utils.paths`` must restore this session value (``monkeypatch.undo()`` does), never unset it.
 
 The network guard replaces the SDK clients the code builds (``anthropic.Anthropic`` for the
@@ -16,6 +18,7 @@ error.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import shutil
 import tempfile
@@ -32,6 +35,8 @@ NETWORK_CLIENTS = (
 )
 SESSION_DATA_DIR = Path(tempfile.mkdtemp(prefix="wiki-tests-data-")).resolve()
 os.environ["WIKI_DATA_DIR"] = str(SESSION_DATA_DIR)
+_CONFIG = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text("utf-8"))
+os.environ[_CONFIG["review"]["login"]["password_env"]] = ""
 
 
 def assert_data_dir_pinned() -> None:

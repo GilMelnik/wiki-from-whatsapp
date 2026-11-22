@@ -15,12 +15,13 @@ from http.client import HTTPResponse
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from review_tool.app import ReviewApp
 from review_tool.artifacts import ArtifactGraph, ArtifactNode
 from review_tool.events import EventBus
 from review_tool.jobs import JOB_SETTINGS, JobRunner
+from review_tool.login import LoginGate
 from review_tool.registry import ToolRegistry, ToolSpec
 from review_tool.server import ReviewServer
 from review_tool.settings import SETTINGS, ReviewSettings
@@ -96,6 +97,8 @@ def build_app(
     jobs: JobRunner | None = None,
     data_dir: Path | None = None,
     bind_host: str = HOST,
+    login: LoginGate | None = None,
+    public_hosts: tuple[str, ...] = (),
 ) -> FastAPI:
     graph = build_graph(root) if graph is None else graph
     bus = new_bus() if bus is None else bus
@@ -111,7 +114,30 @@ def build_app(
         settings=fast_settings(root),
         data_dir=root if data_dir is None else data_dir,
         bind_host=bind_host,
+        login=login,
+        public_hosts=public_hosts,
     ).build()
+
+
+class FakeClock:
+    """A clock that moves only when a test sets ``now``."""
+
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def writer_spec() -> ToolSpec:
+    """A tool with one write (``POST /save``) to the claims."""
+    router = APIRouter()
+
+    @router.post("/save")
+    def save() -> dict[str, str]:
+        return {"saved": "yes"}
+
+    return ToolSpec("writer", "Writer", router, reads=("claims",), writes=("claims",))
 
 
 def free_port() -> int:

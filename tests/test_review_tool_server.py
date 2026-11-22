@@ -16,7 +16,9 @@ import pytest
 
 from review_tool import __main__ as cli
 from review_tool.artifacts import GRAPH
+from review_tool.login import LoginGate
 from review_tool.port import PortFinder
+from review_tool.settings import SETTINGS
 from review_tool.toolset import TOOL_SPECS
 from tests.review_tool_support import (
     GRACEFUL_SHUTDOWN_SECONDS,
@@ -34,7 +36,8 @@ from utils.json_io import write_json_file
 
 
 def finder_for(data_dir: Path, *, search_limit: int = 20) -> PortFinder:
-    return PortFinder(HOST, data_dir, health_timeout_seconds=1.0, search_limit=search_limit)
+    return PortFinder(HOST, data_dir, health_timeout_seconds=1.0, search_limit=search_limit,
+                      login=SETTINGS.login)
 
 
 class _OtherProgram(BaseHTTPRequestHandler):
@@ -229,3 +232,67 @@ def test_unknown_tool_is_rejected_by_the_command_line(launched: dict[str, list[A
         cli.main(["--tool", "nope"])
     assert exit_info.value.code == 2
     assert launched == {"opened": [], "served_on": []}
+
+
+# ------------------------------------------------------ login and public name
+
+
+def test_a_public_name_without_a_password_does_not_start(
+    launched: dict[str, list[Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    assert cli.main(["--port", str(free_port()), "--public-host", "review.example.test"]) == 1
+    assert "reachable without a password" in caplog.text
+    assert launched == {"opened": [], "served_on": []}
+
+
+def test_a_public_name_with_a_password_is_served(
+    launched: dict[str, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(SETTINGS.login.password_env, "made-up password")
+    built: list[dict[str, Any]] = []
+    real_app = cli.ReviewApp
+
+    def recording_app(**options: Any) -> Any:
+        built.append(options)
+        return real_app(**options)
+
+    monkeypatch.setattr(cli, "ReviewApp", recording_app)
+    port = free_port()
+    argv = ["--port", str(port), "--no-browser", "--public-host", "Review.Example.TEST",
+            "--public-host", "second.example.test"]
+    assert cli.main(argv) == 0
+    assert launched["served_on"] == [port]
+    (options,) = built
+    assert options["public_hosts"] == ("review.example.test", "second.example.test")
+    assert options["login"] is not None
+
+
+@pytest.mark.parametrize("name", ["https://review.example.test", "review.example.test:443",
+                                  "review.example.test/x", "", "bad_name.test"])
+def test_a_public_name_must_be_a_bare_host_name(launched: dict[str, list[Any]], name: str) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--public-host", name])
+    assert exit_info.value.code == 2
+
+
+def test_a_public_name_is_not_added_to_a_running_server(
+    tmp_path: Path, launched: dict[str, list[Any]], caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(SETTINGS.login.password_env, "made-up password")
+    bus = new_bus()
+    with running_server(build_app(tmp_path, bus=bus, data_dir=DATA_DIR), bus) as port:
+        assert cli.main(["--port", str(port), "--public-host", "review.example.test"]) == 1
+    assert "applies only to a new server" in caplog.text
+    assert launched == {"opened": [], "served_on": []}
+
+
+def test_a_server_that_refuses_the_launcher_is_reported(
+    tmp_path: Path, launched: dict[str, list[Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    bus = new_bus()
+    gate = LoginGate("made-up password", SETTINGS.login)
+    with running_server(build_app(tmp_path, bus=bus, data_dir=DATA_DIR, login=gate), bus) as port:
+        assert cli.main(["--port", str(port)]) == 1
+    assert "refused this program" in caplog.text
+    assert launched == {"opened": [], "served_on": []}  # neither reused nor moved on
