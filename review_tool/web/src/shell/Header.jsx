@@ -1,3 +1,4 @@
+import { createApi, LOGIN_PATH } from "./api.js";
 import { APP_TITLE } from "./config.js";
 import { OPEN, RECONNECTING } from "./eventChannel.js";
 import { useConnection } from "./events.js";
@@ -5,10 +6,15 @@ import { JobIndicator } from "./JobControls.jsx";
 import { ToolLink } from "./navigation.jsx";
 import { Kbd } from "./text.jsx";
 import { THEME_CHOICES, useTheme } from "./theme.js";
+import { useToast } from "./Toast.jsx";
+import { useResource } from "./useResource.js";
 
 // The header: the tools (plain click: this tab; Ctrl / middle click: a new tab), the step
-// that is running or ran last, the connection only when it is not live, the theme and the
-// shortcuts. Nothing else: counts and states belong to the tools.
+// that is running or ran last, the connection only when it is not live, the theme, the
+// shortcuts and "Log out" when the server asks for a login. Nothing else: counts and states
+// belong to the tools.
+
+const api = createApi();
 
 const THEME_LABELS = { system: "Auto", light: "Light", dark: "Dark" };
 const THEME_TITLES = {
@@ -50,6 +56,25 @@ function ThemeSwitch() {
   );
 }
 
+function LogoutButton() {
+  const session = useResource(() => api.get("/session"), []);
+  const toast = useToast();
+  if (!session.data?.login) return null;
+  const logOut = async () => {
+    try {
+      await api.post("/logout");
+      window.location.assign(LOGIN_PATH);
+    } catch (error) {
+      toast.error(error);
+    }
+  };
+  return (
+    <button type="button" className="btn btn-sm btn-quiet" title="End this browser's session" onClick={logOut}>
+      Log out
+    </button>
+  );
+}
+
 export function Header({ tools, currentId, onHelp }) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-200 bg-white px-4">
@@ -79,6 +104,7 @@ export function Header({ tools, currentId, onHelp }) {
         <button type="button" className="btn btn-sm btn-quiet" title="Keyboard shortcuts" onClick={onHelp}>
           Shortcuts <Kbd>?</Kbd>
         </button>
+        <LogoutButton />
       </div>
     </header>
   );

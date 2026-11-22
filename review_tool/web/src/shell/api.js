@@ -6,6 +6,8 @@
 //
 // Every failure is an ApiError: `status` (0 when the server could not be reached),
 // `message` (ready to show to the user) and `detail` (the server's raw `detail`).
+// A 401 means the server asks for a login and this browser has no session (any more): the
+// page goes to the login page, which comes back here after the password.
 
 export class ApiError extends Error {
   constructor(status, message, detail = null) {
@@ -17,6 +19,12 @@ export class ApiError extends Error {
 }
 
 export const NETWORK_ERROR_MESSAGE = "The server cannot be reached";
+export const LOGIN_PATH = "/login";
+
+/** The login page's address that returns to `location` (the current page) afterwards. */
+export function loginUrl(location) {
+  return `${LOGIN_PATH}?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
+}
 
 function messageFrom(detail, fallback) {
   if (typeof detail === "string" && detail) return detail;
@@ -58,6 +66,7 @@ async function request(base, method, path, { params, body, signal } = {}) {
   } catch {
     data = null;
   }
+  if (response.status === 401) window.location.assign(loginUrl(window.location));
   if (!response.ok) {
     const detail = data?.detail ?? null;
     const fallback = response.statusText || `HTTP ${response.status}`;
