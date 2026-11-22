@@ -23,6 +23,7 @@ from tests.review_tool_support import (
     FakeClock,
     build_app,
     new_bus,
+    read_event,
     running_server,
     writer_spec,
 )
@@ -92,6 +93,25 @@ def test_the_event_stream_needs_a_session(tmp_path: Path, gate: LoginGate) -> No
         assert stream.status == 200 and stream.headers["cache-control"] == "no-store"
         assert stream.readline().startswith(b"data: ")
         connection.close()
+
+
+def test_an_open_event_stream_ends_with_its_session(
+    tmp_path: Path, gate: LoginGate, caplog: pytest.LogCaptureFixture
+) -> None:
+    bus = new_bus()
+    session = {"cookie": f"{SETTINGS.login.cookie_name}={gate.sessions.start()}"}
+    with running_server(build_app(tmp_path, bus=bus, login=gate), bus) as port:
+        connection = http.client.HTTPConnection(HOST, port, timeout=5)
+        connection.request("GET", "/api/events", headers=session)
+        stream = connection.getresponse()
+        assert read_event(stream)["type"] == "hello"
+        with caplog.at_level(logging.INFO):
+            assert ask(port, "POST", "/api/logout", {"host": HOST} | session).status == 204
+            with pytest.raises(EOFError):
+                read_event(stream)  # closed at the next keep-alive, not left open
+        connection.close()
+    assert "Closed /api/events for 127.0.0.1: its session ended" in caplog.text
+    assert "Exception in ASGI application" not in caplog.text
 
 
 # --------------------------------------------------- programs on this computer

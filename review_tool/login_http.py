@@ -19,7 +19,8 @@ on this computer, ``review_tool.port.PortFinder``; under the same counter: wrong
 locked -> 429 with ``Retry-After``, both ``{"detail", "app"}``). Without either: a path under
 ``/api`` gets 401 ``{"detail", "app"}``, any other GET or HEAD a 303 to
 ``/login?next=<path and query>``, any other method 401. A WebSocket is closed (the server
-runs without them).
+runs without them). An answer still streaming (the event stream) ends at its next chunk once
+its session has ended (logout or expiry).
 
 Routes behind the login (``LoginApi``, mounted under ``/api`` by ``review_tool.app``):
 
@@ -148,6 +149,10 @@ def login_page(message: str | None, next_path: str, *, status_code: int = 200,
     )
 
 
+class SessionEnded(Exception):
+    """The session of an answer that is still streaming ended; the answer was closed."""
+
+
 class FormRefused(Exception):
     """The login form's body cannot be read; ``status`` is the answer's status."""
 
@@ -188,8 +193,13 @@ class LoginGuard:
             response: Response = login_page(None, next_path)
         elif path == LOGIN_PATH and method == "POST":
             response = await self._log_in(scope, receive)
-        elif self._gate.sessions.is_valid(HTTPConnection(scope).cookies.get(self._cookie_name)):
-            await self._app(scope, receive, send)
+        elif self._gate.sessions.is_valid(
+            session := HTTPConnection(scope).cookies.get(self._cookie_name)
+        ):
+            try:
+                await self._app(scope, receive, self._while_valid(session, send))
+            except SessionEnded:
+                logger.info(f"Closed {path} for {client_of(scope)}: its session ended")
             return
         elif (token := _bearer(scope)) is not None:
             attempt = self._gate.attempt(token, client=client_of(scope), via="Bearer")
@@ -277,6 +287,18 @@ class LoginGuard:
             return parse_qs(body.decode("ascii"), keep_blank_values=True, errors="strict")
         except UnicodeDecodeError:
             raise FormRefused(400, "The form could not be read.") from None
+
+    def _while_valid(self, session: str, send: Send) -> Send:
+        """``send`` that closes a streaming answer once ``session`` is no longer valid."""
+
+        async def send_while_valid(message: Message) -> None:
+            streaming = message["type"] == "http.response.body" and message.get("more_body")
+            if streaming and not self._gate.sessions.is_valid(session):
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+                raise SessionEnded
+            await send(message)
+
+        return send_while_valid
 
     @staticmethod
     def _with_headers(scope: Scope, send: Send) -> Send:
