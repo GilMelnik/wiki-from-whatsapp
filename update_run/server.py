@@ -4,12 +4,14 @@ The update driver asks before every step. With no server running for this data d
 there is nothing to ask. Otherwise a step is refused while the server's job runner runs a step
 (``GET /api/jobs``) or the suggestions tool has applies queued or running
 (``GET /api/suggestions/applies``: the job runner cannot see those). A server that does not
-answer is treated as busy: the driver never guesses.
+answer is treated as busy: the driver never guesses. So is one that refuses this program (it
+asks for a password and ``review.login.password_env`` is missing or differs here, or its login
+is locked): the reason says which.
 """
 
 from __future__ import annotations
 
-from review_tool.port import PortFinder
+from review_tool.port import PortFinder, ReviewServerRefused
 from review_tool.settings import SETTINGS
 from utils.config import DATA_DIR
 
@@ -23,11 +25,18 @@ class ReviewServerCheck:
             DATA_DIR,
             health_timeout_seconds=SETTINGS.health_timeout_seconds,
             search_limit=SETTINGS.port_search_limit,
+            login=SETTINGS.login,
         )
         self._port = port
 
     def __call__(self) -> str | None:
         """Why a step may not start now, or ``None`` when it may."""
+        try:
+            return self._busy_reason()
+        except ReviewServerRefused as exc:
+            return str(exc)
+
+    def _busy_reason(self) -> str | None:
         port = self._finder.running_port(self._port)
         if port is None:
             return None

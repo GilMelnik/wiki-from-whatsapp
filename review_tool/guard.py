@@ -1,9 +1,12 @@
-"""Same-origin guard: the server edits private data and has no login.
+"""Same-origin guard: the server edits private data; it runs before the login
+(``review_tool.login_http``), so a cross-site request is refused before anything else.
 
 Two checks on every HTTP request, instead of the old ``Access-Control-Allow-Origin: *``:
 
 - ``Host`` must be a name this server is known by. A web page that points its own domain at
-  127.0.0.1 (DNS rebinding) arrives with that domain in ``Host`` and is refused.
+  127.0.0.1 (DNS rebinding) arrives with that domain in ``Host`` and is refused. The public
+  names given with ``--public-host`` (a tunnel passes the browser's ``Host``) are known names
+  too, and with them the check is on even for a server listening on every interface.
 - When the browser sends ``Origin`` (every cross-site ``fetch``/``EventSource``, every POST),
   it must be this server itself or a configured dev origin (the Vite dev server).
 
@@ -20,15 +23,17 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 WILDCARD_HOSTS = frozenset({"0.0.0.0", "::"})
 
 
-def allowed_hosts_for(bind_host: str) -> frozenset[str] | None:
-    """Host names to accept for a server bound to ``bind_host``.
+def allowed_hosts_for(
+    bind_host: str, public_hosts: tuple[str, ...] = ()
+) -> frozenset[str] | None:
+    """Host names to accept for a server bound to ``bind_host`` and known by ``public_hosts``.
 
-    ``None`` (no check) when it listens on every interface: the machine can then be reached
-    under names this process cannot know.
+    ``None`` (no check) when it listens on every interface and has no public name: the machine
+    can then be reached under names this process cannot know.
     """
     if bind_host in WILDCARD_HOSTS:
-        return None
-    return LOOPBACK_HOSTS | {bind_host, f"[{bind_host}]"}
+        return LOOPBACK_HOSTS | set(public_hosts) if public_hosts else None
+    return LOOPBACK_HOSTS | {bind_host, f"[{bind_host}]", *public_hosts}
 
 
 def _hostname(host_header: str) -> str:

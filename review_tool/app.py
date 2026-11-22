@@ -5,9 +5,14 @@ Routes:
 - ``GET /api/tools``      ``[{name, title, reads, writes, missing}]``
 - ``GET /api/artifacts``  the artifact status list (``review_tool.artifacts.ArtifactStatus``)
 - ``GET /api/events``     Server-Sent Events (``review_tool.events``)
+- ``GET /api/session``    ``{"login": true|false}``; ``POST /api/logout`` with the login on
+                          (``review_tool.login_http``)
 - ``/api/steps``, ``/api/jobs``  the step runner (``review_tool.jobs_api``)
 - ``/api/<tool>/...``     each registered tool's router
 - everything else         the built web app (``review_tool/web/dist``) with SPA fallback
+
+With the login on (``LoginGate``), ``GET``/``POST /login`` are the only answers without a
+session; ``review_tool.login_http`` says what everything else answers then.
 
 Errors are always ``{"detail": ...}``. A tool endpoint may let ``FileNotFoundError`` (its
 artifact is not there yet) and ``ArtifactLockTimeout`` escape; they become 409 and 423.
@@ -35,6 +40,8 @@ from review_tool.guard import OriginGuard, allowed_hosts_for
 from review_tool.jobs import JobRunner
 from review_tool.jobs_api import JobsApi, WriteGuard
 from review_tool.locks import ArtifactLockTimeout
+from review_tool.login import LoginGate
+from review_tool.login_http import LoginApi, LoginGuard
 from review_tool.registry import ToolRegistry
 from review_tool.settings import API_PREFIX, APP_ID, ReviewSettings
 from review_tool.watcher import ArtifactWatcher
@@ -55,7 +62,14 @@ class ReviewApp:
         settings: ReviewSettings,
         data_dir: Path,
         bind_host: str,
+        login: LoginGate | None,
+        public_hosts: tuple[str, ...] = (),
     ) -> None:
+        if public_hosts and login is None:
+            raise ValueError(
+                f"public host names {', '.join(public_hosts)} given without a login: set "
+                f"{settings.login.password_env} so the site asks for a password"
+            )
         self._registry = registry
         self._graph = graph
         self._bus = bus
@@ -63,6 +77,8 @@ class ReviewApp:
         self._settings = settings
         self._data_dir = data_dir
         self._bind_host = bind_host
+        self._login = login
+        self._public_hosts = public_hosts
         self._started_at = iso_utc(time.time())
 
     def build(self) -> FastAPI:
@@ -73,11 +89,14 @@ class ReviewApp:
             redoc_url=None,
             openapi_url=f"{API_PREFIX}/openapi.json",
         )
-        # Added first, so it runs inside OriginGuard (a cross-site request is refused first).
+        # The last one added runs first: OriginGuard (a cross-site request is refused first),
+        # then the login, then WriteGuard and the routes.
         app.add_middleware(WriteGuard, registry=self._registry, graph=self._graph, runner=self._jobs)
+        if self._login is not None:
+            app.add_middleware(LoginGuard, gate=self._login)
         app.add_middleware(
             OriginGuard,
-            allowed_hosts=allowed_hosts_for(self._bind_host),
+            allowed_hosts=allowed_hosts_for(self._bind_host, self._public_hosts),
             allowed_origins=frozenset(self._settings.dev_origins),
         )
         app.add_exception_handler(FileNotFoundError, self._missing_file)
@@ -86,6 +105,7 @@ class ReviewApp:
         app.add_api_route(f"{API_PREFIX}/tools", self.tools, methods=["GET"])
         app.add_api_route(f"{API_PREFIX}/artifacts", self.artifacts, methods=["GET"])
         app.add_api_route(f"{API_PREFIX}/events", self.events, methods=["GET"])
+        app.include_router(LoginApi(self._login).router, prefix=API_PREFIX, tags=["login"])
         app.include_router(JobsApi(self._jobs).router, prefix=API_PREFIX, tags=["jobs"])
         for spec in self._registry.specs:
             for key in (*spec.reads, *spec.writes):
