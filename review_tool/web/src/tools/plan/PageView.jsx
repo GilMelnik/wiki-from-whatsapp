@@ -12,7 +12,9 @@ import { ScopeEvidence } from "./ScopeEvidence.jsx";
 // the closest claims it did not get, the model's examples); its warnings (a size outside the
 // guide among them) above; saving a scope goes through a dialog that says the page's claims
 // will be classified again. Claims: what the assignment step put on the page, least
-// certain first, to check and move.
+// certain first, to check and move. The details are keyed by the page, so every editor in
+// them starts afresh on another page (one key for the whole block: two neighbouring editors
+// with the same key made React leave the previous page's scope editor on screen).
 
 function ScopeEditor({ page, saving, scopeRef, onSave }) {
   const [draft, setDraft] = useState(page.scope);
@@ -112,7 +114,7 @@ export function PageView({ overview, pageId, saving, reads, scopeRef, tab, claim
         {tab === CLAIMS_TAB ? (
           <ItemClaims scope="page" itemId={pageId} claims={claims} />
         ) : (
-          <PageDetails overview={overview} page={page} pageId={pageId} detail={detail} saving={saving} scopeRef={scopeRef} on={on} />
+          <PageDetails key={pageId} overview={overview} page={page} pageId={pageId} detail={detail} saving={saving} scopeRef={scopeRef} on={on} />
         )}
       </div>
     </Panel>
@@ -125,10 +127,10 @@ function PageDetails({ overview, page, pageId, detail, saving, scopeRef, on }) {
       <Warnings overview={overview} id={pageId} onSelect={on.select} />
       <div className="grid gap-6 xl:grid-cols-5">
         <div className="space-y-6 xl:col-span-3">
-          <ScopeEditor key={pageId} page={page} saving={saving} scopeRef={scopeRef} onSave={(scope) => on.editScope(pageId, scope)} />
+          <ScopeEditor page={page} saving={saving} scopeRef={scopeRef} onSave={(scope) => on.editScope(pageId, scope)} />
           <EditableText label="Title" value={page.title_he} disabled={saving} onSave={(title) => on.rename(pageId, title)} />
           <EditableText label="Short description (shown in the navigation)" value={page.description} disabled={saving} onSave={(text) => on.edit(pageId, { description: text })} />
-          <AliasesEditor key={pageId} page={page} saving={saving} onSave={(aliases) => on.edit(pageId, { aliases })} />
+          <AliasesEditor page={page} saving={saving} onSave={(aliases) => on.edit(pageId, { aliases })} />
           <MergedFrom ids={page.merged_from} />
         </div>
         <div className="xl:col-span-2">
