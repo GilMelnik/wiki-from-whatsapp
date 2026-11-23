@@ -1,10 +1,12 @@
 import { Bidi, countText, formatCount, Ltr } from "@shell";
 import { PROPOSAL_KINDS } from "./assign.js";
 import { ChangeBadge } from "./bits.jsx";
+import { SET_STATUS_LABELS } from "./changeSets.js";
 import { warningsFor } from "./plan.js";
 
-// Rows of the list column: the tree (indented by depth, with the assignment lists on top and,
-// under the proposals, each proposal still to decide, then the entity tags) and the labels (grouped by kind). A row
+// Rows of the list column: the tree (indented by depth, with the proposed changes on top (every
+// set under them while one is open), the assignment lists and, under the proposals, each
+// proposal still to decide, then the entity tags) and the labels (grouped by kind). A row
 // carries only what calls for a look: "New" / "Edited", a mark when a warning names it, the
 // size of a to-do list. Ids are in the tooltip.
 
@@ -70,7 +72,32 @@ function EntityTagsRow({ item }) {
   );
 }
 
+function ChangeSetsRow({ item }) {
+  return (
+    <span className="flex items-center gap-2 text-slate-700">
+      <span>Proposed changes</span>
+      {item.pending > 0 && (
+        <span className="badge badge-amber ms-auto" title="Waiting to be applied or skipped">
+          {formatCount(item.pending)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ChangeSetRow({ item }) {
+  const { status } = item.item;
+  return (
+    <span className="flex items-start gap-2 ps-4" title={item.item.id}>
+      <span className={`min-w-0 flex-1 ${status === "pending" ? "" : "text-slate-500"}`}>{item.item.title || item.item.id}</span>
+      {status !== "pending" && <span className="badge badge-slate shrink-0">{SET_STATUS_LABELS[status] ?? status}</span>}
+    </span>
+  );
+}
+
 export function TreeRow({ overview, item }) {
+  if (item.kind === "change_sets") return <ChangeSetsRow item={item} />;
+  if (item.kind === "change_set") return <ChangeSetRow item={item} />;
   if (ASSIGNMENT_ROWS[item.kind]) return <AssignmentRow overview={overview} item={item} />;
   if (item.kind === "entity_tags") return <EntityTagsRow item={item} />;
   if (item.kind === "proposal") return <ProposalRow item={item} />;
