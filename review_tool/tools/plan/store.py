@@ -26,12 +26,7 @@ from typing import Any
 
 from review_tool.tools.plan import proposals as decisions
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG, AssignmentView
-from review_tool.tools.plan.change_sets import (
-    APPLIED,
-    PENDING,
-    ChangeSetFile,
-    ChangeSetFileError,
-)
+from review_tool.tools.plan.change_sets import APPLIED, PENDING, ChangeSetFile
 from review_tool.tools.plan.assignments import (
     AssignmentsConflict,
     AssignmentsFile,
@@ -363,7 +358,7 @@ class PlanStore:
         after = self._save(edit.plan)
         try:
             self.change_sets.set_status(set_id, APPLIED)
-        except (OSError, ChangeSetFileError):
+        except (OSError, ValueError):  # ValueError: also a file that no longer reads as JSON
             self._save(plan_before, stamp=False)
             raise
         self.history.record(UndoEntry(label, focus, utc_now(), after, self.assignments.fingerprint,
