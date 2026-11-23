@@ -34,8 +34,9 @@ the rows mark as withheld from the wiki). Endpoints, under
 - ``GET  /entity-tags``, ``POST /entity-tags/{entity_id}``  the numbers of the entity tag rule and
   the owner's covered / tag decisions (``entity_tags``)
 - ``GET  /change-sets``, ``GET /change-sets/{id}``, ``POST /change-sets/{id}/apply`` | ``skip`` |
-  ``reopen``  the proposed changes to the plan, each shown as what it would do to the plan now
-  and applied as one change (``change_set_desk``; the file is optional and read on every call)
+  ``reopen``  the proposed changes to the plan, each shown as what it would do to the plan the
+  earlier pending ones leave, applied as one change only when it fits the plan now
+  (``change_set_desk``; the file is optional and read on every call)
 
 Unknown page / label / proposal → 404; a change that breaks the plan's rules, a move or a
 decision that does not fit (or nothing to undo) → 409 in English; missing plan, or no
