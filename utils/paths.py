@@ -112,6 +112,9 @@ SAME_COMPLAINT_VETOES_PATH = step_path(STEP_5, "same_complaint_vetoes.json")
 # ---------------------------------------------------------------- step 6 plan
 # The coverage check of the last planning run (not part of the plan itself).
 PLAN_COVERAGE_PATH = step_path(STEP_6, "coverage_report.json")
+# Proposed changes to the plan, written by hand (outside the pipeline) for the owner to apply one
+# set at a time in the Plan tool (``review_tool.tools.plan.change_sets``); optional, private.
+PLAN_CHANGE_SETS_PATH = step_path(STEP_6, section("plan")["change_sets_file"])
 
 # --------------------------------------------------------------- step 11 site
 # The published site lives in the repository, not under data_dir: step 11 owns ``docs/`` and
