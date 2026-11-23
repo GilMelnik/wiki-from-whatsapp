@@ -93,7 +93,9 @@ def test_a_set_of_several_operations_previews_the_whole_difference(setup: SetsSe
                               "removed_labels": [], "redirects": {"hospital": "clinics"},
                               "reassign": ["agencies", "clinics", "costs"]}
     pages = cards(detail)
-    assert list(pages) == ["clinics", "agencies", "costs", "costs-travel", "hospital"]  # menu order
+    # Main first (new, changed, removed; each in the menu's order), then agencies, only edited.
+    assert list(pages) == ["costs-travel", "clinics", "costs", "hospital", "agencies"]
+    assert pages["agencies"]["role"] == "pointing" and pages["clinics"]["role"] == "main"
     assert pages["agencies"]["changed"] == ["scope"] and pages["agencies"]["status"] == "changed"
     assert pages["agencies"]["after"]["scope"] == "סוכנויות בארה״ב ובחו״ל, בלי עלויות."
     assert pages["costs"]["before"]["scope"] == "מה שייך לעמוד costs ומה לא."
@@ -287,6 +289,31 @@ def test_a_page_whose_scope_points_to_the_changed_page_is_a_pointing_card(setup:
     assert detail["references"] == []
     assert {card["id"]: card["role"] for card in detail["diff"]["pages"]} == {
         "agencies": "pointing", "hospital": "main"}
+
+
+def test_only_the_pages_a_structural_operation_names_are_main(setup: SetsSetup) -> None:
+    """Rename a page, split a new page off it into another category, move the new page and
+    edit three other pages whose texts quoted the old title: the renamed and the new page are
+    main (new first), the three edited ones point, whatever their new texts quote."""
+
+    plan = make_plan()
+    for page_id in ("agencies", "clinics", "hospital"):
+        plan = ops.edit(plan, page_id, {"scope": f"עמוד {page_id} (ראו ״כותרת costs״)."}).plan
+    write_json_file(plan, setup.original)
+    setup.write_sets(change_set("cs-02", [
+        {"op": "rename", "item_id": "costs", "title_he": "עלויות ההליך"},
+        {**SPLIT, "parent_id": "medical",
+         "scope": "טיסות (ראו ״כותרת agencies״ ו״כותרת clinics״ ו״כותרת hospital״)."},
+        {"op": "move", "item_id": "costs-travel", "parent_id": "medical", "position": 0},
+        {"op": "edit", "item_id": "agencies", "changes": {"scope": "עמוד agencies (ראו ״עלויות ההליך״)."}},
+        {"op": "edit", "item_id": "clinics", "changes": {"scope": "עמוד clinics, בלי עלויות."}},
+        {"op": "edit", "item_id": "hospital", "changes": {"scope": "עמוד hospital (ראו ״עלויות נסיעה״)."}},
+    ]))
+    pages = setup.get("/change-sets/cs-02")["diff"]["pages"]
+    assert [(card["id"], card["status"], card["role"]) for card in pages] == [
+        ("costs-travel", "new", "main"), ("costs", "changed", "main"),
+        ("agencies", "changed", "pointing"), ("clinics", "changed", "pointing"),
+        ("hospital", "changed", "pointing")]
 
 
 # ------------------------------------------------------------------ validation command
