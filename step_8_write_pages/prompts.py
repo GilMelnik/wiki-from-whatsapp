@@ -168,6 +168,10 @@ it: `[[page_id|טקסט הקישור]]`; where it mentions a country, US state, 
 other label, link the label: `[[label:label_id|טקסט]]`. Only ids from <catalogue>, never \
 an anchor (#), never this page itself. Link a target at its first natural mention in a \
 section, not at every mention. Every `mention` claim is mentioned with a link to its page. \
+When the scope sends a subject to another page and a reader of this page would look for it \
+here, point to that page once, where it fits, in one short sentence with a link; the \
+sentence says only what that page covers, taken from its description in <catalogue>, and \
+carries no mark. \
 A good article has several links; a link must still read naturally in the sentence.
 7. Format: the markdown body only. No front matter, no `#` heading (the title is added \
 automatically), no footnote definitions and no references section (the references are added \

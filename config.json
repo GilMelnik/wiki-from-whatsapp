@@ -341,7 +341,7 @@
     "stale_after_days": 180,
     "generated_by": "wiki-from-whatsapp",
     "source_resource_prefix": "claim:",
-    "prompt_version": 4,
+    "prompt_version": 5,
     "write": {"stage": "write", "max_output_tokens": 64000},
     "update": {"stage": "update", "max_output_tokens": 64000, "rewrite_changed_share": 0.5},
     "concurrency": 4,
