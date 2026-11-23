@@ -26,6 +26,12 @@ from typing import Any
 
 from review_tool.tools.plan import proposals as decisions
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG, AssignmentView
+from review_tool.tools.plan.change_sets import (
+    APPLIED,
+    PENDING,
+    ChangeSetFile,
+    ChangeSetFileError,
+)
 from review_tool.tools.plan.assignments import (
     AssignmentsConflict,
     AssignmentsFile,
@@ -94,7 +100,7 @@ def _conflict(lead: str, error: PlanError) -> PlanConflict:
     return PlanConflict("\n".join([lead, *(f"• {line}" for line in error.errors)]))
 
 
-def _edit_fields(edit: PlanEdit) -> dict[str, Any]:
+def edit_fields(edit: PlanEdit) -> dict[str, Any]:
     return {
         "created": list(edit.created),
         "removed_pages": list(edit.removed_pages),
@@ -114,6 +120,7 @@ class PlanStore:
         assignments_edited: Path,
         coverage_path: Path,
         history: PlanHistory,
+        change_sets_path: Path,
     ) -> None:
         self.plan_edited = plan_edited
         self.source = plan_edited if plan_edited.is_file() else plan_original
@@ -130,6 +137,7 @@ class PlanStore:
         self.coverage_report = read_json_file(coverage_path) if coverage_path.is_file() else None
         self.assignments = AssignmentsFile(assignments_original, assignments_edited)
         self.history = history
+        self.change_sets = ChangeSetFile(change_sets_path)
         self._view: AssignmentView | None = None
 
     # --- reads ------------------------------------------------------------------
@@ -158,7 +166,8 @@ class PlanStore:
             "file": str(self.source),
             "edited_exists": self.plan_edited.is_file(),
             "errors": validation_errors(plan),
-            "undo": {"label": latest.label, "at": latest.at} if latest else None,
+            "undo": {"label": latest.label, "at": latest.at, "change_set": latest.change_set}
+            if latest else None,
             "claims_available": self.claims is not None,
         }
         try:
@@ -304,7 +313,7 @@ class PlanStore:
 
         edit = self._run(op, "This change is not possible, because the resulting plan breaks the rules:")
         effect = self.view.plan_edit_effect(edit) if self.assignments.usable else None
-        return {"label": op.describe(self.plan), "edit": _edit_fields(edit), "assignments": effect}
+        return {"label": op.describe(self.plan), "edit": edit_fields(edit), "assignments": effect}
 
     def apply(self, op: Operation) -> dict[str, Any]:
         """Run ``op`` and save the result; answers the new overview, what the change means
@@ -317,8 +326,8 @@ class PlanStore:
         after = self._save(edit.plan)
         self.history.record(UndoEntry(label, focus, utc_now(), after, self.assignments.fingerprint,
                                       plan_before=before))
-        logger.info(f"Plan tool: {label} ({op.op}) {_edit_fields(edit)}; saved {self.plan_edited}")
-        return {"overview": self.overview(), "label": label, "edit": _edit_fields(edit),
+        logger.info(f"Plan tool: {label} ({op.op}) {edit_fields(edit)}; saved {self.plan_edited}")
+        return {"overview": self.overview(), "label": label, "edit": edit_fields(edit),
                 "focus": focus}
 
     def _focus(self, op: Operation, edit: PlanEdit) -> str | None:
@@ -344,6 +353,24 @@ class PlanStore:
         self.source = self.plan_edited
         self._view = None
         return plan
+
+    def save_change_set(self, set_id: str, label: str, edit: PlanEdit,
+                        focus: str | None) -> dict[str, Any]:
+        """Save the plan a proposed change set made (``edit``, already checked) and mark the
+        set applied, as one change: undo takes back the whole set and makes it pending again."""
+
+        plan_before = self.plan
+        after = self._save(edit.plan)
+        try:
+            self.change_sets.set_status(set_id, APPLIED)
+        except (OSError, ChangeSetFileError):
+            self._save(plan_before, stamp=False)
+            raise
+        self.history.record(UndoEntry(label, focus, utc_now(), after, self.assignments.fingerprint,
+                                      plan_before=plan_before, change_set=set_id))
+        logger.info(f"Plan tool: {label} {edit_fields(edit)}; saved {self.plan_edited}")
+        return {"overview": self.overview(), "label": label, "edit": edit_fields(edit),
+                "focus": focus}
 
     # --- assignment changes -------------------------------------------------------
 
@@ -419,7 +446,7 @@ class PlanStore:
         except OSError:
             self._save(plan_before, stamp=False)
             raise
-        return {"overview": self.overview(), "label": label, "edit": _edit_fields(edit),
+        return {"overview": self.overview(), "label": label, "edit": edit_fields(edit),
                 "focus": focus}
 
     # --- undo -----------------------------------------------------------------------
@@ -441,6 +468,12 @@ class PlanStore:
             self.assignments.restore(latest.assignments_before)
             self._view = None
         self.history.pop()
+        if latest.change_set is not None:
+            try:
+                self.change_sets.set_status(latest.change_set, PENDING)
+            except (OSError, ValueError) as exc:
+                logger.warning(f"Plan tool: the proposed change {latest.change_set} could not be "
+                               f"put back to pending: {exc}")
         logger.info(f"Plan tool: undid {latest.label}")
         focus = latest.focus if latest.focus in live_ids(self.plan) else None
         return {"overview": self.overview(), "label": latest.label, "focus": focus}

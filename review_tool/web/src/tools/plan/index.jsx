@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ItemList, kindOf, labelItems, Layout, nodeById, PanelState, useBanner, useJobs, useResource, useShortcuts, useStoredState, useToast } from "@shell";
+import { ItemList, kindOf, labelItems, Layout, nodeById, PanelState, takeLinkParam, useBanner, useJobs, useResource, useShortcuts, useStoredState, useToast } from "@shell";
 import { ActionsPanel } from "./ActionsPanel.jsx";
 import { api } from "./api.js";
 import {
@@ -16,6 +16,8 @@ import {
   WAITING_ID,
 } from "./assign.js";
 import { ClaimsPanel } from "./AssignmentViews.jsx";
+import { CHANGE_SETS_ID, changeSetRows, isChangeSetRow, LINK_PARAM, linkedRow, nextPendingRow, setIdOfRow } from "./changeSets.js";
+import { ChangeSetDetail, ChangeSetList } from "./ChangeSetsView.jsx";
 import { DialogHost } from "./Dialogs.jsx";
 import { DECISION_LABELS, ENTITY_TAGS_ID, ENTITY_TAGS_KEYS, waitingCount } from "./entityTags.js";
 import { EntityTagsView } from "./EntityTagsView.jsx";
@@ -34,7 +36,9 @@ import { Toolbar } from "./Toolbar.jsx";
 // the selected item (the overview: what there is to do; the entity tags: their numbers and a
 // yes / no on each entity whose name partly matches the plan; a page: its scope next to a sample of its claims, the closest claims it did
 // not get and its exact size, or all its claims; a proposal: its claims and dry run);
-// the side column holds the actions, or the decision on a proposal.
+// the side column holds the actions, or the decision on a proposal. On top of the list, the
+// proposed changes: sets of plan changes to read in full and apply one at a time
+// (ChangeSetsView.jsx); `/plan?changes` opens them, `/plan?changes=<id>` one set.
 // Every plan change is one validated operation on the server, previewed in a dialog first
 // when it changes the structure or a scope; claim moves pin the claims; the last changes of
 // both kinds can be undone. A re-plan or an assignment run underneath shows up without a
@@ -70,22 +74,41 @@ function PlanTool({ tool }) {
   const tagWatch = useMemo(() => [...new Set([...watch, ...ENTITY_TAGS_KEYS])], [watch]);
   const tags = useResource(() => api.get("/entity-tags"), [], { watch: tagWatch, keepPrevious: true });
   const tagsRow = { id: ENTITY_TAGS_ID, kind: "entity_tags", waiting: waitingCount(tags.data) };
+  // The proposed changes: read on every visit of their rows (the file is written by hand).
+  const setsOpen = isChangeSetRow(nodeId);
+  const sets = useResource(() => api.get("/change-sets"), [setsOpen], { watch, keepPrevious: true });
+  const setItems = sets.data?.items ?? [];
   const labelsView = view === LABELS_VIEW;
-  const items = labelsView ? labelItems(overview) : ready ? [treeItems(overview)[0], ...assignmentRows(overview, proposalItems), tagsRow, ...overview.nodes] : [];
+  const items = labelsView
+    ? labelItems(overview)
+    : ready
+      ? [treeItems(overview)[0], ...changeSetRows(sets.data, nodeId), ...assignmentRows(overview, proposalItems), tagsRow, ...overview.nodes]
+      : [];
   const selectedId = labelsView ? labelId : nodeId;
   const kind = kindOf(overview, selectedId);
   const proposal = labelsView ? null : proposalOfRow(proposalItems, selectedId);
 
+  // A link to the proposed changes (or one set) opens them, once.
+  useEffect(() => {
+    const linked = takeLinkParam(LINK_PARAM);
+    if (linked === null) return;
+    setView(TREE_VIEW);
+    setNodeId(linkedRow(linked));
+  }, []);
+
   // Keep the selection on something that exists (after a merge, a delete or a re-plan).
   useEffect(() => {
     if (!ready) return;
-    if (nodeId !== OVERVIEW_ID && nodeId !== ENTITY_TAGS_ID && !isAssignmentRow(nodeId) && !nodeById(overview, nodeId)) setNodeId(OVERVIEW_ID);
+    const special = nodeId === OVERVIEW_ID || nodeId === ENTITY_TAGS_ID || isAssignmentRow(nodeId) || isChangeSetRow(nodeId);
+    if (!special && !nodeById(overview, nodeId)) setNodeId(OVERVIEW_ID);
     // A proposal decided elsewhere (or gone with a new run) leaves its row: back to the list.
     if (proposals.data && isProposalRow(nodeId) && !proposalOfRow(proposalItems, nodeId)) {
       setNodeId(PROPOSALS_ID);
     }
+    // A set gone from the file (or the file gone): back to the list of proposed changes.
+    if (sets.data && setIdOfRow(nodeId) && !setItems.some((item) => item.id === setIdOfRow(nodeId))) setNodeId(CHANGE_SETS_ID);
     if (!overview.labels[labelId]) setLabelId(labelItems(overview)[0]?.id ?? null);
-  }, [overview, proposals.data]);
+  }, [overview, proposals.data, sets.data]);
 
   const select = (id) => {
     if (id && overview.labels[id]) {
@@ -173,12 +196,31 @@ function PlanTool({ tool }) {
       tags.setData(result);
       toast.success(decision ? `“${entity.name}”: ${DECISION_LABELS[decision].toLowerCase()}` : `“${entity.name}”: decision removed`);
     }).catch((error) => toast.error(error));
+  const applySet = (set) =>
+    saveWith(async () => {
+      const result = await api.post(`/change-sets/${encodeURIComponent(set.id)}/apply`);
+      plan.setData(result.overview);
+      sets.reload();
+      toast.success(result.label);
+    }).catch((error) => toast.error(error));
+  const decideSet = (set, action) =>
+    saveWith(async () => {
+      const result = await api.post(`/change-sets/${encodeURIComponent(set.id)}/${action}`);
+      sets.setData(result.listing);
+      toast.success(result.label);
+      if (action === "skip") setNodeId(nextPendingRow(result.listing.items, set.id));
+    }).catch((error) => toast.error(error));
   const undo = async () => {
     if (saving || !overview?.undo) return;
     setSaving(true);
     try {
+      const undoneSet = overview.undo.change_set;
       const result = await api.post("/undo");
-      show(result);
+      // Undoing an applied proposed change keeps it in view (pending again).
+      if (undoneSet) {
+        plan.setData(result.overview);
+        sets.reload();
+      } else show(result);
       toast.success(`Undone: ${result.label}`);
     } catch (error) {
       toast.error(error);
@@ -204,6 +246,8 @@ function PlanTool({ tool }) {
     openAccept: (chosen) => open("accept", null, { proposal: chosen }),
     decide,
     dismissOffer: () => setOffer(null),
+    applySet,
+    decideSet,
   };
   const node = nodeById(overview, selectedId);
   const can = !saving && ready && !locked;
@@ -263,6 +307,10 @@ function PlanTool({ tool }) {
   if (overview?.unreadable) main = <PanelState error={{ message: `The file ${overview.file} does not have the shape of a plan (C7).` }} />;
   else if (!ready) main = <PanelState loading={plan.loading} error={plan.error} onRetry={plan.reload} />;
   else if (!labelsView && selectedId === OVERVIEW_ID) main = <Overview overview={overview} reads={watch} on={on} />;
+  else if (!labelsView && selectedId === CHANGE_SETS_ID) main = <ChangeSetList listing={sets} on={on} />;
+  else if (!labelsView && setIdOfRow(selectedId)) {
+    main = <ChangeSetDetail setId={setIdOfRow(selectedId)} overview={overview} busy={saving || locked} on={on} />;
+  }
   else if (!labelsView && (selectedId === UNPLACED_ID || selectedId === WAITING_ID)) {
     main = <ClaimsPanel {...claims} scope={selectedId === UNPLACED_ID ? "unplaced" : "waiting"} />;
   } else if (!labelsView && selectedId === ENTITY_TAGS_ID) {
@@ -281,7 +329,17 @@ function PlanTool({ tool }) {
     <>
       <Layout
         toolId={tool.id}
-        toolbar={<Toolbar overview={overview} view={view} onView={setView} onUndo={undo} saving={saving || locked} />}
+        toolbar={
+          <Toolbar
+            overview={overview}
+            view={view}
+            onView={setView}
+            onUndo={undo}
+            saving={saving || locked}
+            pendingSets={sets.data?.pending ?? 0}
+            onChangeSets={() => select(CHANGE_SETS_ID)}
+          />
+        }
         list={list}
         main={main}
         side={

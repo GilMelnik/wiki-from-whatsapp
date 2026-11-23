@@ -1,5 +1,6 @@
 import { ActionButton, Bidi, Kbd, kindOf, nodeById, Panel } from "@shell";
 import { DETAILS_TAB, CLAIMS_TAB, isAssignmentRow } from "./assign.js";
+import { isChangeSetRow } from "./changeSets.js";
 import { ENTITY_TAGS_ID } from "./entityTags.js";
 import { reorderOp } from "./plan.js";
 
@@ -92,6 +93,7 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
   const node = nodeById(overview, selectedId);
   const special = !labelsView && isAssignmentRow(selectedId) && !proposal;
   const tagsRow = !labelsView && selectedId === ENTITY_TAGS_ID;
+  const setsRow = !labelsView && isChangeSetRow(selectedId);
   const itemClaims = (kind === "page" || kind === "label") && tab === CLAIMS_TAB;
   return (
     <Panel
@@ -126,7 +128,14 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
             (step 11).
           </p>
         )}
-        {!kind && !special && !proposal && !tagsRow && (
+        {setsRow && (
+          <p className="text-slate-500">
+            Each proposed change is shown in full in the main column: the menu before and after, and every text it changes,
+            word by word. “Apply this change” at the bottom saves it as one change, which “Undo” (<Kbd>u</Kbd>) takes back
+            whole. A change that no longer fits the plan says why and cannot be applied; nothing is ever applied partly.
+          </p>
+        )}
+        {!kind && !special && !proposal && !tagsRow && !setsRow && (
           <p className="text-slate-500">
             Select a page, category or label in the list (<Kbd>j</Kbd> / <Kbd>k</Kbd>). Text changes are saved at once;
             changes to the structure or a scope open a window that first shows what will disappear, what will be redirected

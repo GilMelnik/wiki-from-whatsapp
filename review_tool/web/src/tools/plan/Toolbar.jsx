@@ -1,21 +1,26 @@
-import { Kbd } from "@shell";
+import { formatCount, Kbd } from "@shell";
 import { Tabs } from "./bits.jsx";
 import { LABELS_VIEW, TREE_VIEW } from "./plan.js";
 
-// Toolbar: the page tree or the labels, and the undo of the last change (named).
+// Toolbar: the page tree or the labels, the way into the proposed changes (with how many are
+// pending), and the undo of the last change (named).
 
 const VIEWS = [
   { id: TREE_VIEW, label: "Page tree" },
   { id: LABELS_VIEW, label: "Labels" },
 ];
 
-export function Toolbar({ overview, view, onView, onUndo, saving }) {
+export function Toolbar({ overview, view, onView, onUndo, saving, pendingSets, onChangeSets }) {
   return (
     <>
       <Tabs tabs={VIEWS} value={view} onChange={onView} />
       <span className="text-xs text-slate-500">
         Switch <Kbd>l</Kbd>
       </span>
+      <button type="button" className="btn btn-sm" onClick={onChangeSets} title="The changes to the plan proposed to you, one set at a time">
+        Proposed changes
+        {pendingSets > 0 && <span className="badge badge-amber">{formatCount(pendingSets)}</span>}
+      </button>
       <span className="flex-1" />
       {overview?.undo && (
         <span className="max-w-xs truncate text-xs text-slate-500" title={overview.undo.label}>

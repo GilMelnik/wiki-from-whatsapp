@@ -279,6 +279,7 @@
     "max_depth": 4,
     "slug_pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
     "slug_max_length": 40,
+    "change_sets_file": "plan_change_sets.json",
     "stage": "plan",
     "max_output_tokens": 128000,
     "context_window_tokens": 1000000,

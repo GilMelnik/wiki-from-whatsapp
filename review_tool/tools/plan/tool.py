@@ -33,6 +33,9 @@ the rows mark as withheld from the wiki). Endpoints, under
   assignments) → ``{overview, label, focus}``
 - ``GET  /entity-tags``, ``POST /entity-tags/{entity_id}``  the numbers of the entity tag rule and
   the owner's covered / tag decisions (``entity_tags``)
+- ``GET  /change-sets``, ``GET /change-sets/{id}``, ``POST /change-sets/{id}/apply`` | ``skip`` |
+  ``reopen``  the proposed changes to the plan, each shown as what it would do to the plan now
+  and applied as one change (``change_set_desk``; the file is optional and read on every call)
 
 Unknown page / label / proposal → 404; a change that breaks the plan's rules, a move or a
 decision that does not fit (or nothing to undo) → 409 in English; missing plan, or no
@@ -55,6 +58,9 @@ from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG, ROLES, SCOPES, SORTS
 from review_tool.tools.plan.assignments import AssignmentsConflict, ClaimEdit
+from review_tool.tools.plan.change_set_desk import ChangeSetDesk
+from review_tool.tools.plan.change_sets import PENDING as SET_PENDING
+from review_tool.tools.plan.change_sets import SKIPPED
 from review_tool.tools.plan.entity_tags import EntityTagsView, TagDecision
 from review_tool.tools.plan.history import PlanHistory
 from review_tool.tools.plan.proposals import PENDING, REJECTED
@@ -65,6 +71,7 @@ from utils.paths import (
     AUDIT_PATH,
     ENTITY_TAG_DECISIONS_PATH,
     MANUAL_CONTRADICTIONS_PATH,
+    PLAN_CHANGE_SETS_PATH,
     PLAN_COVERAGE_PATH,
 )
 
@@ -93,6 +100,7 @@ class PlanTool:
         audit_path: Path = AUDIT_PATH,
         contradictions_path: Path = MANUAL_CONTRADICTIONS_PATH,
         decisions_path: Path = ENTITY_TAG_DECISIONS_PATH,
+        change_sets_path: Path = PLAN_CHANGE_SETS_PATH,
         lock_timeout: float | None = None,
     ) -> None:
         plan, assignments = graph.node(PLAN_KEY), graph.node(ASSIGNMENTS_KEY)
@@ -104,17 +112,18 @@ class PlanTool:
             sources = ClaimSources(claims.effective, entities.effective, audit_path,
                                    contradictions_path, answers, vetoes)
             return PlanStore(plan.original, plan.edited, sources, assignments.original,
-                             assignments.edited, coverage_path, self._history)
+                             assignments.edited, coverage_path, self._history, change_sets_path)
 
         # The coverage report is written by step 6 next to the plan; watched so a re-plan's
         # new numbers show up. The assignments (a write, optional) are watched too, and so are
         # the claim records' inputs that have no node of their own (audit, manual pairs), and
-        # the files that decide which claims are withheld now.
+        # the files that decide which claims are withheld now. The proposed changes are read
+        # fresh on every call (not watched); their status is written under the same locks.
         self._handle: StoreHandle[PlanStore] = StoreHandle(
             factory,
             (*graph.files(*self.READS, ASSIGNMENTS_KEY, *WITHHELD_KEYS), coverage_path,
              audit_path, contradictions_path),
-            lock_paths=graph.files(*self.WRITES),
+            lock_paths=(*graph.files(*self.WRITES), change_sets_path),
             lock_timeout=lock_timeout,
         )
         self._tags = EntityTagsView(graph, audit_path=audit_path, contradictions_path=contradictions_path,
@@ -128,6 +137,8 @@ class PlanTool:
             ("/assignments/claims", self.claims),
             ("/proposals", self.proposals),
             ("/entity-tags", self._tags.view),
+            ("/change-sets", self.change_sets),
+            ("/change-sets/{set_id}", self.change_set),
         ):
             router.add_api_route(path, endpoint, methods=["GET"])
         for path, endpoint in (
@@ -139,6 +150,9 @@ class PlanTool:
             ("/proposals/{proposal_id}/reopen", self.reopen),
             ("/undo", self.undo),
             ("/entity-tags/{entity_id}", self.decide_tag),
+            ("/change-sets/{set_id}/apply", self.apply_change_set),
+            ("/change-sets/{set_id}/skip", self.skip_change_set),
+            ("/change-sets/{set_id}/reopen", self.reopen_change_set),
         ):
             router.add_api_route(path, endpoint, methods=["POST"])
         self.spec = ToolSpec(
@@ -208,6 +222,25 @@ class PlanTool:
     def decide_tag(self, entity_id: str, body: TagDecision = Body()) -> dict[str, Any]:
         with _as_http_errors():
             return self._tags.decide(entity_id, body.decision)
+
+    def change_sets(self) -> dict[str, Any]:
+        return ChangeSetDesk(self._handle.get()).listing()
+
+    def change_set(self, set_id: str) -> dict[str, Any]:
+        with _as_http_errors():
+            return ChangeSetDesk(self._handle.get()).detail(set_id)
+
+    def apply_change_set(self, set_id: str) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return ChangeSetDesk(store).apply(set_id)
+
+    def skip_change_set(self, set_id: str) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return ChangeSetDesk(store).decide(set_id, SKIPPED)
+
+    def reopen_change_set(self, set_id: str) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return ChangeSetDesk(store).decide(set_id, SET_PENDING)
 
 
 @contextmanager

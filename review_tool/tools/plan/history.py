@@ -38,6 +38,8 @@ class UndoEntry:
     assignments_after: str | None
     plan_before: dict[str, Any] | None = None
     assignments_before: AssignmentsBefore | None = None
+    # The proposed change set this change applied (its id): undo puts it back to pending.
+    change_set: str | None = None
 
 
 class PlanHistory:
