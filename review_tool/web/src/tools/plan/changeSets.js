@@ -1,6 +1,7 @@
 // Pure helpers of the plan tool's "Proposed changes" (no React): the list rows, the address,
-// the menu's folding and the texts. The server runs each set on the plan as it is now and
-// answers the difference (GET /change-sets/{id}); these only shape what the owner reads.
+// the menu's folding, the order and the texts. The server runs each pending set on the plan
+// the earlier pending sets leave and answers the difference (GET /change-sets/{id}), and
+// whether it fits the plan now; these only shape what the owner reads.
 
 import { quote } from "@shell";
 
@@ -65,7 +66,23 @@ export function visibleRows(rows, open, all = false) {
     .map((row) => (row.depth === 1 && !open.has(row.id) ? { ...row, folded: rows.filter((other) => other.stage === row.id).length - 1 } : row));
 }
 
-/** The page cards split into those the set is about and those that only point to them. */
+/**
+ * Where a pending set stands in the order (`item`: a list item or a set's answer): "ready"
+ * (it fits the plan now), "waits" (it fits once the earlier sets of `waits_for` are applied),
+ * "conflict" (it fits neither way); null for a set that is not pending or not readable.
+ */
+export function orderState(item) {
+  if (item?.status !== "pending" || item.fits_now === null || item.fits_now === undefined) return null;
+  if (item.fits_now) return "ready";
+  return item.fits ? "waits" : "conflict";
+}
+
+/** The ids of the sets to apply first, in words ("cs-01, cs-02"). */
+export function waitsForText(item) {
+  return (item?.waits_for ?? []).map((set) => set.id).join(", ");
+}
+
+/** The page cards split into those the set is about and the other pages whose text changes. */
 export function splitPageCards(pages) {
   return { main: (pages ?? []).filter((card) => card.role !== "pointing"), pointing: (pages ?? []).filter((card) => card.role === "pointing") };
 }

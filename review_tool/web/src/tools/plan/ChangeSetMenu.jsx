@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { Bidi, quote } from "@shell";
 import { ADDED_CLASS, affectedStages, DELETED_CLASS, visibleRows } from "./changeSets.js";
 
-// The wiki's navigation as it is now next to how the change leaves it. The stages the change
+// The wiki's navigation before the change (now, or after the earlier pending changes) next to
+// how the change leaves it. The stages the change
 // touches are open, the others folded (a switch shows the whole menu). A new row is bold and
 // green with "new", a removed one red and struck through with "removed"; a moved, renamed or
 // reordered row says so, and where it came from (or, on the "now" side, where it goes).
@@ -62,8 +63,8 @@ function Side({ title, rows, after }) {
   );
 }
 
-/** The menu before and after (`menu` = the server's `diff.menu`). */
-export function ChangeSetMenu({ menu }) {
+/** The menu before and after (`menu` = the server's `diff.menu`; `beforeTitle` names the first side). */
+export function ChangeSetMenu({ menu, beforeTitle }) {
   const [all, setAll] = useState(false);
   const open = useMemo(() => affectedStages(menu), [menu]);
   return (
@@ -77,7 +78,7 @@ export function ChangeSetMenu({ menu }) {
       </div>
       {open.size === 0 && <p className="mb-2 text-xs text-slate-500">The menu does not change.</p>}
       <div className="grid gap-3 xl:grid-cols-2">
-        <Side title="Now" rows={visibleRows(menu.before, open, all)} after={false} />
+        <Side title={beforeTitle} rows={visibleRows(menu.before, open, all)} after={false} />
         <Side title="After the change" rows={visibleRows(menu.after, open, all)} after />
       </div>
     </section>

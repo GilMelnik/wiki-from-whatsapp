@@ -309,7 +309,7 @@ function PlanTool({ tool }) {
   else if (!labelsView && selectedId === OVERVIEW_ID) main = <Overview overview={overview} reads={watch} on={on} />;
   else if (!labelsView && selectedId === CHANGE_SETS_ID) main = <ChangeSetList listing={sets} on={on} />;
   else if (!labelsView && setIdOfRow(selectedId)) {
-    main = <ChangeSetDetail setId={setIdOfRow(selectedId)} overview={overview} busy={saving || locked} on={on} />;
+    main = <ChangeSetDetail setId={setIdOfRow(selectedId)} overview={overview} listing={sets.data} busy={saving || locked} on={on} />;
   }
   else if (!labelsView && (selectedId === UNPLACED_ID || selectedId === WAITING_ID)) {
     main = <ClaimsPanel {...claims} scope={selectedId === UNPLACED_ID ? "unplaced" : "waiting"} />;

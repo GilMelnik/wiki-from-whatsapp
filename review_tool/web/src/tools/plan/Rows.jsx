@@ -2,6 +2,7 @@ import { Bidi, countText, formatCount, Ltr } from "@shell";
 import { PROPOSAL_KINDS } from "./assign.js";
 import { ChangeBadge } from "./bits.jsx";
 import { SET_STATUS_LABELS } from "./changeSets.js";
+import { OrderBadge } from "./ChangeSetsView.jsx";
 import { warningsFor } from "./plan.js";
 
 // Rows of the list column: the tree (indented by depth, with the proposed changes on top (every
@@ -91,6 +92,7 @@ function ChangeSetRow({ item }) {
     <span className="flex items-start gap-2 ps-4" title={item.item.id}>
       <span className={`min-w-0 flex-1 ${status === "pending" ? "" : "text-slate-500"}`}>{item.item.title || item.item.id}</span>
       {status !== "pending" && <span className="badge badge-slate shrink-0">{SET_STATUS_LABELS[status] ?? status}</span>}
+      <OrderBadge item={item.item} short />
     </span>
   );
 }
