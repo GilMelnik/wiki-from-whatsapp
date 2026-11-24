@@ -8,11 +8,13 @@ import {
   isChangeSetRow,
   linkedRow,
   nextPendingRow,
+  orderState,
   placeText,
   referenceText,
   setIdOfRow,
   splitPageCards,
   visibleRows,
+  waitsForText,
 } from "../src/tools/plan/changeSets.js";
 import { listDiff, tokenize, wordDiff } from "../src/tools/plan/wordDiff.js";
 
@@ -108,6 +110,18 @@ test("the menu opens the stages the change touches and folds the rest", () => {
     ["before", undefined], ["medical", undefined], ["choosing", undefined], ["during", undefined], ["x", 1],
   ]);
   assert.equal(visibleRows(MENU.after, open, true).length, 6);
+});
+
+test("where a set stands in the order", () => {
+  const waiting = { status: "pending", fits: true, fits_now: false, waits_for: [{ id: "cs-01", title: "a" }, { id: "cs-02", title: "b" }] };
+  assert.equal(orderState(waiting), "waits");
+  assert.equal(waitsForText(waiting), "cs-01, cs-02");
+  assert.equal(orderState({ status: "pending", fits: true, fits_now: true, waits_for: [] }), "ready");
+  assert.equal(orderState({ status: "pending", fits: false, fits_now: true, waits_for: [] }), "ready");
+  assert.equal(orderState({ status: "pending", fits: false, fits_now: false, waits_for: [] }), "conflict");
+  assert.equal(orderState({ status: "pending", fits: null, fits_now: null, waits_for: [] }), null);
+  assert.equal(orderState({ status: "applied", fits: null, fits_now: null, waits_for: [] }), null);
+  assert.equal(waitsForText({ waits_for: [] }), "");
 });
 
 test("cards split by role; places and references in words", () => {

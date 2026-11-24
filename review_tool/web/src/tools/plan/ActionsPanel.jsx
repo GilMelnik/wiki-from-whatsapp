@@ -132,7 +132,9 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
           <p className="text-slate-500">
             Each proposed change is shown in full in the main column: the menu before and after, and every text it changes,
             word by word. “Apply this change” at the bottom saves it as one change, which “Undo” (<Kbd>u</Kbd>) takes back
-            whole. A change that no longer fits the plan says why and cannot be applied; nothing is ever applied partly.
+            whole. Each one is shown as the plan will be after the earlier pending changes, so you can read ahead; it can be
+            applied once it fits the plan as it is now, and a change that waits for earlier ones names them. A change that
+            does not fit even after them says why and cannot be applied; nothing is ever applied partly.
           </p>
         )}
         {!kind && !special && !proposal && !tagsRow && !setsRow && (

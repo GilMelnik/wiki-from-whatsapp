@@ -115,11 +115,3 @@ def broken_references(before: Mapping[str, Any], after: Mapping[str, Any]) -> li
                                    for page_id in matched_before],
             })
     return found
-
-
-def refers_to(page: Mapping[str, Any], titles: Mapping[str, str]) -> bool:
-    """Whether a page's scope or description quotes any of ``titles`` (``{id: title}``)."""
-
-    return any(matches(text, title)
-               for field in TEXT_FIELDS for text in quoted_spans(page[field])
-               for title in titles.values())

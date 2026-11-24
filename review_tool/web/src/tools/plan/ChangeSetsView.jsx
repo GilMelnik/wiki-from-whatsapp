@@ -2,21 +2,40 @@ import { Bidi, Consequences, formatDateTime, formatCount, Ltr, Panel, PanelState
 import { api } from "./api.js";
 import { CardSection, DiffText } from "./ChangeSetCards.jsx";
 import { ChangeSetMenu } from "./ChangeSetMenu.jsx";
-import { changeSetRowId, FIELD_LABELS, referenceText, SET_STATUS_LABELS, splitPageCards } from "./changeSets.js";
+import { changeSetRowId, FIELD_LABELS, orderState, referenceText, SET_STATUS_LABELS, splitPageCards, waitsForText } from "./changeSets.js";
 
 // "Proposed changes": sets of plan changes written for the owner to apply one at a time. The
 // list shows every set in file order with its status; one set shows why it is proposed, its
 // steps, the menu before and after, every page, category and label it touches word by word,
 // the other pages whose text changes because they point to them, what it means downstream and
 // the references it would leave pointing nowhere. All of it is computed by the server on the
-// plan as it is now, so it is exactly what a click would do. "Apply this change" saves it as
-// one change (the tool's undo takes it all back); a set that no longer fits says why and
-// cannot be applied.
+// plan as the earlier pending sets leave it (sets are written as a chain), so the owner can
+// read every proposal ahead. "Apply this change" saves it as one change (the tool's undo takes
+// it all back), and only when it fits the plan as it is now: a set that waits for earlier ones
+// says which to apply first (the list says it for every set); a set that does not fit even
+// after them says why in red.
 
 const STATUS_BADGES = { pending: "badge-amber", applied: "badge-emerald", skipped: "badge-slate" };
 
 function StatusBadge({ status }) {
   return <span className={`badge ${STATUS_BADGES[status] ?? "badge-slate"}`}>{SET_STATUS_LABELS[status] ?? status}</span>;
+}
+
+const ORDER_BADGES = {
+  ready: { className: "badge-emerald", text: () => "Ready", title: "It fits the plan as it is now: it can be applied." },
+  waits: { className: "badge-sky", text: (item, short) => `${short ? "After" : "Apply first:"} ${waitsForText(item)}`, title: "It is written on the plan the earlier changes leave: apply them first." },
+  conflict: { className: "badge-rose", text: () => "Does not fit", title: "It does not fit the plan, even after the earlier pending changes." },
+};
+
+/** Whether a pending set can be applied now, or which sets come first (`short`: for the narrow list column). */
+export function OrderBadge({ item, short = false }) {
+  const badge = ORDER_BADGES[orderState(item)];
+  if (!badge) return null;
+  return (
+    <span className={`badge ${badge.className} shrink-0`} title={badge.title}>
+      {badge.text(item, short)}
+    </span>
+  );
 }
 
 function Section({ title, children }) {
@@ -50,6 +69,7 @@ export function ChangeSetList({ listing, on }) {
                   <Ltr className="text-xs text-slate-500">{item.id}</Ltr>
                   <span className="min-w-0 flex-1 font-medium">{item.title || "(no title)"}</span>
                   {item.problem && <span className="badge badge-rose">Not readable</span>}
+                  <OrderBadge item={item} />
                   <StatusBadge status={item.status} />
                 </button>
               </li>
@@ -77,12 +97,23 @@ function textOf(value) {
   return typeof value === "string" ? value : [...(value?.he ?? []), ...(value?.en ?? [])].join("\n");
 }
 
+/** The lead of the box that says why a set does not fit (`fits` false). */
+function problemLead(detail) {
+  if (detail.fits_now) {
+    return "This change does not fit the plan as the earlier pending changes leave it (why below). It still fits the plan as it is now, so it can be applied now; an earlier change it conflicts with may then no longer fit.";
+  }
+  if (detail.shown_after.length) {
+    return "This change does not fit the plan, neither as it is now nor as the earlier pending changes leave it, so it cannot be applied. Nothing will be applied partly.";
+  }
+  return "This change no longer fits the plan as it is now, so it cannot be applied. Nothing will be applied partly.";
+}
+
 function Problems({ detail }) {
   if (detail.fits !== false) return null;
   return (
     <div className="space-y-2">
-      <div className="note note-danger space-y-2">
-        <p className="font-semibold">This change no longer fits the plan as it is now, so it cannot be applied. Nothing will be applied partly.</p>
+      <div className={`note ${detail.fits_now ? "note-warning" : "note-danger"} space-y-2`}>
+        <p className="font-semibold">{problemLead(detail)}</p>
         {detail.problems.map((problem) => (
           <p key={problem} className="whitespace-pre-line">
             {problem}
@@ -93,6 +124,33 @@ function Problems({ detail }) {
         <Mismatch key={`${mismatch.kind}:${mismatch.id}:${mismatch.field}`} mismatch={mismatch} />
       ))}
     </div>
+  );
+}
+
+/** A set read ahead: on the plan the earlier pending sets leave, with the ones to apply first. */
+function OrderNote({ detail, onSelect }) {
+  const state = orderState(detail);
+  if (state === "waits") {
+    return (
+      <p className="note note-info">
+        Shown as the plan will be after the earlier changes are applied. Apply first:{" "}
+        {detail.waits_for.map((set, index) => (
+          <span key={set.id}>
+            {index > 0 && ", "}
+            <button type="button" className="font-medium underline" onClick={() => onSelect(changeSetRowId(set.id))}>
+              <Ltr>{set.id}</Ltr> “{set.title}”
+            </button>
+            {index === detail.waits_for.length - 1 && "."}
+          </span>
+        ))}
+      </p>
+    );
+  }
+  if (state !== "ready" || !detail.fits || !detail.shown_after.length) return null;
+  return (
+    <p className="text-xs text-slate-500">
+      Shown as the plan will be after the earlier pending changes are applied (<Ltr>{detail.shown_after.map((set) => set.id).join(", ")}</Ltr>). It fits the plan as it is now too, so it can be applied now.
+    </p>
   );
 }
 
@@ -142,7 +200,7 @@ function Buttons({ detail, overview, busy, on }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       {pending && (
-        <button type="button" className="btn btn-primary" disabled={busy || !detail.fits} onClick={() => on.applySet(detail)}>
+        <button type="button" className="btn btn-primary" disabled={busy || !detail.fits_now} onClick={() => on.applySet(detail)}>
           Apply this change
         </button>
       )}
@@ -161,7 +219,17 @@ function Buttons({ detail, overview, busy, on }) {
           Undo
         </button>
       )}
-      {pending && !detail.fits && <span className="text-xs text-slate-500">It cannot be applied: see why at the top.</span>}
+      {pending && !detail.fits_now && (
+        <span className="text-xs text-slate-500">
+          {detail.fits ? (
+            <>
+              Apply the earlier changes first: <Ltr>{waitsForText(detail)}</Ltr>.
+            </>
+          ) : (
+            "It cannot be applied: see why at the top."
+          )}
+        </span>
+      )}
     </div>
   );
 }
@@ -171,11 +239,11 @@ function Effects({ detail, overview, onSelect }) {
   const { main, pointing } = splitPageCards(diff.pages);
   return (
     <>
-      <ChangeSetMenu menu={diff.menu} />
+      <ChangeSetMenu menu={diff.menu} beforeTitle={detail.shown_after.length ? "Before this change" : "Now"} />
       <CardSection title="Pages" cards={main} kind="page" overview={overview} onSelect={onSelect} />
       <CardSection
         title="Other pages whose text changes"
-        note="These pages point to the pages above in their text; the change rewrites where they point."
+        note="The change also rewrites the text of these pages, usually where they point to the pages above."
         cards={pointing}
         kind="page"
         overview={overview}
@@ -206,9 +274,9 @@ function Effects({ detail, overview, onSelect }) {
   );
 }
 
-/** One set, computed against the plan now, with its buttons. */
-export function ChangeSetDetail({ setId, overview, busy, on }) {
-  const detail = useResource(() => api.get(`/change-sets/${encodeURIComponent(setId)}`), [setId, overview], { keepPrevious: true });
+/** One set, computed on the plan the earlier pending sets leave, with its buttons (`listing`: read again when the list changes, e.g. after a skip). */
+export function ChangeSetDetail({ setId, overview, listing, busy, on }) {
+  const detail = useResource(() => api.get(`/change-sets/${encodeURIComponent(setId)}`), [setId, overview, listing], { keepPrevious: true });
   const data = detail.data?.id === setId ? detail.data : null;
   return (
     <Panel
@@ -227,6 +295,7 @@ export function ChangeSetDetail({ setId, overview, busy, on }) {
         {data && (
           <div className="max-w-5xl space-y-6 p-4 text-sm">
             <StatusNote detail={data} overview={overview} />
+            <OrderNote detail={data} onSelect={on.select} />
             <Problems detail={data} />
             {data.why && (
               <Section title="Why">

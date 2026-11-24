@@ -6,8 +6,10 @@ view draws (``change_sets``).
   the fields ``before`` and ``after`` (``None`` for a new / removed item), the names of the
   ``changed`` fields and, for a page, its place (the titles of its categories) before and
   after; a removed page or label that was merged carries the ``redirect`` it now follows.
-  A page card's ``role`` is ``main`` (a page the set is about) or ``pointing`` (a page that
-  only changes because its text points to one of those);
+  A page card's ``role`` is ``main`` (a page an operation other than ``edit`` names; every
+  page, when the set only edits) or ``pointing`` (any other page whose text changes, usually
+  to point to the main ones anew). The main cards come first (new, changed, removed), each
+  group in the menu's order;
 - ``menu``: the navigation tree before and after (``views.flat_tree`` rows), each row marked
   ``status`` (``new`` / ``removed`` / ``same``), ``moved`` (``{from, to}`` parent titles,
   ``None`` = the top level), ``renamed`` (``{from, to}`` titles), ``reordered`` and its
@@ -22,7 +24,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import Any
 
-from review_tool.tools.plan.references import refers_to
 from review_tool.tools.plan.views import CATEGORY, flat_tree
 from step_6_plan.operation_requests import Operation
 from step_6_plan.operations import PlanEdit
@@ -33,6 +34,7 @@ LABEL_FIELDS = ("title_he", "description", "kind")
 # Request fields that name the items an operation is about (not where it puts them).
 SUBJECT_FIELDS = ("item_id", "page_id", "new_page_id", "survivor_id", "node_id", "label_id",
                   "new_id")
+STATUS_ORDER = {"new": 0, "changed": 1, "removed": 2}
 Row = dict[str, Any]
 
 
@@ -92,17 +94,13 @@ def _page_cards(before: Mapping[str, Any], after: Mapping[str, Any], operations:
         if card["status"] == "changed" and (before["pages"][card["id"]]["path"][-1]
                                             != after["pages"][card["id"]]["path"][-1]):
             card["changed"].append("place")
-    order = {item_id: index for index, item_id in enumerate(rows[1])}  # the menu's order
-    cards = sorted(_shown(cards), key=lambda card: order.get(card["id"], len(order)))
+    cards = _shown(cards)
     subjects = set(named_ids(operations, edits=False)) or {card["id"] for card in cards}
-    titles = {page_id: plan["pages"][page_id]["title_he"]
-              for plan in (before, after) for page_id in subjects if page_id in plan["pages"]}
     for card in cards:
-        pointing = card["id"] not in subjects and any(
-            refers_to(plan["pages"][card["id"]], titles)
-            for plan in (before, after) if card["id"] in plan["pages"])
-        card["role"] = "pointing" if pointing else "main"
-    return cards
+        card["role"] = "main" if card["id"] in subjects else "pointing"
+    order = {item_id: index for index, item_id in enumerate(rows[1])}  # the menu's order
+    return sorted(cards, key=lambda card: (card["role"] == "pointing", STATUS_ORDER[card["status"]],
+                                           order.get(card["id"], len(order))))
 
 
 def _category_cards(before: Mapping[str, Any], after: Mapping[str, Any],
