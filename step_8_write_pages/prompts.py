@@ -176,10 +176,13 @@ A good article has several links; a link must still read naturally in the senten
 7. Format: the markdown body only. No front matter, no `#` heading (the title is added \
 automatically), no footnote definitions and no references section (the references are added \
 automatically from the marks), no HTML.
-8. Privacy. Name agencies, clinics, lawyers, doctors, companies and other providers as the \
-claims name them. Never name a private person (a member, a surrogate, a donor, a child), \
-even if a claim does: say "אחד החברים", "הפונדקאית". Never write a phone number, an email \
-address or a street address."""
+8. Names and contact details. Name every provider the claims name: agencies, clinics, \
+lawyers, doctors, travel agents, consultants, companies, and the contact person at a public \
+body or an organisation. Never put a description in place of such a name ("עורכת דין \
+מומלצת", "אחת הסוכנויות"). When a claim gives a provider's phone number, e-mail address or \
+website, write it with the name, exactly as the claim gives it. Never name a private person \
+(a member, a surrogate, a donor, a child), even if a claim does: say "אחד החברים", \
+"הפונדקאית". Never write a street address."""
 
 _POINTS_OUTPUT = """\
 - `points`: the page's points, in the order the article presents them; each has `kind`, \

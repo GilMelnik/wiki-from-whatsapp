@@ -110,7 +110,7 @@ _RULES = f"""\
 - Every suggestion must be checkable by the owner from what you write: exact quotes, claim \
 ids, page ids.
 - Only what the claims support. Never suggest adding information from outside the claims.
-- Never a private person's name, a phone number or an email address in any field.
+- Never a private person's name in any field.
 - {FORBIDDEN_TERM_INSTRUCTION}
 - Return only the JSON object asked for."""
 
