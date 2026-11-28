@@ -168,7 +168,8 @@ def test_the_wiki_hebrew_rules_reach_the_writer_and_the_editor() -> None:
     page and an update) and what the language editor corrects."""
     assert all(HEBREW_WRITING_RULES in prompt for prompt in (WRITE_SYSTEM, UPDATE_SYSTEM, SYSTEM))
     assert "\n9. Hebrew first. " in WRITE_SYSTEM
-    assert "or they open with a Latin word" in SYSTEM
+    assert "only a name or a term in Latin letters stays as it is" in HEBREW_WRITING_RULES
+    assert "or they break the wiki's rule above" in SYSTEM
 
 
 def test_the_prompt_and_schema_are_the_tested_ones() -> None:
@@ -176,7 +177,7 @@ def test_the_prompt_and_schema_are_the_tested_ones() -> None:
     line: the owner's rule of 2026-11-28 (a mostly Hebrew sentence starts with a Hebrew word)
     was added after it and was not part of that comparison."""
     assert hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest() == (
-        "88f4768a7d481a8ae1dbc784650357941f07a2e767e1adfd51cce33493146821")
+        "bf69204f0c9e91da411da519fb356a79e23372cc7cde171bd366c91d7052bece")
     assert hashlib.sha256(json.dumps(SCHEMA, sort_keys=True).encode("utf-8")).hexdigest() == (
         "4b85bdd8eb3c4a7273fcff25e096b8355d61c709f923781b9811288a95fe5973")
     assert user_message("גוף") == "<article>\nגוף\n</article>"

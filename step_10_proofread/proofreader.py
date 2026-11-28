@@ -74,8 +74,8 @@ shorter and clearer;
 
 Do NOT change what the article says. Keep every fact, number, date, name, hedge and \
 attribution ("חברים דיווחו", "נכון ל-2023") exactly. Do not add or remove content, do not \
-reorder sentences, do not touch headings unless their Hebrew is wrong or they open with a \
-Latin word. The text is plain, \
+reorder sentences, do not touch headings unless their Hebrew is wrong or they break the \
+wiki's rule above. The text is plain, \
 neutral and informative: do not make it literary, chatty or promotional. Leave correct, \
 natural Hebrew alone: an edit is only worth making when the result is clearly better.
 

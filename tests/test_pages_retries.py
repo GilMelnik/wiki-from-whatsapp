@@ -183,8 +183,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry))] == [
-        "835a0d949f809c687263ab87bea503ab12a276c836a6023438cb3f0f5c3a9182",
-        "b882b866f108c8f6e4ae129178465cfef82554a44b081a65d755c39de15f89dd",
+        "8e9cbd36db9f43da440cbf78b0e5957092fd8044c78766a478e6c733bc74ed99",
+        "46de71572e4c6b9a8b67f13e6ac4b6741c7c4abc6dea5858510e62cb8a574959",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "f74b176a1672ddf773145f197b947957f610f21b515c260567b2887cb59bd700",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548"]

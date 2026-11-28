@@ -38,7 +38,8 @@ HEBREW_WRITING_RULES = (
     "out left to right wherever it is copied or previewed (WhatsApp, a search result, a chat "
     "window). A Hebrew word goes before the foreign name or term: \"בדיקת NIPT מזהה...\" and "
     "not \"NIPT מזהה...\", \"חברת Wise גובה...\" and not \"Wise גובה...\". A name is never "
-    "transliterated or dropped to do this.")
+    "transliterated or dropped to do this. A heading or a list item that is only a name or a term "
+    "in Latin letters stays as it is: no Hebrew word is added to it.")
 
 _RULES = """\
 You write one article of a Hebrew community wiki about surrogacy for gay men (couples and \
