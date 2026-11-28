@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from step_8_write_pages.checks import AnswerRules, problems, sentences
+from step_8_write_pages.prompts import HEBREW_WRITING_RULES, UPDATE_SYSTEM, WRITE_SYSTEM
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
     SCHEMA,
@@ -162,10 +163,20 @@ def test_a_batch_that_cannot_start_fails_every_page_alone() -> None:
     assert all(o.failed and "not created" in o.language_edits["failed"] for o in outcomes.values())
 
 
+def test_the_wiki_hebrew_rules_reach_the_writer_and_the_editor() -> None:
+    """The owner's rules for Hebrew text on the wiki are one text: the writer's rule 9 (a new
+    page and an update) and what the language editor corrects."""
+    assert all(HEBREW_WRITING_RULES in prompt for prompt in (WRITE_SYSTEM, UPDATE_SYSTEM, SYSTEM))
+    assert "\n9. Hebrew first. " in WRITE_SYSTEM
+    assert "or they open with a Latin word" in SYSTEM
+
+
 def test_the_prompt_and_schema_are_the_tested_ones() -> None:
-    """Task 57's comparison of four models ran with exactly this prompt and schema."""
+    """Task 57's comparison of four models ran with this schema and with this prompt less one
+    line: the owner's rule of 2026-11-28 (a mostly Hebrew sentence starts with a Hebrew word)
+    was added after it and was not part of that comparison."""
     assert hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest() == (
-        "c4afe856bd34dde04d1f92c8c2302cae2d9978b65bcc74b088bc711c10361e57")
+        "88f4768a7d481a8ae1dbc784650357941f07a2e767e1adfd51cce33493146821")
     assert hashlib.sha256(json.dumps(SCHEMA, sort_keys=True).encode("utf-8")).hexdigest() == (
         "4b85bdd8eb3c4a7273fcff25e096b8355d61c709f923781b9811288a95fe5973")
     assert user_message("גוף") == "<article>\nגוף\n</article>"

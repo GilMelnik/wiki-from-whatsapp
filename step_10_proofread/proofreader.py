@@ -46,6 +46,7 @@ import anthropic
 
 from step_8_write_pages.checks import AnswerRules, problems, rules_for, sentence_spans, sentences
 from step_8_write_pages.inputs import PageContext
+from step_8_write_pages.prompts import HEBREW_WRITING_RULES
 from utils.config import section
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
@@ -68,11 +69,13 @@ Hebrew, where a native writer would say it differently;
 construct state;
 - heavy noun chains, needless passives and bureaucratic phrasing where plain Hebrew is \
 shorter and clearer;
+- a break of this rule of the wiki (kind `other`; reword the opening only): """ + HEBREW_WRITING_RULES + """
 - anything else that makes an Israeli reader feel the text was not written in Hebrew.
 
 Do NOT change what the article says. Keep every fact, number, date, name, hedge and \
 attribution ("חברים דיווחו", "נכון ל-2023") exactly. Do not add or remove content, do not \
-reorder sentences, do not touch headings unless their Hebrew is wrong. The text is plain, \
+reorder sentences, do not touch headings unless their Hebrew is wrong or they open with a \
+Latin word. The text is plain, \
 neutral and informative: do not make it literary, chatty or promotional. Leave correct, \
 natural Hebrew alone: an edit is only worth making when the result is clearly better.
 

@@ -30,6 +30,16 @@ from step_8_write_pages.inputs import MAIN, PageContext, Record, hebrew_month
 from step_8_write_pages.points import KINDS, POINTS_CONFIG, REASONS, Point, tidy
 from utils.llm_client import CacheSegment
 
+# The owner's rules for Hebrew text on the wiki: the writer follows them (rule 9) and the
+# language editor of step 10 corrects what breaks them.
+HEBREW_WRITING_RULES = (
+    "Hebrew first. A sentence, a heading or a list item that is mostly Hebrew starts with a "
+    "Hebrew word, never with a word in Latin letters: text that opens with a Latin word is laid "
+    "out left to right wherever it is copied or previewed (WhatsApp, a search result, a chat "
+    "window). A Hebrew word goes before the foreign name or term: \"בדיקת NIPT מזהה...\" and "
+    "not \"NIPT מזהה...\", \"חברת Wise גובה...\" and not \"Wise גובה...\". A name is never "
+    "transliterated or dropped to do this.")
+
 _RULES = """\
 You write one article of a Hebrew community wiki about surrogacy for gay men (couples and \
 single fathers, most of them Israeli). The wiki distils years of discussion in the \
@@ -182,7 +192,9 @@ body or an organisation. Never put a description in place of such a name ("עו�
 מומלצת", "אחת הסוכנויות"). When a claim gives a provider's phone number, e-mail address or \
 website, write it with the name, exactly as the claim gives it. Never name a private person \
 (a member, a surrogate, a donor, a child), even if a claim does: say "אחד החברים", \
-"הפונדקאית". Never write a street address."""
+"הפונדקאית". Never write a street address.
+9. {hebrew} This holds for the body, the summary, the questions and each point's \
+statement."""
 
 _POINTS_OUTPUT = """\
 - `points`: the page's points, in the order the article presents them; each has `kind`, \
@@ -249,7 +261,8 @@ def _listing(described: Mapping[str, str]) -> str:
 
 
 _SYSTEM = _RULES.format(kinds=_listing(POINTS_CONFIG["kinds"]),
-                        reasons=_listing(POINTS_CONFIG["left_out_reasons"]))
+                        reasons=_listing(POINTS_CONFIG["left_out_reasons"]),
+                        hebrew=HEBREW_WRITING_RULES)
 
 WRITE_SYSTEM = _SYSTEM + _WRITE_OUTPUT
 UPDATE_SYSTEM = _SYSTEM + _UPDATE_RULES

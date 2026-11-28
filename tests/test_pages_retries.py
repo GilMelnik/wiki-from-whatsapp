@@ -154,7 +154,7 @@ def test_every_cap_in_play_is_named_in_its_own_problem(page: tuple[Corpus, PageC
 def test_the_cap_is_a_default_with_exceptions_per_kind() -> None:
     config = PAGES_CONFIG["max_statements_per_point"]
     assert config == {"default": 2, "by_kind": {"dispute": 4, "change": 4}}
-    assert PAGES_CONFIG["prompt_version"] == 6
+    assert PAGES_CONFIG["prompt_version"] == 7
     assert "max_marks_per_statement" not in PAGES_CONFIG
     assert [told_cap(kind) for kind in ("dispute", "change", "fact", "number", "unknown")] == [
         4, 4, 2, 2, 2]
@@ -170,7 +170,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     built from claim records with their short ids); the two system prompts were retaken with
     ``pages.prompt_version`` 5 (rule 6: one pointer sentence to a page the scope sends a subject
     to) and again with ``pages.prompt_version`` 6 (rule 8: every provider the claims name is
-    named, with the phone number, e-mail address or website a claim gives)."""
+    named, with the phone number, e-mail address or website a claim gives) and with
+    ``pages.prompt_version`` 7 (rule 9: a mostly Hebrew sentence starts with a Hebrew word)."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
@@ -182,8 +183,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry))] == [
-        "50b3129fb08e0b337c5a3c0ce9359af6cd5f33c09930d6dee69d2760f277a92f",
-        "92d766b86e445b9dd73fd55662ebd5dc0c28214d1c3c71df7b6e121ef2babb15",
+        "835a0d949f809c687263ab87bea503ab12a276c836a6023438cb3f0f5c3a9182",
+        "b882b866f108c8f6e4ae129178465cfef82554a44b081a65d755c39de15f89dd",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "f74b176a1672ddf773145f197b947957f610f21b515c260567b2887cb59bd700",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548"]
