@@ -597,6 +597,18 @@
           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
         }
       },
+      "share_banner": {
+        "source": "step_11_site/share_banner_source.jpg",
+        "file": "assets/wiki/share-banner-1.jpg",
+        "width": 1200,
+        "height": 630,
+        "type": "image/jpeg",
+        "quality": 82,
+        "max_bytes": 300000,
+        "alt": "אבא ופעוט צוחקים מצח אל מצח, ברקע קשת בענן",
+        "locale": "he_IL",
+        "twitter_card": "summary_large_image"
+      },
       "references": {
         "start_mark": "‏",
         "separator": " · ",
