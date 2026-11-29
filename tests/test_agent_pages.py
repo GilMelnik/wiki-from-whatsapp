@@ -116,7 +116,7 @@ def test_get_page_and_the_twins_carry_the_same_disclaimer_line(built: Path) -> N
     email = SITE["contact_email"]
     assert index["disclaimer"] == (
         f"{disclaimer['label']}: {disclaimer['text']} השימוש באתר מהווה הסכמה ל[תנאי השימוש]({BASE}terms/index.md). "
-        f"לבקשות לתיקון או הסרה: [{email}](mailto:{email})"
+        f"לבקשות לתיקון או הסרה: [{email}](mailto:{email}) {disclaimer['gender_note']}"
     )
     for path in (built / "out").rglob(AGENT["twin_file"]):
         assert path.read_text(encoding="utf-8").split("\n\n")[1] == f"> {index['disclaimer']}", path
