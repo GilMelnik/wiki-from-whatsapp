@@ -146,6 +146,10 @@ def build_config(
                 **{key: HEADING_LINKS[key] for key in ("copied", "copy_failed", "message_seconds", "icon")},
                 "anchors": {key: ANCHORS_CONFIG[key] for key in ("levels", "pattern")},
             },
+            "share_banner": {
+                key: SITE_CONFIG["share_banner"][key]
+                for key in ("file", "width", "height", "type", "alt", "locale", "twitter_card")
+            },
         },
         "extra_css": [HEBREW_CSS],
         "exclude_docs": f"/{AGENT_CONFIG['dir']}/",

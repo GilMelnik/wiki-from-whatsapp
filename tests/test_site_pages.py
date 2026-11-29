@@ -13,6 +13,7 @@ import yaml
 
 from step_11_site.info_pages import about_body, config_value
 from step_11_site.run import build_config
+from step_11_site.share_banner import banner_path, jpeg_size
 from step_6_plan import operations
 from tests.site_fixtures import IDS, build_html, make_page, make_site_plan, run_site
 from utils.config import PROJECT_ROOT, ROOT_CONFIG, section
@@ -312,3 +313,48 @@ def test_a_wiki_page_may_not_take_the_id_of_a_generated_page(tmp_path: Path) -> 
     ).plan
     with pytest.raises(ValueError, match="generated page 'about.md'"):
         run_site(tmp_path, plan, {"about": make_page(plan, "about", "x\n")})
+
+
+def _preview_tags(html: str) -> dict[str, str]:
+    """The link-preview tags of a page: ``og:*`` (property) and ``twitter:*`` (name) -> content."""
+    return {
+        key: unescape(content)
+        for key, content in re.findall(r'<meta (?:property|name)="((?:og|twitter):[^"]+)" content="([^"]*)">', html)
+    }
+
+
+def test_every_page_carries_the_link_preview_with_its_own_title_and_description(built_site: Path) -> None:
+    banner, site_url = SITE["share_banner"], SITE["url"]
+    image = site_url + banner["file"]
+    agencies = operations.merge(make_site_plan(), "agencies", ["costs"]).plan["pages"]["agencies"]
+    expected = {
+        "index.html": (SITE["mkdocs"]["site_name"], SITE["mkdocs"]["site_description"], site_url),
+        "agencies/index.html": (agencies["title_he"], agencies["description"], site_url + "agencies/"),
+    }
+    for name, html in _all_html(built_site).items():
+        if name.startswith("search/"):
+            continue
+        tags = _preview_tags(html)
+        assert tags["og:image"] == image and image.startswith("https://"), name
+        assert tags["og:image:width"] == str(banner["width"]), name
+        assert tags["og:image:height"] == str(banner["height"]), name
+        assert tags["og:image:type"] == banner["type"], name
+        assert tags["og:image:alt"] == banner["alt"] != "", name
+        assert tags["og:site_name"] == SITE["mkdocs"]["site_name"], name
+        assert tags["og:locale"] == banner["locale"] == "he_IL", name
+        assert tags["og:type"] == "website", name
+        assert tags["twitter:card"] == "summary_large_image", name
+        assert tags["og:title"] and tags["og:description"], name
+        if name != "404.html":
+            assert tags["og:url"].startswith(site_url), name
+        if name in expected:
+            assert (tags["og:title"], tags["og:description"], tags["og:url"]) == expected[name], name
+
+
+def test_the_preview_image_is_in_the_built_site_at_its_address_with_the_declared_size(built_site: Path) -> None:
+    banner = SITE["share_banner"]
+    built = built_site / "out" / banner["file"]
+    assert built.read_bytes() == banner_path().read_bytes()
+    assert jpeg_size(built) == (banner["width"], banner["height"]) == (1200, 630)
+    assert built.stat().st_size <= banner["max_bytes"] <= 300_000  # WhatsApp drops heavier images
+    assert built.suffix == ".jpg" and banner["type"] == "image/jpeg"
