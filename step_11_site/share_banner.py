@@ -18,9 +18,9 @@ import logging
 import subprocess
 from pathlib import Path
 
-from utils.paths import STEP_11
 from utils.config import PROJECT_ROOT, section
 from utils.logging_setup import setup_step_logging
+from utils.paths import STEP_11
 
 SITE_CONFIG = section("site")
 BANNER = SITE_CONFIG["share_banner"]
