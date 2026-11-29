@@ -21,7 +21,7 @@ from utils.config import PROJECT_ROOT, ROOT_CONFIG, section
 SITE = section("site")
 BODY = f"## רקע\n\nטענה.[^{IDS[1]}]\n\n[^{IDS[1]}]: טקסט ישן.\n"
 APPROVED_BANNER = (
-    "התוכן באתר זה נוצר באופן אוטומטי בידי בינה מלאכותית, על סמך שיחות בקבוצת ווטסאפ מרובת משתתפים. "
+    "התוכן באתר זה נוצר באופן אוטומטי בידי בינה מלאכותית, על סמך שיחות בקבוצת וואטסאפ מרובת משתתפים. "
     "הוא משקף דעות, התרשמויות וחוויות אישיות של חברי הקבוצה, שאינן בהכרח מוסכמות על כולם; "
     "הוא לא נבדק ולא אומת, ועלול להיות שגוי, חלקי או לא מעודכן, לרבות בשל טעויות של הבינה המלאכותית. "
     "אין באמור ייעוץ רפואי, משפטי, כלכלי או מקצועי אחר, ואין להסתמך עליו כתחליף לייעוץ כזה או לבדיקה עצמאית. "
@@ -102,12 +102,13 @@ def test_disclaimer_is_in_the_html_of_every_page(built_site: Path) -> None:
         # Material's own info admonition, inside md-typeset (the theme styles it only there)
         box = re.search(
             r'<aside class="wiki-disclaimer md-grid md-typeset" aria-label="([^"]*)">\s*<div class="admonition info" role="note">\s*'
-            r'<p class="admonition-title">([^<]*)</p>\s*<p>(.*?)</p>\s*</div>',
+            r'<p class="admonition-title">([^<]*)</p>\s*<p>(.*?)</p>\s*<p>(.*?)</p>\s*</div>',
             html,
             re.S,
         )
         assert box, name
-        name_of_aside, title, banner = box.groups()
+        name_of_aside, title, banner, note = box.groups()
+        assert note == SITE["disclaimer"]["gender_note"], name  # the second paragraph: the note alone
         assert name_of_aside == title == SITE["disclaimer"]["label"] and not title.endswith(":"), name
         assert APPROVED_BANNER in banner, name
         # the ending: only the terms words link the terms page, then the address as a mail link
@@ -197,6 +198,39 @@ def test_about_page_names_the_models_of_config_and_the_two_links(
     assert "https://github.com/GilMelnik/whatsapp-group-scraper" in html
 
 
+def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(built_site: Path) -> None:
+    """Each step: its bold title alone (no period), then the text (with its bullets), the
+    numbers and the models as paragraphs of the same item; eleven items, one list."""
+    steps = SITE["about"]["steps"]
+    article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
+    assert article.count("<ol") == 1  # a list broken by a step's text would restart at 1
+    numbered = article.split("<ol>", 1)[1].split("</ol>", 1)[0]
+    items = re.split(r"<li>\s*<p><strong>", numbered)[1:]
+    assert [item.split("</strong></p>", 1)[0] for item in items] == [step["title"] for step in steps]
+    assert [number for number, item in enumerate(items, 1) if "<ul>" in item] == [1, 7, 8, 9, 11]
+    for item, step in zip(items, steps):
+        paragraphs = re.findall(r"<p>(.*?)</p>", item, re.S)
+        label = SITE["about"]["models_label" if len(step["models"]) > 1 else "model_label"]
+        models = ", ".join(f"<code>{config_value(path)}</code>" for path in step["models"])
+        assert paragraphs[-1] == f"{label} {models}", step["title"]  # the models close the item
+    plan = json.loads((built_site / "plan.json").read_text(encoding="utf-8"))
+    counts = {"plan_claims": "1,234", "plan_prompt_claims": "1,000", "plan_prompt_percent": "81",
+              "plan_pages": len(plan["pages"]), "plan_labels": len(plan["labels"])}
+    expected = [part.strip() for part in steps[5]["numbers"].format(**counts).split("\n\n")]
+    assert len(expected) == 2 and re.findall(r"<p>(.*?)</p>", items[5], re.S)[-3:-1] == expected
+
+
+def test_about_page_percents_are_plain_numbers_before_the_sign(built_site: Path) -> None:
+    """The sign stands right of the number on the right-to-left page only when nothing wraps
+    the number: no tag between them, no isolation around it."""
+    article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
+    signs = [match.start() for match in re.finditer("%", article)]
+    assert len(signs) == sum(step["numbers"].count("%") for step in SITE["about"]["steps"]) == 5
+    assert all(article[sign - 1].isdigit() for sign in signs)
+    assert "(81%)" in article  # 1,000 of 1,234 claims, no decimal from 10 up
+    assert "<bdi" not in article and " dir=" not in article
+
+
 def test_about_page_follows_a_model_change_in_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -219,8 +253,10 @@ def test_about_page_states_its_principles_before_the_steps() -> None:
     headings = [f"## {about[key]}" for key in ("principles_heading", "steps_heading", "links_heading")]
     assert [body.index(heading) for heading in headings] == sorted(body.index(heading) for heading in headings)
     assert all(f"- {principle}" in body for principle in about["principles"])
-    # step 1 uses the embedder since the new splitter
+    # step 1 uses the embedder since the new splitter; step 5 asks its own LLM stage
     assert about["steps"][0]["models"] == ["embedding.model"]
+    assert about["steps"][4]["models"] == ["llm_client.stages.same_complaint.model"]
+    assert "reviewed_text" not in about and not any("reviewed" in step for step in about["steps"])
 
 
 def test_about_page_names_every_model_of_the_name_matching_step() -> None:
