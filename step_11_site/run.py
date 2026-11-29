@@ -15,7 +15,8 @@ of the latest one), then writes:
   owner's decisions in ``ENTITY_TAG_DECISIONS_PATH``; entities still waiting for one are
   counted in a warning);
 - ``docs/index.md``: the home page, an intro with the months of the first and the last message,
-  then the plan's tree with each page's one-line description;
+  a note on which country's surrogacy most pages describe, then the plan's tree with each
+  page's one-line description;
 - ``docs/about.md`` ("how this wiki was made", linked only from the home page; its numbers are
   counted from the pipeline's files, ``process_numbers``: a number whose file is missing stops
   the build with ``MissingNumber`` naming it and the file),

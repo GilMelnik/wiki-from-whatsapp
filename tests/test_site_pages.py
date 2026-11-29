@@ -125,13 +125,14 @@ def test_disclaimer_is_in_the_html_of_every_page(built_site: Path) -> None:
         assert "wiki-disclaimer-bar" not in html and "<strong>" not in banner, name
 
 
-def test_home_page_opens_with_one_plain_paragraph_ending_in_the_about_link(built_site: Path) -> None:
+def test_home_page_opens_with_the_paragraph_ending_in_the_about_link_then_the_scope_note(built_site: Path) -> None:
     html = _html(built_site, "index.html")
     article = html.split('<article class="md-content__inner md-typeset">', 1)[1]
-    first = re.search(r"<p>(.*?)</p>", article, re.S).group(1)
+    first, second = re.findall(r"<p>(.*?)</p>", article, re.S)[:2]
     about = SITE["about"]
     intro = SITE["home"]["intro"].format(first="ינואר 2023", last="יוני 2024")
     assert first == f'{intro} <a href="about/">{about["home_link_text"]}</a>.'
+    assert second == SITE["home"]["scope_note"]
     assert 'class="admonition' not in article.split("</article>", 1)[0]  # no box in the content
 
 

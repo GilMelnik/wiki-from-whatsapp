@@ -133,9 +133,11 @@ def test_home_page_presents_the_tree(built: tuple[Path, dict[str, Any]]) -> None
     assert meta["okf_version"] == section("pages")["okf_version"]
     assert meta["title"] == section("site")["mkdocs"]["site_name"]
     site = section("site")
-    # one plain paragraph (no box): the months of the first and the last message, then the about link
+    # two plain paragraphs (no box): the months of the first and the last message with the about
+    # link, then the note on which country's surrogacy most pages describe
     intro = site["home"]["intro"].format(first="ינואר 2023", last="יוני 2024")
     assert body.split("\n\n")[0] == f"{intro} [{site['about']['home_link_text']}](about.md)."
+    assert body.split("\n\n")[1] == site["home"]["scope_note"]
     assert "!!!" not in body
     lines = [line for line in body.splitlines() if line.startswith(("#", "-"))]
     assert lines == [

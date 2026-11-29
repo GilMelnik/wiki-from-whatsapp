@@ -318,12 +318,13 @@ class Site:
         return with_front_matter(meta, "\n".join([self.home_intro(ABOUT_FILE), *tree]))
 
     def home_intro(self, about_href: str) -> str:
-        """The home page's opening paragraph: what the wiki rests on and from which month to
-        which month (those of the earliest and the latest chat message used, ``self.period``),
-        ending in the link ``about_href`` to the about page."""
+        """The home page's two opening paragraphs. The first: what the wiki rests on and from
+        which month to which month (those of the earliest and the latest chat message used,
+        ``self.period``), ending in the link ``about_href`` to the about page. The second: which
+        country's surrogacy most pages describe (``scope_note``, the owner's note)."""
         first, last = self.period
         intro = HOME_CONFIG["intro"].format(first=hebrew_month(first), last=hebrew_month(last))
-        return f"{intro} [{ABOUT_CONFIG['home_link_text']}]({about_href})."
+        return f"{intro} [{ABOUT_CONFIG['home_link_text']}]({about_href}).\n\n{HOME_CONFIG['scope_note']}"
 
     def tree_lines(self, nodes: list[dict[str, Any]], level: int, item: Callable[[str], str]) -> list[str]:
         """The plan's tree as markdown: a heading and description per category, ``item(page_id)``

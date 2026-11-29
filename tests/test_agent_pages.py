@@ -123,10 +123,11 @@ def test_get_page_and_the_twins_carry_the_same_disclaimer_line(built: Path) -> N
     assert f"> {index['disclaimer']}" in (built / "out" / AGENT["llms_file"]).read_text(encoding="utf-8")
 
 
-def test_home_twin_opens_with_the_home_paragraph_linking_the_about_twin(built: Path) -> None:
+def test_home_twin_opens_with_the_home_paragraphs_linking_the_about_twin(built: Path) -> None:
     text = (built / "out" / AGENT["twin_file"]).read_text(encoding="utf-8")
     intro = SITE["home"]["intro"].format(first="ינואר 2023", last="יוני 2024")
     assert text.split("\n\n")[3] == f"{intro} [{SITE['about']['home_link_text']}]({twin_url('about.md')})."
+    assert text.split("\n\n")[4] == SITE["home"]["scope_note"]
 
 
 def test_links_in_the_twins_are_absolute_and_resolve_to_twins(built: Path) -> None:
