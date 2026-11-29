@@ -1,6 +1,7 @@
 """The process in numbers on the about page (``step_11_site.process_numbers``): every placeholder
-counted from synthetic files, the thousands separator, the unknown placeholder, the strict build
-that stops on a missing file and the lenient preview that leaves the sentence out."""
+counted from synthetic files, the thousands separator, the ratios and their formats, the unknown
+placeholder, the strict build that stops on a missing file (or a ratio that cannot be made) and
+the lenient preview that leaves the sentence out."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import pytest
 from step_11_site.info_pages import about_body
 from step_11_site.process_numbers import (
     BUILD_COUNTS,
+    RATIOS,
     MissingNumber,
     PipelineCounts,
     PipelineFiles,
@@ -23,7 +25,17 @@ from step_11_site.process_numbers import (
 )
 from step_11_site.run import run
 from tests.claim_fixtures import claim_record, claim_records, write_claim_inputs
-from tests.site_fixtures import ANCHORS_FILE, FakeAnchors, make_page, make_site_plan, make_threads, run_site, write_count_inputs
+from tests.site_fixtures import (
+    ANCHORS_FILE,
+    PLAN_CLAIMS,
+    PLAN_PROMPT_CLAIMS,
+    FakeAnchors,
+    make_page,
+    make_site_plan,
+    make_threads,
+    run_site,
+    write_count_inputs,
+)
 from utils.config import section
 
 ABOUT = section("site")["about"]
@@ -40,10 +52,15 @@ def _write(path: Path, payload: Any) -> Path:
     return path
 
 
-def _number_lines(about: str) -> list[str]:
-    """The indented lines of an about page that the page without numbers lacks: the numbers."""
-    plain = set(about_body().splitlines())
-    return [line for line in about.splitlines() if line.startswith("    ") and line not in plain]
+def _paragraphs(text: str) -> list[str]:
+    return [paragraph.strip() for paragraph in text.split("\n\n") if paragraph.strip()]
+
+
+def _number_paragraphs(about: str) -> list[str]:
+    """The paragraphs inside the steps (indented) that the page without numbers lacks: the numbers."""
+    plain = set(_paragraphs(about_body()))
+    inside = [paragraph.strip() for paragraph in about.split("\n\n") if paragraph.startswith("    ")]
+    return [paragraph for paragraph in inside if paragraph not in plain]
 
 
 def _files(tmp_path: Path) -> tuple[PipelineFiles, dict[str, Any]]:
@@ -72,6 +89,8 @@ def test_every_placeholder_is_counted_from_its_file(tmp_path: Path) -> None:
         "claims": 5,
         "entities": len(entities),
         "withheld_claims": 1,
+        "plan_claims": PLAN_CLAIMS,
+        "plan_prompt_claims": PLAN_PROMPT_CLAIMS,
         "plan_pages": len(plan["pages"]),
         "plan_labels": len(plan["labels"]),
         "placed_claims": 1,
@@ -87,6 +106,44 @@ def test_numbers_get_a_thousands_separator(tmp_path: Path) -> None:
     files = PipelineFiles(export=_write(tmp_path / "export.json", export))
     numbers = ProcessNumbers(files, strict=True).with_counts(entity_tags=1000000)
     assert numbers.sentence("{messages} הודעות, {entity_tags} תגיות.") == "1,234 הודעות, 1,000,000 תגיות."
+
+
+def test_ratios_are_averages_with_one_decimal_and_percents_with_one_below_ten() -> None:
+    numbers = ProcessNumbers(PipelineFiles(), strict=True).with_counts(
+        messages=12_200, conversations=1000, kept_conversations=780, claims=4992, withheld_claims=140,
+        plan_claims=7802, plan_prompt_claims=6343, placed_claims=4992, review_suggestions=3, accepted_suggestions=1)
+    sentence = ("{messages_per_conversation} {kept_percent}% {claims_per_conversation} {withheld_percent}% "
+                "{plan_prompt_percent}% {placed_percent}% {accepted_percent}%")
+    assert numbers.sentence(sentence) == "12.2 78% 6.4 2.8% 81% 100% 33%"
+    assert set(placeholders(sentence)) == set(RATIOS)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_a_ratio_over_zero_is_missing_and_named(strict: bool, caplog: pytest.LogCaptureFixture) -> None:
+    numbers = ProcessNumbers(PipelineFiles(), strict=strict).with_counts(review_suggestions=0, accepted_suggestions=0)
+    with caplog.at_level(logging.WARNING, logger="step_11_site.process_numbers"):
+        if strict:
+            with pytest.raises(MissingNumber, match=r"\{accepted_percent\}.*divides by \{review_suggestions\}, which is 0"):
+                numbers.sentence("{accepted_percent}%")
+        else:
+            assert numbers.sentence("{accepted_percent}%") is None
+            assert "{accepted_percent}" in caplog.text and "which is 0" in caplog.text
+
+
+def test_a_ratio_whose_part_is_missing_names_both(tmp_path: Path) -> None:
+    files = PipelineFiles(suggestions=tmp_path / "nowhere" / "suggestions.json")
+    with pytest.raises(MissingNumber, match=r"\{accepted_percent\}.*\{accepted_suggestions\}.*nowhere/suggestions\.json"):
+        ProcessNumbers(files, strict=True).sentence("({accepted_percent}%)")
+
+
+@pytest.mark.parametrize("field, name", [("claim_count", "plan_claims"), ("shown_claim_count", "plan_prompt_claims")])
+def test_a_plan_without_its_claim_counts_is_missing_them(tmp_path: Path, field: str, name: str) -> None:
+    plan = make_site_plan()
+    del plan["metadata"][field]
+    files = PipelineFiles(plan=_write(tmp_path / "plan.json", plan))
+    with pytest.raises(MissingNumber, match=rf"\{{{name}\}}.*plan\.json has no metadata\.{field}"):
+        ProcessNumbers(files, strict=True).sentence(f"{{{name}}}")
+    assert ProcessNumbers(files, strict=False).sentence("{plan_prompt_percent}%") is None
 
 
 @pytest.mark.parametrize("strict", [True, False])
@@ -120,15 +177,19 @@ def test_lenient_numbers_leave_the_sentence_out_and_log_why(tmp_path: Path, capl
     with caplog.at_level(logging.WARNING, logger="step_11_site.process_numbers"):
         body = about_body(numbers)
         assert numbers.sentence("{messages} ו-{plan_pages}") is None
-    filled = {"messages": "2", "conversations": "2", "kept_conversations": "1", "claims": "5",
-              "withheld_claims": "1", "entities": "2"}
-    assert _number_lines(body) == [f"    {step['numbers'].format(**filled)}" for step in ABOUT["steps"][:5]]
-    for name in ("plan_pages", "plan_labels", "placed_claims", "pages", "review_suggestions", "entity_tags"):
+    filled = {"messages": "2", "conversations": "2", "messages_per_conversation": "1.0", "kept_conversations": "1",
+              "kept_percent": "50", "claims": "5", "claims_per_conversation": "5.0", "withheld_claims": "1",
+              "withheld_percent": "20", "entities": "2"}
+    assert _number_paragraphs(body) == [step["numbers"].format(**filled) for step in ABOUT["steps"][:5]]
+    for name in ("plan_claims", "plan_prompt_percent", "plan_pages", "plan_labels", "placed_claims", "placed_percent",
+                 "pages", "review_suggestions", "accepted_percent", "entity_tags"):
         assert any(f"{{{name}}}" in record.getMessage() for record in caplog.records), name
 
 
 def test_every_numbers_sentence_of_config_uses_known_placeholders() -> None:
-    known = {*PipelineCounts(PipelineFiles()).counters(), *BUILD_COUNTS}
+    known = ProcessNumbers(PipelineFiles(), strict=True).known()
+    assert known == {*PipelineCounts(PipelineFiles()).counters(), *BUILD_COUNTS, *RATIOS}
+    assert all({ratio.numerator, ratio.denominator} <= known - set(RATIOS) for ratio in RATIOS.values())
     used = [name for step in ABOUT["steps"] if "numbers" in step for name in placeholders(step["numbers"])]
     assert used and set(used) <= known
     assert known <= set(used)  # every count the owner asked for is on the page
@@ -141,9 +202,10 @@ def test_the_build_fills_every_sentence_and_stops_on_a_missing_file(tmp_path: Pa
     run_site(tmp_path / "ok", plan, pages)
     about = (tmp_path / "ok" / "docs" / "about.md").read_text(encoding="utf-8")
     twin = next((tmp_path / "ok" / "docs").rglob("about/index.md")).read_text(encoding="utf-8")
-    lines = _number_lines(about)
-    assert len(lines) == len(ABOUT["steps"]) and not any("{" in line for line in lines)
-    assert lines == _number_lines(twin)  # the markdown twin carries the same numbers
+    lines = _number_paragraphs(about)
+    assert len(lines) == sum(len(_paragraphs(step["numbers"])) for step in ABOUT["steps"])
+    assert not any("{" in line for line in lines)
+    assert lines == _number_paragraphs(twin)  # the markdown twin carries the same numbers
 
     broken = tmp_path / "broken"
     files = write_count_inputs(broken / "counted")
