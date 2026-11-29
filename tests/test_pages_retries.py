@@ -171,7 +171,9 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     ``pages.prompt_version`` 5 (rule 6: one pointer sentence to a page the scope sends a subject
     to) and again with ``pages.prompt_version`` 6 (rule 8: every provider the claims name is
     named, with the phone number, e-mail address or website a claim gives) and with
-    ``pages.prompt_version`` 7 (rule 9: a mostly Hebrew sentence starts with a Hebrew word)."""
+    ``pages.prompt_version`` 7 (rule 9: a mostly Hebrew sentence starts with a Hebrew word;
+    rule 10, the fixed spellings, was added under the same version: no page had been written
+    with it yet)."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
@@ -183,8 +185,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry))] == [
-        "8e9cbd36db9f43da440cbf78b0e5957092fd8044c78766a478e6c733bc74ed99",
-        "46de71572e4c6b9a8b67f13e6ac4b6741c7c4abc6dea5858510e62cb8a574959",
+        "6210f77a4b41a8a80aa27e2844c0c7ed961982149e761ee3431f6cc3466021bf",
+        "897e48d4a0e0a50d7857fb3aef04038883c58c8ef04580ab4723f1852c9dde0c",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "f74b176a1672ddf773145f197b947957f610f21b515c260567b2887cb59bd700",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548"]

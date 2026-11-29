@@ -41,6 +41,12 @@ HEBREW_WRITING_RULES = (
     "transliterated or dropped to do this. A heading or a list item that is only a name or a term "
     "in Latin letters stays as it is: no Hebrew word is added to it.")
 
+# The wiki's fixed spellings (the owner's decision of 2026-11-29): the writer follows them
+# (rule 10) and the language editor corrects a word that breaks them.
+HEBREW_FIXED_SPELLINGS = (
+    "Fixed spellings: the chat app is written \"וואטסאפ\", also after a prefix letter, never "
+    "\"ווטסאפ\". The word wiki is written \"ויקי\", and \"הוויקי\" after a prefix letter.")
+
 _RULES = """\
 You write one article of a Hebrew community wiki about surrogacy for gay men (couples and \
 single fathers, most of them Israeli). The wiki distils years of discussion in the \
@@ -195,7 +201,8 @@ website, write it with the name, exactly as the claim gives it. Never name a pri
 (a member, a surrogate, a donor, a child), even if a claim does: say "אחד החברים", \
 "הפונדקאית". Never write a street address.
 9. {hebrew} This holds for the body, the summary, the questions and each point's \
-statement."""
+statement.
+10. {spellings}"""
 
 _POINTS_OUTPUT = """\
 - `points`: the page's points, in the order the article presents them; each has `kind`, \
@@ -263,7 +270,7 @@ def _listing(described: Mapping[str, str]) -> str:
 
 _SYSTEM = _RULES.format(kinds=_listing(POINTS_CONFIG["kinds"]),
                         reasons=_listing(POINTS_CONFIG["left_out_reasons"]),
-                        hebrew=HEBREW_WRITING_RULES)
+                        hebrew=HEBREW_WRITING_RULES, spellings=HEBREW_FIXED_SPELLINGS)
 
 WRITE_SYSTEM = _SYSTEM + _WRITE_OUTPUT
 UPDATE_SYSTEM = _SYSTEM + _UPDATE_RULES

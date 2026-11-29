@@ -13,7 +13,12 @@ from typing import Any
 import pytest
 
 from step_8_write_pages.checks import AnswerRules, problems, sentences
-from step_8_write_pages.prompts import HEBREW_WRITING_RULES, UPDATE_SYSTEM, WRITE_SYSTEM
+from step_8_write_pages.prompts import (
+    HEBREW_FIXED_SPELLINGS,
+    HEBREW_WRITING_RULES,
+    UPDATE_SYSTEM,
+    WRITE_SYSTEM,
+)
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
     SCHEMA,
@@ -164,20 +169,25 @@ def test_a_batch_that_cannot_start_fails_every_page_alone() -> None:
 
 
 def test_the_wiki_hebrew_rules_reach_the_writer_and_the_editor() -> None:
-    """The owner's rules for Hebrew text on the wiki are one text: the writer's rule 9 (a new
-    page and an update) and what the language editor corrects."""
-    assert all(HEBREW_WRITING_RULES in prompt for prompt in (WRITE_SYSTEM, UPDATE_SYSTEM, SYSTEM))
+    """The owner's rules for Hebrew text on the wiki are two texts, each the same for the
+    writer (rules 9 and 10, for a new page and an update) and for the language editor, who
+    corrects what breaks them: Hebrew first, and the fixed spellings."""
+    for rule in (HEBREW_WRITING_RULES, HEBREW_FIXED_SPELLINGS):
+        assert all(rule in prompt for prompt in (WRITE_SYSTEM, UPDATE_SYSTEM, SYSTEM))
     assert "\n9. Hebrew first. " in WRITE_SYSTEM
+    assert "\n10. Fixed spellings: " in WRITE_SYSTEM
     assert "only a name or a term in Latin letters stays as it is" in HEBREW_WRITING_RULES
-    assert "or they break the wiki's rule above" in SYSTEM
+    assert "or they break one of the wiki's two rules above" in SYSTEM
+    assert "change only that word" in SYSTEM
 
 
 def test_the_prompt_and_schema_are_the_tested_ones() -> None:
-    """Task 57's comparison of four models ran with this schema and with this prompt less one
-    line: the owner's rule of 2026-11-28 (a mostly Hebrew sentence starts with a Hebrew word)
-    was added after it and was not part of that comparison."""
+    """Task 57's comparison of four models ran with this schema and with this prompt less two
+    lines: the owner's rules of 2026-11-28 (a mostly Hebrew sentence starts with a Hebrew word)
+    and of 2026-11-29 (the fixed spellings) were added after it and were not part of that
+    comparison."""
     assert hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest() == (
-        "bf69204f0c9e91da411da519fb356a79e23372cc7cde171bd366c91d7052bece")
+        "9904678c654df18b818d064e4b77d957176245efbe39c82806033942a77065ac")
     assert hashlib.sha256(json.dumps(SCHEMA, sort_keys=True).encode("utf-8")).hexdigest() == (
         "4b85bdd8eb3c4a7273fcff25e096b8355d61c709f923781b9811288a95fe5973")
     assert user_message("גוף") == "<article>\nגוף\n</article>"
