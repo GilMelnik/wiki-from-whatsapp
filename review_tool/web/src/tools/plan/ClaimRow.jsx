@@ -7,7 +7,8 @@ import { percent } from "./plan.js";
 // the pages the classifier found closest), a mark for claims the owner pinned by hand and for
 // ids the next assignment run will change. A probability under the step's own bar (its
 // decision rules, from the server) is marked. Clicking the row (or its box) picks it for a
-// bulk move.
+// bulk move; a row without `onToggle` has no box (its actions are its own, in `children`, shown
+// under the claim).
 
 function Quoted({ overview, id }) {
   return <>“<Bidi>{titleOf(overview, id)}</Bidi>”</>;
@@ -62,7 +63,7 @@ function Waiting({ row }) {
   );
 }
 
-export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, pickable = Boolean(row.record) }) {
+export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, pickable = Boolean(row.record && onToggle), children }) {
   const stance = stanceOf(row.stance);
   const thresholds = overview.assignments?.thresholds ?? {};
   const bar = scope === "label" ? thresholds.label : thresholds.page;
@@ -72,14 +73,16 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, picka
   const certainty = scope === "unplaced" && closest ? null : row.certainty;
   return (
     <li className={`flex gap-3 px-3 py-2 ${picked ? "bg-blue-50" : "hover:bg-slate-50"}`} title={row.short_id}>
-      <input
-        type="checkbox"
-        className="mt-1 shrink-0"
-        checked={picked}
-        disabled={!pickable}
-        aria-label={`Pick claim ${row.short_id}`}
-        onChange={onToggle}
-      />
+      {onToggle && (
+        <input
+          type="checkbox"
+          className="mt-1 shrink-0"
+          checked={picked}
+          disabled={!pickable}
+          aria-label={`Pick claim ${row.short_id}`}
+          onChange={onToggle}
+        />
+      )}
       <div className={`min-w-0 flex-1 ${pickable ? "cursor-pointer" : ""}`} onClick={pickable ? onToggle : undefined}>
         {row.missing ? (
           <p className="text-slate-400">The claim is no longer among the claims (deleted or re-extracted); the next assignment run will remove it.</p>
@@ -115,6 +118,7 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, picka
           ))}
           <Waiting row={row} />
         </p>
+        {children}
       </div>
     </li>
   );
