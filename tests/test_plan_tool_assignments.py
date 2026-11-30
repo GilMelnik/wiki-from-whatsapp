@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from review_tool.tools.plan.assignment_views import AssignmentView
 from step_6_plan.coverage import NONE
 from step_6_plan.operation_requests import quote
 from step_7_assign.run import run
@@ -186,6 +187,19 @@ def test_labels_unplaced_and_waiting_lists(setup: AssignSetup) -> None:
     waiting = setup.claims(scope="waiting")
     assert ids(waiting) == [short_id_of(12)] and waiting["items"][0]["record"] is False
     setup.edit([short_id_of(12)], {"action": "unplace"}, status=409)
+
+
+def test_most_certain_first_puts_records_pinned_by_hand_last(setup: AssignSetup) -> None:
+    rows = [{"short_id": "low", "certainty": 0.2},
+            {"short_id": "pinned", "certainty": 0.9, "manual": True},
+            {"short_id": "high", "certainty": 0.8}, {"short_id": "none", "certainty": None}]
+    assert [row["short_id"] for row in AssignmentView._sorted(rows, "certain")] == [
+        "high", "low", "none", "pinned"]
+    setup.edit([short_id_of(0)], {"action": "add_label", "label_id": "georgia"})  # pinned: last
+    assert ids(setup.claims(scope="label", id="usa", sort="certain")) == [
+        short_id_of(2), short_id_of(4), short_id_of(6), short_id_of(8), short_id_of(10), short_id_of(0)]
+    agencies = setup.claims(scope="page", id="agencies", sort="certain")["items"]
+    assert [row["certainty"] for row in agencies] == [0.9, 0.9, 0.9, 0.4, 0.4, 0.4]  # own first
 
 
 # ------------------------------------------------------------------- moving

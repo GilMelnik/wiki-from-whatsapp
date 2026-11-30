@@ -8,7 +8,8 @@ have no record yet (newer than the last run). Nothing here writes.
 Lists (``scope``): ``page`` (the claims the page owns, then those that only mention it),
 ``label``, ``unplaced`` (``pages == []``) and ``waiting``. Default order: least certain
 first (the classifier's probability for that page / label; the top page for an unplaced
-claim), records pinned by hand last; also by last date or by supporters. For judging a
+claim), records pinned by hand last; also most certain first (pinned last too), by last
+date or by supporters. For judging a
 page's scope: the claims the classifier found closest to the page that it did not put there
 (``near_claims``). Rows mark the claims withheld from the wiki now (the store's
 ``withheld``: the owner's rule minus what the same-complaint check released); they do not
@@ -32,7 +33,7 @@ from step_7_assign.rules import ASSIGN_CONFIG, apply_plan_edit
 REVIEW_CONFIG = PLAN_CONFIG["review"]
 FINDINGS = REVIEW_CONFIG["label_findings"]
 SCOPES = ("page", "label", "unplaced", "waiting")
-SORTS = ("uncertain", "date", "support")
+SORTS = ("uncertain", "certain", "date", "support")
 ROLES = ("all", "primary", "mention")
 
 
@@ -152,6 +153,9 @@ class AssignmentView:
             rows = sorted(rows, key=lambda row: row.get("last_date") or "", reverse=True)
         elif sort == "support":
             rows = sorted(rows, key=lambda row: -(row.get("supporter_count") or 0))
+        elif sort == "certain":
+            rows = sorted(rows, key=lambda row: (bool(row.get("manual")),
+                                                 -(row.get("certainty") or 0.0)))
         else:
             rows = sorted(rows, key=lambda row: (bool(row.get("manual")), row.get("certainty") or 0.0))
         # A page's own claims first, then those that only mention it (stable: order kept).
