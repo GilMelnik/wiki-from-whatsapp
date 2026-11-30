@@ -15,18 +15,28 @@ Re-runs (C14, custom merge): the run starts from the current EDITED assignments.
 ``metadata.inputs`` holds a fingerprint per claim, keyed by short id (the text the classifier
 reads), and ``metadata.plan`` one per page and label (what the questions say about it: a
 page's title, description and scope). New and changed claims are asked in full; removed ones
-are dropped. A plan change asks only what it affects: merged ids are followed, deleted ones
-cleared; claims on a re-scoped (re-worded) or deleted page, claims that leaned towards a
-re-scoped page and all unplaced claims are placed again (both steps), and every other claim is
-screened with one cheap yes/no question per new or re-scoped page (those it lets in are placed
-again too); a new or re-worded label is asked of every claim on its own. Records the owner set by
-hand (``manual: true``) are never re-decided, only followed through merges and cleared of
-deleted ids (one that loses all its pages that way is asked again and reported). Proposals
-keep the owner's status; a claim already named by a proposal, or already shown to the
-proposer (``metadata.considered``, keyed by short id), is not proposed again. Nothing is written when nothing changed (unless an input
-file is newer than the output, so the review tool's stale notice clears).
+are dropped. A plan change: merged ids are followed, deleted ones cleared, and a new or
+re-worded label is asked of every claim on its own. What a page added, re-scoped (re-worded) or
+removed makes the run place again (both steps) is the mode ``assign.after_plan_change``, which
+``--after-plan-change`` overrides for one run:
+
+- ``unplaced`` (the owner's rule): only the automatic claims on no page once merges and
+  deletions are followed (among them those whose every page was deleted); a claim on a page
+  stays where it is, also on a re-scoped page, and nothing is screened;
+- ``all``: claims on a re-scoped or deleted page, claims that leaned towards a re-scoped page
+  and all unplaced claims, and every other claim is screened with one cheap yes/no question per
+  new or re-scoped page (those it lets in are placed again too). Use it after splitting a page
+  in the plan tool: only then are the old page's claims spread over the two pages.
+
+Records the owner set by hand (``manual: true``) are never re-decided, only followed through
+merges and cleared of deleted ids (one that loses all its pages that way is asked again and
+reported). Proposals keep the owner's status; a claim already named by a proposal, or already
+shown to the proposer (``metadata.considered``, keyed by short id), is not proposed again.
+Nothing is written when nothing changed (unless an input file is newer than the output, so the
+review tool's stale notice clears).
 
     python -m step_7_assign.run [--rebuild] [--only SHORT_ID ...] [--estimate]
+                                [--after-plan-change {unplaced,all}]
 
 Before anything is sent the run checks its largest classifier requests (request one: the
 longest claim with the shortlist question, which lists every page's title and description, and
@@ -35,12 +45,13 @@ over the pages with the longest scopes; ``Asker.size_checks``) against the class
 limits, by estimate; when one does not fit, the run refuses with the numbers and the longest
 descriptions or scopes to shorten.
 
-``--estimate`` asks nothing and writes nothing: it counts the claims the classifier would read
-in full, the classifier requests it would send with their estimated input tokens and dollars
-(request one exactly as it would be sent; request two, whose shortlist is not known before
+``--estimate`` asks nothing and writes nothing: in the run's mode it counts the claims the
+classifier would ask (in full, the page again, screened), the classifier requests it would send
+with their estimated input tokens and dollars (request one and the screening requests exactly
+as they would be sent, less the cached ones; request two, whose shortlist is not known before
 asking, as the page question over ``assign.shortlist.size`` scopes of the plan's mean scope
-length), and the same size checks, and gives an upper bound of the proposal calls (the step's
-only chat calls).
+length), apart from them the upper bound of the page questions of the screened claims, and the
+same size checks, and gives an upper bound of the proposal calls (the step's only chat calls).
 
 Output: ``assignments.json`` == ``assignments_edited.json`` (C8)::
 
@@ -63,11 +74,13 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.claim_records import Record as Claim
-from step_6_plan.coverage import SHORTLIST, claim_state
+from step_6_plan.coverage import claim_state
 from step_6_plan.model import PlanError, validation_errors
-from step_7_assign.asker import Asker, size_refusal
+from step_7_assign.asker import Asker, Questions, size_refusal
+from step_7_assign.estimate import report
 from step_7_assign.proposals import PROPOSALS_CONFIG, Proposer, proposed_claims
 from step_7_assign.rules import (
+    AFTER_PLAN_CHANGE,
     ASSIGN_CONFIG,
     Record,
     claims_on_page,
@@ -130,11 +143,13 @@ class AssignmentRun:
 
     def __init__(self, claims: Sequence[Claim], plan: dict[str, Any],
                  state: Mapping[str, Any], base: Mapping[str, Any], *, rebuild: bool,
-                 only: Collection[str] | None, logger: logging.Logger) -> None:
+                 only: Collection[str] | None, after_plan_change: str,
+                 logger: logging.Logger) -> None:
         self.claims = {claim["short_id"]: claim for claim in claims}
         self.plan = plan
         self.logger = logger
         self.rebuild = rebuild
+        self.after_plan_change = after_plan_change
         self.scope = None if only is None else set(only)
         meta = {} if rebuild else state.get("metadata") or {}
         stored = copy.deepcopy(state.get("assignments") or {})
@@ -147,7 +162,7 @@ class AssignmentRun:
         self.snapshot = meta.get("plan")
         self.considered: dict[str, str] = dict(meta.get("considered") or {})
         self.inputs = {sid: fingerprint(claim_state(c)) for sid, c in self.claims.items()}
-        self.stats: dict[str, Any] = {}
+        self.stats: dict[str, Any] = {"after_plan_change": after_plan_change}
 
     def in_scope(self, short_id: str) -> bool:
         return self.scope is None or short_id in self.scope
@@ -164,7 +179,7 @@ class AssignmentRun:
 
         changes = plan_changes(self.snapshot, self.plan)
         was_manual = {sid for sid, record in self.records.items() if record.get("manual")}
-        edit = follow_all(self.records, changes, self.plan)
+        edit = follow_all(self.records, changes, self.plan, self.after_plan_change)
         self.records = edit.assignments
         manual_cleared = {sid: ids for sid, ids in edit.cleared.items() if sid in was_manual}
         self.stats["cleared_manual"] = manual_cleared
@@ -177,7 +192,7 @@ class AssignmentRun:
             "removed_pages": list(changes.removed_pages), "changed_labels": list(changes.changed_labels),
             "removed_labels": list(changes.removed_labels),
         }
-        return set(edit.reask), changes.screen_pages, changes.changed_labels
+        return set(edit.reask), edit.screen_pages, changes.changed_labels
 
     def full_set(self, diff_ids: Iterable[str]) -> set[str]:
         """Claims asked every question: new or changed, without a record, un-pinned by the
@@ -189,8 +204,9 @@ class AssignmentRun:
         forced = set(self.claims) if self.rebuild or self.scope is not None else set()
         return set(self.automatic({*diff_ids, *unpinned, *missing, *forced}))
 
-    def assign(self, asker: Asker) -> None:
-        """Ask what has to be asked and re-decide every automatic record."""
+    def questions(self) -> Questions:
+        """Drop removed claims, follow the plan's changes and say what to ask of which claim
+        (before screening)."""
 
         diff = diff_inputs(
             {sid: fp for sid, fp in self.old_inputs.items() if self.in_scope(sid)},
@@ -198,76 +214,81 @@ class AssignmentRun:
         )
         for sid in diff.removed:
             self.records.pop(sid, None)
+        self.stats["removed"] = len(diff.removed)
         reask, screen_pages, changed_labels = self.follow_plan()
         full = self.full_set((*diff.new, *diff.changed))
         page_only = set(self.automatic(reask)) - full
         rest = self.automatic(sid for sid in self.claims if sid not in full and sid not in page_only)
-        if screen_pages and rest:
-            page_only |= asker.screen({sid: self.claims[sid] for sid in rest}, screen_pages)
         label_ids = list(self.plan["labels"])
         labels = {sid: label_ids for sid in full}
         labels.update({sid: list(changed_labels) for sid in self.automatic(self.claims)
                        if sid not in full and changed_labels})
+        return Questions(full, page_only, labels, rest if screen_pages else [], screen_pages)
+
+    def assign(self, asker: Asker) -> None:
+        """Ask what has to be asked and re-decide every automatic record."""
+
+        work = self.questions()
+        full, labels = work.full, work.labels
+        page_only = set(work.page_only)
+        if work.screened:
+            page_only |= asker.screen({sid: self.claims[sid] for sid in work.screened},
+                                      work.screen_pages)
         asked = [sid for sid in self.claims if sid in full or sid in page_only or sid in labels]
         results = asker.ask({sid: self.claims[sid] for sid in asked}, full | page_only, labels)
         for sid, result in results.items():
             self.records[sid] = _update(self.records.get(sid), result, full=sid in full)
-        self.records = {sid: redecide(self.records[sid], label_ids)
+        self.records = {sid: redecide(self.records[sid], list(self.plan["labels"]))
                         for sid in self.claims if sid in self.records}
         self.stats.update(full=len(full), page_only=len(page_only),
-                          label_only=len(set(labels) - full - page_only), removed=len(diff.removed),
+                          label_only=len(set(labels) - full - page_only),
                           classifier_requests=asker.requests)
 
     def estimate(self, asker: Asker) -> dict[str, Any]:
-        """What ``assign`` + ``propose`` would do at most, without asking anything.
+        """What ``assign`` + ``propose`` would do, without asking anything.
+
+        The classifier requests are those ``assign`` sends (``Asker.estimate``): counted
+        exactly for the claims asked in full, asked their page again or only labels, and the
+        screening requests (mode ``"all"`` after a page change), less those the disk cache
+        answers; as a separate upper bound, the page question of every screened claim (the
+        screen may let any of them in). Priced with ``utils.model_prices.usd``.
 
         A proposal candidate is an automatic claim, not named by a proposal and not shown to
-        the proposer with its current text, that can be unplaced after the run: any such claim
-        when the plan changed, else the claims asked in full and those unplaced now.
+        the proposer with its current text, that can be unplaced after the run: one asked in
+        full, asked its page again or screened, or unplaced now (after the plan's merges and
+        deletions are followed)."""
 
-        The classifier requests are those ``assign`` sends for the claims asked in full (when
-        the plan changed: for every automatic claim, an upper bound): their requests one, less
-        the ones the disk cache answers, and one request two each (``Placer.second_standin``:
-        the shortlist is not known before asking, so these are not looked up in the cache).
-        Their input tokens are the classifier's estimate by characters
-        (``Classifier.request_fit``, upper-leaning), priced with ``utils.model_prices.usd``."""
-
-        diff = diff_inputs(
-            {sid: fp for sid, fp in self.old_inputs.items() if self.in_scope(sid)},
-            {sid: fp for sid, fp in self.inputs.items() if self.in_scope(sid)},
-        )
-        full = self.full_set((*diff.new, *diff.changed))
+        work = self.questions()
         changes = plan_changes(self.snapshot, self.plan)
         plan_changed = self.snapshot is not None and any((
             changes.created_pages, changes.rescoped_pages, changes.removed_pages,
             changes.changed_labels, changes.removed_labels))
         unplaced = {sid for sid, record in self.records.items() if not record["pages"]}
-        reach = self.automatic(self.claims if plan_changed else full | unplaced)
+        reach = self.automatic({*work.full, *work.page_only, *work.screened, *unplaced})
         named = proposed_claims(self.proposals)
         candidates = [sid for sid in reach
                       if sid not in named and self.considered.get(sid) != self.inputs[sid]]
         calls = (0 if len(candidates) < PROPOSALS_CONFIG["min_claims"]
                  else math.ceil(len(candidates) / PROPOSALS_CONFIG["max_claims_per_call"]))
-        asked = self.automatic(self.claims if plan_changed else full)
-        label_ids = list(self.plan["labels"])
-        items, _ = asker.items({sid: self.claims[sid] for sid in asked}, set(asked),
-                               {sid: label_ids for sid in asked})
-        classifier = asker.classifier
-        unsent = [(state, questions) for state, questions in items
-                  if classifier.cached(state, questions) is None]
-        standin = asker.second_standin()
-        second = [] if standin is None else [(claim_state(self.claims[sid]), [standin])
-                                             for sid in asked]
-        sizes = [classifier.request_fit(state, questions).request_tokens
-                 for state, questions in (*unsent, *second)]
-        tokens = None if None in sizes else sum(sizes)
-        return {"estimate": True, "claims_asked": len(full), "plan_changed": plan_changed,
+        sent = asker.estimate(self.claims, work)
+        model = asker.classifier.model
+
+        def dollars(tokens: int | None) -> float | None:
+            return None if tokens is None else round(usd(model, tokens), 4)
+
+        return {"estimate": True, "after_plan_change": self.after_plan_change,
+                "plan_changed": plan_changed, "claims_asked": len(work.full),
+                "claims_page_asked": len(work.page_only), "claims_screened": len(work.screened),
                 "proposal_candidates_max": len(candidates), "proposal_calls_max": calls,
-                "classifier_requests": len(unsent) + len(second),
-                "classifier_second_requests": len(second),
-                "classifier_cached": len(items) - len(unsent),
-                "classifier_input_tokens": tokens,
-                "classifier_usd": None if tokens is None else round(usd(classifier.model, tokens), 4),
+                "classifier_requests": sent["requests"],
+                "classifier_second_requests": sent["second_requests"],
+                "classifier_screen_requests": sent["screen_requests"],
+                "classifier_cached": sent["cached"],
+                "classifier_input_tokens": sent["input_tokens"],
+                "classifier_usd": dollars(sent["input_tokens"]),
+                "upper_bound_requests": sent["bound_requests"],
+                "upper_bound_input_tokens": sent["bound_input_tokens"],
+                "upper_bound_usd": dollars(sent["bound_input_tokens"]),
                 "written": False}
 
     def propose(self, llm: LLMClient | None) -> None:
@@ -329,34 +350,6 @@ def _unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], original: 
             and all(payload["metadata"][key] == old_meta.get(key) for key in COMPARED_METADATA))
 
 
-def _log_estimate(result: Mapping[str, Any], model: str, refusal: str | None,
-                  logger: logging.Logger) -> None:
-    tokens = result["classifier_input_tokens"]
-    if tokens is None:
-        price = "no size estimate (the classifier's provider has no size limits)"
-    else:
-        bound = ", an upper bound: the plan changed" if result["plan_changed"] else ""
-        price = (f"about {tokens} input tokens, about ${result['classifier_usd']:.2f} ({model}; "
-                 f"by characters, an upper-leaning estimate{bound})")
-    second = result["classifier_second_requests"]
-    seconds = (f"; {second} of them are requests two, priced as the page question over "
-               f"{SHORTLIST['size']} scopes of the plan's mean scope length, since a claim's "
-               "shortlist is not known before asking (not looked up in the cache)"
-               if second else "")
-    sizes = [f"{check['request']} {'fits' if check['fits'] else 'does NOT fit'}: about "
-             f"{check['tokens']} of {check['limit']} tokens by estimate ({check['part']})"
-             for check in result["largest_requests"] if check["tokens"] is not None]
-    size = refusal or (f"Largest requests: {'; '.join(sizes)}." if sizes
-                       else "The classifier has no size limits.")
-    logger.info(
-        f"Assignment estimate: {result['claims_asked']} claims asked in full; "
-        f"{result['classifier_requests']} classifier requests to send "
-        f"({result['classifier_cached']} answered by the cache{seconds}), {price}; at most "
-        f"{result['proposal_calls_max']} proposal calls for {result['proposal_candidates_max']} "
-        f"candidates. {size}"
-    )
-
-
 def run(
     *,
     sources: ClaimSources = ClaimSources(),
@@ -367,6 +360,7 @@ def run(
     classifier: Classifier | None = None,
     llm: LLMClient | None = None,
     estimate: bool = False,
+    after_plan_change: str | None = None,
 ) -> dict[str, Any]:
     """Assign the claims to the plan's pages and labels; see the module docstring.
 
@@ -379,9 +373,10 @@ def run(
     default to the configured stages (the chat client is built only when proposals are due).
     ``estimate``: ask nothing, write nothing; return ``AssignmentRun.estimate`` with the
     size checks of the largest requests (``largest_requests``: one ``{request, fits, tokens,
-    limit, part}`` per ``Asker.size_checks``) and ``refused``. A run raises ``ValueError``
+    limit, part}`` per ``Asker.size_checks``) and ``refused`` (``step_7_assign.estimate``). A run raises ``ValueError``
     (``asker.size_refusal``) before any classifier call when one of them does not fit the
-    classifier's limits.
+    classifier's limits. ``after_plan_change``: what a page change makes this run ask again,
+    ``"unplaced"`` or ``"all"`` (``rules.follow_all``; default ``assign.after_plan_change``).
     Returns the run counters (``full``, ``page_only``, ``label_only``, ``classifier_requests``,
     ``proposal_calls``, ...), ``summary``, ``written`` and ``backup``.
     """
@@ -396,18 +391,18 @@ def run(
         raise PlanError([f"{plan_source} is not a valid C7 plan; fix it in the plan tool", *errors])
     base = read_json_if_present(artifact.original) or {}
     before = read_json_if_present(artifact.edited) or base
-    job = AssignmentRun(claims, plan, before, base, rebuild=rebuild, only=only, logger=logger)
+    mode = after_plan_change or ASSIGN_CONFIG["after_plan_change"]
+    if mode not in AFTER_PLAN_CHANGE:
+        raise ValueError(f"after_plan_change is {mode!r} (config.json assign.after_plan_change or "
+                         f"--after-plan-change); it takes one of {list(AFTER_PLAN_CHANGE)}")
+    job = AssignmentRun(claims, plan, before, base, rebuild=rebuild, only=only,
+                        after_plan_change=mode, logger=logger)
     classifier = classifier or Classifier.for_stage(ASSIGN_CONFIG["stage"], logger=logger)
     asker = Asker(plan, classifier)
     checks = asker.size_checks(claims)
     refusal = size_refusal(checks)
     if estimate:
-        result = {**job.estimate(asker), "refused": refusal is not None,
-                  "largest_requests": [{"request": check.name, "fits": check.fit.fits,
-                                        "tokens": check.fit.tokens, "limit": check.fit.limit,
-                                        "part": check.fit.part} for check in checks]}
-        _log_estimate(result, classifier.model, refusal, logger)
-        return result
+        return report(job.estimate(asker), checks, refusal, classifier.model, logger)
     if refusal:
         raise ValueError(refusal)
     job.assign(asker)
@@ -437,8 +432,18 @@ def main(argv: list[str] | None = None) -> None:
                         help="(re)assign only these claims (their short ids, g-xxxxxxxx)")
     parser.add_argument("--estimate", action="store_true",
                         help="count what a run would ask; ask nothing, write nothing")
+    parser.add_argument("--after-plan-change", choices=AFTER_PLAN_CHANGE,
+                        default=ASSIGN_CONFIG["after_plan_change"],
+                        help="what a page added, re-worded or removed in the plan makes this run "
+                             "ask again: 'unplaced' only the claims on no page (claims on a page "
+                             "stay); 'all' also the claims on a re-worded or deleted page or "
+                             "leaning to a re-worded one, and screens every other claim for the "
+                             "new and re-worded pages. Use 'all' after splitting a page, so its "
+                             "claims are spread over the two pages (default: config.json "
+                             f"assign.after_plan_change, now {ASSIGN_CONFIG['after_plan_change']})")
     args = parser.parse_args(argv)
-    run(rebuild=args.rebuild, only=args.only, estimate=args.estimate)
+    run(rebuild=args.rebuild, only=args.only, estimate=args.estimate,
+        after_plan_change=args.after_plan_change)
 
 
 if __name__ == "__main__":

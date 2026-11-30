@@ -14,7 +14,7 @@ import pytest
 
 from step_6_plan import coverage, operations
 from step_6_plan.coverage import NONE
-from step_7_assign.rules import ASSIGN_CONFIG, apply_plan_edit
+from step_7_assign.rules import ALL, ASSIGN_CONFIG, apply_plan_edit
 from tests.assign_fixtures import FakeClassifier, Workspace, by_topic, topic
 from tests.plan_fixtures import PAGE_IDS, FakeLLM, short_id_of
 
@@ -139,7 +139,7 @@ def test_a_new_label_asks_no_page_question(ws: Workspace) -> None:
 def test_a_scope_change_places_its_claims_again_in_two_steps(ws: Workspace) -> None:
     ws.write_plan(operations.edit(ws.plan(), "costs", {"scope": "רק עלויות."}).plan)
     clf = FakeClassifier(screen=lambda state, page_id: 0.9 if "number 2 " in state else 0.0)
-    result = ws.run(clf)
+    result = ws.run(clf, after_plan_change="all")
     assert result["plan_changes"]["rescoped_pages"] == ["costs"]
     assert sorted(steps(clf)) == [1, 2, 5, 9]  # the costs claims + the one the screen let in
     assert all(asked[0] == "shortlist" and asked[1].startswith("page:") and len(asked) == 2
@@ -148,12 +148,12 @@ def test_a_scope_change_places_its_claims_again_in_two_steps(ws: Workspace) -> N
 
 def test_a_description_change_counts_as_a_change_of_wording(ws: Workspace) -> None:
     edit = operations.edit(ws.plan(), "costs", {"description": "תיאור חדש לגמרי"})
-    preview = apply_plan_edit(ws.edited()["assignments"], edit)
+    preview = apply_plan_edit(ws.edited()["assignments"], edit, ALL)
     assert preview.reask == (short_id_of(1), short_id_of(5), short_id_of(9))
     assert preview.screen_pages == ("costs",)
     ws.write_plan(edit.plan)
     clf = FakeClassifier()
-    result = ws.run(clf)
+    result = ws.run(clf, after_plan_change="all")
     assert result["plan_changes"]["rescoped_pages"] == ["costs"]
     assert {index: len(asked) for index, asked in steps(clf).items()} == {1: 2, 5: 2, 9: 2}
     assert len(clf.asked("screen")) == 12 - 3
@@ -182,7 +182,7 @@ def test_a_new_page_places_the_unplaced_claims_again_in_two_steps(tmp_path: Path
     ws.write_plan(operations.add_page(ws.plan(), "tax", parent_id="choosing", title_he="מס",
                                       description="מס", scope="מיסים.").plan)
     clf = FakeClassifier(page=nowhere_for_3)
-    ws.run(clf)
+    ws.run(clf, after_plan_change="all")
     assert {index: asked for index, asked in steps(clf).items()} == {
         index: ["shortlist", "page:tax,agencies"] for index in (3, 7, 11)}
     assert len(clf.asked("screen")) == 9

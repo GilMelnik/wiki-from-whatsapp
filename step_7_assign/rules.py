@@ -16,9 +16,15 @@ Questions (classifier stage ``assign.stage``): a claim is placed as the coverage
 it (``step_6_plan.coverage.Placer``, ``step_7_assign.asker``): a shortlist question over every
 page (title + one-sentence description), asked with one yes/no question per label from its
 title and description in the same request, then the page question (title + scope, plus
-"none") over the few pages it found most probable. After a new page or a change of a page's
-wording (title, description or scope), a yes/no "screen" question per changed page finds the
-claims that might move to it, so only those are placed again.
+"none") over the few pages it found most probable.
+
+What a page change (a new, re-worded or removed page) makes the next run ask again is a mode,
+``assign.after_plan_change``, handed to ``follow_all`` / ``apply_plan_edit``:
+- ``"unplaced"``: only the automatic claims on no page once merges and deletions are followed
+  are placed again; a claim on a page stays where it is, also on a re-worded page;
+- ``"all"``: the claims a change may move (``affected``) are placed again, and a yes/no
+  "screen" question per new or re-worded page finds the other claims that might move to it,
+  so only those are placed again too.
 
 Decision rules (thresholds chosen on the dev corpus, task 24's report), on the probabilities of
 the deciding page question (``p``). With ``p1 >= p2`` the two most probable pages:
@@ -44,6 +50,8 @@ from utils.reconcile import fingerprint
 ASSIGN_CONFIG = section("assign")
 PREFIX = ASSIGN_CONFIG["question_prefix"]
 SECOND_PAGE = ASSIGN_CONFIG["second_page"]
+UNPLACED, ALL = "unplaced", "all"
+AFTER_PLAN_CHANGE = (UNPLACED, ALL)
 Record = dict[str, Any]
 
 
@@ -223,7 +231,8 @@ def follow(record: Record, changes: PlanChanges, plan: Mapping[str, Any]) -> tup
 
 
 def affected(assignments: Mapping[str, Record], changes: PlanChanges) -> set[str]:
-    """The automatic assignments a page change may move (before ``follow``): claims on a
+    """The automatic assignments a page change may move, asked again in mode ``"all"`` (before
+    ``follow``): claims on a
     re-scoped (re-worded) or deleted page, claims that gave a re-scoped page some probability, and every
     unplaced claim whenever pages were added, re-scoped or removed."""
 
@@ -251,7 +260,8 @@ def redecide(record: Record, label_ids: Iterable[str]) -> Record:
 class AssignmentEdit:
     """``assignments`` after a plan change. ``reask``: claims whose page must be asked again
     (in assignment order); ``screen_pages``: new / re-scoped pages every other automatic claim
-    is screened for; ``cleared``: short id -> deleted page / label ids taken off it."""
+    is screened for (none in mode ``"unplaced"``); ``cleared``: short id -> deleted page /
+    label ids taken off it."""
 
     assignments: dict[str, Record]
     reask: tuple[str, ...]
@@ -260,11 +270,18 @@ class AssignmentEdit:
 
 
 def follow_all(assignments: Mapping[str, Record], changes: PlanChanges,
-               plan: Mapping[str, Any]) -> AssignmentEdit:
-    """Apply ``changes`` to every record. A manual record that loses all its pages to
-    deletions stops being manual and is asked again."""
+               plan: Mapping[str, Any], after_plan_change: str) -> AssignmentEdit:
+    """Apply ``changes`` to every record and say what the next run asks again, by
+    ``after_plan_change`` (see the module docstring): ``"all"`` asks again the ``affected``
+    claims and screens the others; ``"unplaced"``, whenever pages changed, asks again the
+    automatic claims on no page after the change and screens nothing. In both, a manual
+    record that loses all its pages to deletions stops being manual and is asked again."""
 
-    reask = affected(assignments, changes)
+    if after_plan_change not in AFTER_PLAN_CHANGE:
+        raise ValueError(f"after_plan_change is {after_plan_change!r}; "
+                         f"assign.after_plan_change takes one of {list(AFTER_PLAN_CHANGE)}")
+    every = after_plan_change == ALL
+    reask = affected(assignments, changes) if every else set()
     out: dict[str, Record] = {}
     cleared: dict[str, list[str]] = {}
     for short_id, record in assignments.items():
@@ -275,16 +292,20 @@ def follow_all(assignments: Mapping[str, Record], changes: PlanChanges,
             followed = {key: value for key, value in followed.items() if key != "manual"}
             reask.add(short_id)
         out[short_id] = redecide(followed, plan["labels"])
+    if not every and changes.pages_changed:
+        reask |= {sid for sid, record in out.items() if not record.get("manual") and not record["pages"]}
     return AssignmentEdit(out, tuple(s for s in assignments if s in reask),
-                          changes.screen_pages, cleared)
+                          changes.screen_pages if every else (), cleared)
 
 
-def apply_plan_edit(assignments: Mapping[str, Record], plan_edit: PlanEdit) -> AssignmentEdit:
+def apply_plan_edit(assignments: Mapping[str, Record], plan_edit: PlanEdit,
+                    after_plan_change: str) -> AssignmentEdit:
     """Follow one plan operation (``step_6_plan.operations``) in C8 ``assignments``: redirect
     merged ids, drop deleted pages and labels, re-decide automatic records, and list what the
-    next ``step_7_assign.run.run()`` will ask again (it derives the same from the plan)."""
+    next ``step_7_assign.run.run()`` in mode ``after_plan_change`` will ask again (it derives
+    the same from the plan)."""
 
-    return follow_all(assignments, changes_from_edit(plan_edit), plan_edit.plan)
+    return follow_all(assignments, changes_from_edit(plan_edit), plan_edit.plan, after_plan_change)
 
 
 def claims_on_page(assignments: Mapping[str, Record], page_id: str, *,
