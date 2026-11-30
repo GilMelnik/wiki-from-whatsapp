@@ -373,10 +373,11 @@ def run(
     default to the configured stages (the chat client is built only when proposals are due).
     ``estimate``: ask nothing, write nothing; return ``AssignmentRun.estimate`` with the
     size checks of the largest requests (``largest_requests``: one ``{request, fits, tokens,
-    limit, part}`` per ``Asker.size_checks``) and ``refused`` (``step_7_assign.estimate``). A run raises ``ValueError``
-    (``asker.size_refusal``) before any classifier call when one of them does not fit the
-    classifier's limits. ``after_plan_change``: what a page change makes this run ask again,
-    ``"unplaced"`` or ``"all"`` (``rules.follow_all``; default ``assign.after_plan_change``).
+    limit, part}`` per ``Asker.size_checks``) and ``refused`` (``step_7_assign.estimate``). A
+    run raises ``ValueError`` (``asker.size_refusal``) before any classifier call when one of
+    them does not fit the classifier's limits. ``after_plan_change``: what a page change makes this run ask again,
+    ``"unplaced"`` or ``"all"`` (``rules.follow_all``, which refuses any other value; default
+    ``assign.after_plan_change``).
     Returns the run counters (``full``, ``page_only``, ``label_only``, ``classifier_requests``,
     ``proposal_calls``, ...), ``summary``, ``written`` and ``backup``.
     """
@@ -391,12 +392,9 @@ def run(
         raise PlanError([f"{plan_source} is not a valid C7 plan; fix it in the plan tool", *errors])
     base = read_json_if_present(artifact.original) or {}
     before = read_json_if_present(artifact.edited) or base
-    mode = after_plan_change or ASSIGN_CONFIG["after_plan_change"]
-    if mode not in AFTER_PLAN_CHANGE:
-        raise ValueError(f"after_plan_change is {mode!r} (config.json assign.after_plan_change or "
-                         f"--after-plan-change); it takes one of {list(AFTER_PLAN_CHANGE)}")
     job = AssignmentRun(claims, plan, before, base, rebuild=rebuild, only=only,
-                        after_plan_change=mode, logger=logger)
+                        after_plan_change=after_plan_change or ASSIGN_CONFIG["after_plan_change"],
+                        logger=logger)
     classifier = classifier or Classifier.for_stage(ASSIGN_CONFIG["stage"], logger=logger)
     asker = Asker(plan, classifier)
     checks = asker.size_checks(claims)

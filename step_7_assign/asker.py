@@ -14,7 +14,8 @@ same placement as the plan's coverage check:
 A plan with no more pages than the shortlist size asks the page question over all its pages in
 request one, and there is no request two. A claim asked only labels gets request one without a
 page question. Screening for new or re-scoped pages asks one yes/no question per page, in
-chunks of ``assign.max_label_questions``.
+chunks of ``assign.max_label_questions``. ``Asker.estimate`` counts and prices what ``ask``
+and ``screen`` would send for a run's ``Questions``, asking nothing.
 
 The classifier takes a limited size per question and per request (``Classifier.request_fit``,
 an estimate by characters). ``Asker.size_checks`` measures the largest request of each kind a
