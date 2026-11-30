@@ -21,7 +21,9 @@ function ActionBar({ scope, target, count, busy, locked, act, open, clear }) {
       <span className="flex-1" />
       {target && (
         <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={act.toTarget}>
-          Move to “<Bidi>{target.title_he}</Bidi>”
+          <span>
+            Move to “<Bidi>{target.title_he}</Bidi>”
+          </span>
         </button>
       )}
       <button type="button" className={`btn btn-sm ${target ? "" : "btn-primary"}`} disabled={busy} onClick={() => open("primary")}>
