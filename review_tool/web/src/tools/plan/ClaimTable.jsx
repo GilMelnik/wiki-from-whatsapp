@@ -1,16 +1,14 @@
 import { useRef, useState } from "react";
-import { formatCount, claimCount, Kbd, Pager, PanelState, Select, usePicking, useResource, useShortcuts, useStoredState, useToast } from "@shell";
+import { formatCount, claimCount, Kbd, Pager, PanelState, Select, usePicking, useResource, useShortcuts, useStoredState } from "@shell";
 import { api } from "./api.js";
 import { DEFAULT_CLAIM_VIEW, claimsQuery, ROLE_OPTIONS, SORT_OPTIONS } from "./assign.js";
+import { ClaimActions } from "./ClaimActions.jsx";
 import { ClaimRow } from "./ClaimRow.jsx";
-import { LabelsDialog, PagePickerDialog } from "./MoveDialogs.jsx";
 import { TOOL_ID } from "./plan.js";
 
 // The claims on a page / with a label / on no page / waiting for the assignment run,
 // least certain first, with a text filter and server paging. Claims are picked (one or many,
-// across pages; "a" picks or drops every visible one) and moved together: another primary
-// page, a second page, off this page / label, off every page, labels, or back to automatic.
-// Every move pins the claims (the assignment step never re-decides them) and can be undone.
+// across pages; "a" picks or drops every visible one) and moved together (`ClaimActions`).
 // Render it with `key` = the list (scope + id), so a new list starts on page one, unpicked.
 
 const EMPTY_TEXTS = {
@@ -20,43 +18,9 @@ const EMPTY_TEXTS = {
   waiting: "No claims are waiting for the assignment run.",
 };
 
-function ActionBar({ scope, count, busy, locked, act, open, clear }) {
-  const removeLabel = scope === "label" ? "Remove this label" : "Remove from this page";
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-blue-200 bg-blue-50 px-3 py-2 text-xs">
-      <span className="font-medium text-blue-900">Picked: {claimCount(count, formatCount)}</span>
-      <button type="button" className="btn btn-sm" onClick={clear}>Clear</button>
-      <span className="flex-1" />
-      <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => open("primary")}>
-        Move to a page… <Kbd>p</Kbd>
-      </button>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => open("second")}>
-        Second page… <Kbd>2</Kbd>
-      </button>
-      {(scope === "page" || scope === "label") && (
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={act.removeHere}>
-          {removeLabel} <Kbd>x</Kbd>
-        </button>
-      )}
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act.run([{ action: "unplace" }])}>
-        Off every page <Kbd>o</Kbd>
-      </button>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => open("labels")}>
-        Labels… <Kbd>b</Kbd>
-      </button>
-      <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act.run([{ action: "unpin" }])} title="The assignment step will decide them again at its next run">
-        Back to automatic <Kbd>r</Kbd>
-      </button>
-      {locked && <span className="basis-full text-amber-800">A step is running and updating the files: you can look around; moves open again when it finishes.</span>}
-    </div>
-  );
-}
-
 export function ClaimTable({ overview, scope, itemId = null, watch, locked, saving, editClaims }) {
-  const toast = useToast();
   const [view, setView] = useStoredState(TOOL_ID, "claimView", DEFAULT_CLAIM_VIEW);
   const [offset, setOffset] = useState(0);
-  const [dialog, setDialog] = useState(null);
   const searchRef = useRef(null);
   const seen = useRef(new Map());
   const picking = usePicking(`${scope}:${itemId}`);
@@ -71,33 +35,13 @@ export function ClaimTable({ overview, scope, itemId = null, watch, locked, savi
   const visible = rows.filter((row) => row.record).map((row) => row.short_id);
   const shown = picking.stateOf(visible);
   const pickedRows = picking.picked.map((id) => seen.current.get(id)).filter(Boolean);
-  const busy = saving || locked;
-  const can = picking.count > 0 && !busy;
 
   const changeView = (patch) => {
     setView((previous) => ({ ...previous, ...patch }));
     setOffset(0);
   };
-  const run = async (changes) => {
-    const result = await editClaims(picking.picked, changes);
-    picking.clear();
-    list.reload();
-    return result;
-  };
-  const act = {
-    run: (changes) => run(changes).catch((error) => toast.error(error)),
-    removeHere: () =>
-      act.run([scope === "label" ? { action: "remove_label", label_id: itemId } : { action: "remove_page", page_id: itemId }]),
-  };
-  const open = (kind) => can && setDialog(kind);
   useShortcuts([
     { keys: "a", label: "Pick every shown claim, or unpick them", run: () => picking.setMany(visible, shown !== "all") },
-    { keys: "p", label: "Move the picked claims to another page", run: () => open("primary") },
-    { keys: "2", label: "Add a second page to the picked claims", run: () => open("second") },
-    { keys: "x", label: "Remove the picked claims from the shown page / label", run: () => can && (scope === "page" || scope === "label") && act.removeHere() },
-    { keys: "o", label: "Take the picked claims off every page", run: () => can && act.run([{ action: "unplace" }]) },
-    { keys: "b", label: "Labels of the picked claims", run: () => open("labels") },
-    { keys: "r", label: "Put the picked claims back to automatic assignment", run: () => can && act.run([{ action: "unpin" }]) },
     { keys: "f", label: "Search the claims", run: () => searchRef.current?.focus() },
   ]);
 
@@ -136,9 +80,17 @@ export function ClaimTable({ overview, scope, itemId = null, watch, locked, savi
         </span>
         {data && <Pager offset={data.offset} limit={data.limit} total={data.total} onChange={setOffset} />}
       </div>
-      {picking.count > 0 && (
-        <ActionBar scope={scope} count={picking.count} busy={busy} locked={locked} act={act} open={open} clear={picking.clear} />
-      )}
+      <ClaimActions
+        overview={overview}
+        scope={scope}
+        itemId={itemId}
+        picking={picking}
+        rows={pickedRows}
+        locked={locked}
+        saving={saving}
+        editClaims={editClaims}
+        onSaved={list.reload}
+      />
       <PanelState
         loading={list.loading}
         error={list.error}
@@ -161,10 +113,6 @@ export function ClaimTable({ overview, scope, itemId = null, watch, locked, savi
           ))}
         </ul>
       </PanelState>
-      {(dialog === "primary" || dialog === "second") && (
-        <PagePickerDialog overview={overview} rows={pickedRows} mode={dialog} onClose={() => setDialog(null)} onConfirm={run} />
-      )}
-      {dialog === "labels" && <LabelsDialog overview={overview} rows={pickedRows} onClose={() => setDialog(null)} onConfirm={run} />}
     </div>
   );
 }

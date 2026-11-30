@@ -1,44 +1,75 @@
-import { useState } from "react";
-import { Bidi, DryRun, formatCount, formatDateTime, claimCount, JOB_STATE_LABELS, Ltr, Panel, PanelState, titleOf, useJobs } from "@shell";
-import { ASSIGNMENTS_KEY, PROPOSAL_KINDS, proposalOperation, proposalRowId, STATUS_LABELS } from "./assign.js";
+import { Bidi, DryRun, formatCount, formatDateTime, claimCount, JOB_STATE_LABELS, Ltr, Panel, PanelState, titleOf, useJobs, usePicking } from "@shell";
+import { ASSIGNMENTS_KEY, placedCount, PROPOSAL_KINDS, proposalOperation, proposalRowId, STATUS_LABELS } from "./assign.js";
 import { NotRunYet, RunAssignButton } from "./AssignmentViews.jsx";
+import { ClaimActions } from "./ClaimActions.jsx";
+import { ClaimRow } from "./ClaimRow.jsx";
 
 // The proposals of the assignment step for claims that fit no page: a new page, a new label
 // or a wider scope. The list column holds every proposal still to decide; one proposal shows,
 // in the order the owner decides: why the step proposes it, what it would add or change, the
-// claims it is for, and the dry run of the plan change (what accepting it does downstream).
-// The decision is in the side column. Accepting opens the plan's own dialog prefilled (the
+// claims it is for (each with where it is now and the pages closest to it; picked claims can
+// be moved by hand as in the claim lists), and the dry run of the plan change (what accepting
+// it does downstream). The decision is in the side column. Accepting opens the plan's own dialog prefilled (the
 // owner fixes the id, the category or the text) and saves the plan change and the decision
 // together; the claims are then placed by the next assignment run, which is offered here (the
 // frame asks before a paid run). Rejected proposals are never made again; they can be put
 // back to pending from the list of all proposals.
 
-const SHOWN_CLAIMS = 5;
 const KIND_BADGES = { page: "badge-emerald", label: "badge-sky", scope: "badge-amber" };
 const STATUS_BADGES = { pending: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
 
-function Claims({ claims }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? claims : claims.slice(0, SHOWN_CLAIMS);
+/** Every claim of the proposal, to read and to move by hand (as in the claim lists). */
+function ProposalClaims({ proposal, overview, claims, onMoved }) {
+  const rows = proposal.claim_rows;
+  const picking = usePicking(proposal.id);
+  const canPick = (row) => Boolean(row.record) && !row.missing;
+  const pickable = rows.filter(canPick).map((row) => row.short_id);
+  const shown = picking.stateOf(pickable);
+  const placed = placedCount(rows);
+  const target = proposal.kind === "scope" && proposal.target.page_id ? proposal.target : null;
   return (
-    <div className="space-y-2">
-      <ul className="space-y-1">
-        {shown.map((claim) => (
-          <li key={claim.short_id} className="card p-2" title={claim.short_id}>
-            {claim.missing ? (
-              <span className="text-slate-500">The claim is no longer among the claims (deleted or re-extracted).</span>
-            ) : (
-              <Bidi as="p">{claim.claim_text}</Bidi>
-            )}
-            {claim.withheld && <span className="badge badge-amber mt-1">Withheld from the wiki</span>}
-          </li>
+    <div className="rounded border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-3 py-2 text-xs text-slate-600">
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={shown === "all"}
+            ref={(box) => box && (box.indeterminate = shown === "some")}
+            disabled={pickable.length === 0}
+            onChange={() => picking.setMany(pickable, shown !== "all")}
+          />
+          All of them
+        </label>
+        {placed > 0 && (
+          <span>
+            {formatCount(placed)} of {formatCount(rows.length)} {placed === 1 ? "is" : "are"} on a page now
+          </span>
+        )}
+      </div>
+      <ClaimActions
+        overview={overview}
+        scope="proposal"
+        target={target}
+        picking={picking}
+        rows={rows.filter((row) => picking.has(row.short_id))}
+        locked={claims.locked}
+        saving={claims.saving}
+        editClaims={claims.editClaims}
+        onSaved={onMoved}
+      />
+      <ul className="divide-y divide-slate-100">
+        {rows.map((row) => (
+          <ClaimRow
+            key={row.short_id}
+            row={row}
+            overview={overview}
+            scope="proposal"
+            picked={picking.has(row.short_id)}
+            pickable={canPick(row)}
+            onToggle={() => picking.toggle(row.short_id)}
+          />
         ))}
       </ul>
-      {claims.length > SHOWN_CLAIMS && (
-        <button type="button" className="btn btn-sm" onClick={() => setAll(!all)}>
-          {all ? "Fewer" : `${formatCount(claims.length - SHOWN_CLAIMS)} more`}
-        </button>
-      )}
     </div>
   );
 }
@@ -94,7 +125,7 @@ function Section({ title, children }) {
 }
 
 /** One proposal, everything needed to decide on it (after an accept, the run it needs on top). */
-export function ProposalDetail({ proposal, overview, offer, on }) {
+export function ProposalDetail({ proposal, overview, offer, claims, onMoved, on }) {
   const pending = proposal.status === "pending";
   return (
     <Panel
@@ -141,7 +172,11 @@ export function ProposalDetail({ proposal, overview, offer, on }) {
           </div>
         </Section>
         <Section title={`The claims it is for: ${claimCount(proposal.claims.length, formatCount)}`}>
-          <Claims claims={proposal.claim_rows} />
+          <p className="mb-2 text-slate-600">
+            Claims you move by hand stay where you put them, and the assignment step will not move them again; the
+            proposal itself still needs your decision, and rejecting it only means that the plan does not change.
+          </p>
+          <ProposalClaims proposal={proposal} overview={overview} claims={claims} onMoved={onMoved} />
         </Section>
         {pending && <DryRun op={proposalOperation(proposal, overview)} overview={overview} title="What accepting it as proposed does to the plan" />}
       </div>
@@ -173,11 +208,15 @@ function RunOffer({ offer, onDismiss }) {
 }
 
 function ProposalLine({ proposal, busy, on }) {
+  const placed = placedCount(proposal.claim_rows);
   return (
     <li className="card flex flex-wrap items-center gap-2">
       <span className={`badge ${KIND_BADGES[proposal.kind] ?? "badge-slate"}`}>{PROPOSAL_KINDS[proposal.kind] ?? proposal.kind}</span>
       <Bidi className="min-w-0 flex-1">{proposal.title_he}</Bidi>
-      <span className="text-xs text-slate-500">{claimCount(proposal.claims.length, formatCount)}</span>
+      <span className="text-xs text-slate-500">
+        {claimCount(proposal.claims.length, formatCount)}
+        {placed > 0 && ` · ${formatCount(placed)} on a page`}
+      </span>
       {proposal.status === "pending" ? (
         <button type="button" className="btn btn-sm" onClick={() => on.select(proposalRowId(proposal.id))}>
           Open

@@ -318,7 +318,7 @@ function PlanTool({ tool }) {
   } else if (!labelsView && selectedId === PROPOSALS_ID) {
     main = <ProposalsView overview={overview} proposals={proposals} busy={saving || locked} offer={offer} on={on} />;
   } else if (proposal) {
-    main = <ProposalDetail proposal={proposal} overview={overview} offer={offer} on={on} />;
+    main = <ProposalDetail proposal={proposal} overview={overview} offer={offer} claims={claims} onMoved={proposals.reload} on={on} />;
   } else if (kind === "page") {
     main = <PageView overview={overview} pageId={selectedId} saving={saving} reads={watch} scopeRef={scopeRef} tab={tab} claims={claims} on={on} />;
   } else if (kind === "category") main = <CategoryView overview={overview} nodeId={selectedId} saving={saving} on={on} />;

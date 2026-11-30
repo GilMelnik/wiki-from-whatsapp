@@ -21,8 +21,8 @@ the rows mark as withheld from the wiki). Endpoints, under
   would do downstream (``edit``: created, removed_pages, removed_labels, redirects, reassign)
 - ``POST /operations``            the same operation, saved → ``{overview, label, edit, focus}``
 - ``GET  /assignments/claims``     a list of claims (``scope`` page | label | unplaced |
-  waiting, ``id``, ``role`` all | primary | mention, ``sort`` uncertain | date | support,
-  ``q``, ``offset``, ``limit``) → ``{items, total, offset, limit, counts, manual}``
+  waiting, ``id``, ``role`` all | primary | mention, ``sort`` uncertain | certain | date |
+  support, ``q``, ``offset``, ``limit``) → ``{items, total, offset, limit, counts, manual}``
 - ``POST /assignments/edit``       ``{claims, changes: [{action, page_id?, label_id?}]}``
   → ``{overview, label, changed}`` (see ``assignments.ClaimChange``)
 - ``GET  /proposals``              the step's proposals, pending first, with their claims
