@@ -195,7 +195,7 @@ function RunOffer({ offer, onDismiss }) {
         {offer.label}: saved.{" "}
         {ranSince
           ? `The assignment step has run since (${JOB_STATE_LABELS[latest.state] ?? latest.state}); the proposal's claims now show as it placed them.`
-          : "The proposal's claims are placed only at the next run of the assignment step: it asks again only about what the change touches (paid, usually cents)."}
+          : "The proposal's claims are placed only at the next run of the assignment step; the window you confirmed listed what it will ask again (paid)."}
       </p>
       <div className="flex flex-wrap gap-2">
         {!ranSince && <RunAssignButton />}

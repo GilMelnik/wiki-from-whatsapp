@@ -28,7 +28,7 @@ from review_tool.tools.plan.sizes import page_sizes
 from review_tool.tools.plan.views import claim_summary, redirect_map
 from step_6_plan.model import PLAN_CONFIG, iter_nodes
 from step_6_plan.operations import PlanEdit
-from step_7_assign.rules import ASSIGN_CONFIG, apply_plan_edit
+from step_7_assign.rules import ASSIGN_CONFIG, apply_plan_edit, changes_from_edit
 
 REVIEW_CONFIG = PLAN_CONFIG["review"]
 FINDINGS = REVIEW_CONFIG["label_findings"]
@@ -252,9 +252,11 @@ class AssignmentView:
     def plan_edit_effect(self, edit: PlanEdit) -> dict[str, Any]:
         """For the operation dialogs: how many claims the next assignment run redirects,
         asks again or takes off a deleted page / label, and how many hand-pinned records
-        lose a page (``step_7_assign.rules.apply_plan_edit``)."""
+        lose a page (``step_7_assign.rules.apply_plan_edit``), in the run's configured mode
+        (``after_plan_change``); ``changed_pages``: the new and re-worded pages."""
 
-        result = apply_plan_edit(self.stored, edit)
+        mode = ASSIGN_CONFIG["after_plan_change"]
+        result = apply_plan_edit(self.stored, edit, mode)
         moved = set(edit.redirects)
         manual = {sid for sid, record in self.stored.items() if record.get(MANUAL)}
         removed_pages, removed_labels = set(edit.removed_pages), set(edit.removed_labels)
@@ -265,6 +267,8 @@ class AssignmentView:
                               if moved & {*r["pages"], *r["labels"]}),
             "reask": len(result.reask),
             "screen_pages": list(result.screen_pages),
+            "after_plan_change": mode,
+            "changed_pages": list(changes_from_edit(edit).screen_pages),
             "asked_labels": new_labels,
             "pages_cleared": sum(1 for ids in result.cleared.values() if removed_pages & set(ids)),
             "labels_cleared": sum(1 for ids in result.cleared.values() if removed_labels & set(ids)),

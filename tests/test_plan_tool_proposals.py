@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from step_6_plan.operation_requests import quote
+from step_7_assign.rules import ASSIGN_CONFIG
 from tests.plan_fixtures import FakeLLM, short_id_of
 from tests.test_plan_tool_assignments import (
     NEW_PAGE,
@@ -164,7 +165,8 @@ def test_a_plan_change_cannot_be_undone_after_an_assignment_run(setup: AssignSet
 # ------------------------------------------------------- dialogs and the assignments
 
 
-def test_previews_say_what_the_next_assignment_run_does(setup: AssignSetup) -> None:
+def test_previews_say_what_the_next_assignment_run_does(setup: AssignSetup,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:
     merge = setup.post("/operations/preview", {"op": "merge", "survivor_id": "clinics",
                                                "merged_ids": ["agencies"]})["assignments"]
     assert merge["redirected"] == 6 and merge["reask"] == 3  # the unplaced are asked again
@@ -176,6 +178,12 @@ def test_previews_say_what_the_next_assignment_run_does(setup: AssignSetup) -> N
                                                "title_he": "ישראל", "description": "d",
                                                "kind": "country"})["assignments"]
     assert label["asked_labels"] == ["israel"] and label["reask"] == 0
-    scope = setup.post("/operations/preview", {"op": "edit", "item_id": "costs",
-                                               "changes": {"scope": "חדש"}})["assignments"]
+    rescope = {"op": "edit", "item_id": "costs", "changes": {"scope": "חדש"}}
+    scope = setup.post("/operations/preview", rescope)["assignments"]
+    assert scope["after_plan_change"] == "unplaced"  # config.json: only the unplaced again
+    assert scope["changed_pages"] == ["costs"]
+    assert scope["screen_pages"] == [] and scope["reask"] == 3
+    monkeypatch.setitem(ASSIGN_CONFIG, "after_plan_change", "all")
+    scope = setup.post("/operations/preview", rescope)["assignments"]
+    assert scope["after_plan_change"] == "all"
     assert scope["screen_pages"] == ["costs"] and scope["reask"] == 6

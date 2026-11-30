@@ -134,8 +134,8 @@ export function consequenceLines(edit, overview) {
   }
   if (edit.reassign.length > 0) {
     lines.push({
-      tone: "warning",
-      text: `The claims of ${names(overview, edit.reassign)} will be classified again at the assignment step, by the new scopes.`,
+      tone: "info",
+      text: `The next assignment run will place claims by the new ${edit.reassign.length === 1 ? "scope" : "scopes"} of ${names(overview, edit.reassign)}.`,
     });
   }
   const fresh = edit.created.filter((id) => !Object.values(edit.redirects).includes(id));
@@ -155,17 +155,27 @@ export function claimCount(count, format = String) {
 
 /**
  * What a plan change does to the claims at the next assignment run, as English lines
- * `{tone, text}`, from the preview's `assignments` (null before step 7 has run).
+ * `{tone, text}`, from the preview's `assignments` (null before step 7 has run). In the run's
+ * mode `after_plan_change` "unplaced" a new or re-worded page (`changed_pages`) is asked only
+ * of the claims on no page; "all" also asks the claims it may move and screens the others.
  */
 export function assignmentLines(effect, overview, format = String) {
   if (!effect) return [];
   const lines = [];
   const count = (n) => claimCount(n, format);
+  const unplacedOnly = effect.after_plan_change === "unplaced";
   if (effect.redirected > 0) {
     lines.push({ tone: "info", text: `The assignment of ${count(effect.redirected)} will move to the new target at the next assignment run, without asking again.` });
   }
   if (effect.reask > 0) {
-    lines.push({ tone: "warning", text: `At the next assignment run the classifier will decide the page of ${count(effect.reask)} again (paid).` });
+    const which = unplacedOnly ? `${count(effect.reask)} that are on no page` : count(effect.reask);
+    lines.push({ tone: "warning", text: `At the next assignment run the classifier will decide again the page of ${which} (paid).` });
+  }
+  if (unplacedOnly && effect.changed_pages.length > 0) {
+    lines.push({
+      tone: "warning",
+      text: `Claims already on a page stay where they are: the next assignment run matches only the claims on no page against ${names(overview, effect.changed_pages)}. To place every claim again by the new scopes (after a split, for example), run python -m step_7_assign.run --after-plan-change all.`,
+    });
   }
   if (effect.screen_pages.length > 0) {
     lines.push({ tone: "info", text: `For the other claims the classifier will ask a cheap yes/no question: do they belong on ${names(overview, effect.screen_pages)}?` });

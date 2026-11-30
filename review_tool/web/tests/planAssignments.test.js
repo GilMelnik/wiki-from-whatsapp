@@ -126,15 +126,25 @@ test("a proposal prefills its dialog; an unknown category falls back to the firs
 
 test("what a plan change does to the claims, in words", () => {
   assert.deepEqual(assignmentLines(null, OVERVIEW), []);
-  const none = { redirected: 0, reask: 0, screen_pages: [], asked_labels: [], pages_cleared: 0, labels_cleared: 0, manual_lost: 0, manual_reask: 0 };
+  const none = { redirected: 0, reask: 0, screen_pages: [], changed_pages: [], after_plan_change: "all", asked_labels: [], pages_cleared: 0, labels_cleared: 0, manual_lost: 0, manual_reask: 0 };
   assert.deepEqual(assignmentLines(none, OVERVIEW), []);
-  const lines = assignmentLines({ ...none, redirected: 1, reask: 12, screen_pages: ["costs"], manual_lost: 2, manual_reask: 1 }, OVERVIEW);
+  const lines = assignmentLines({ ...none, redirected: 1, reask: 12, screen_pages: ["costs"], changed_pages: ["costs"], manual_lost: 2, manual_reask: 1 }, OVERVIEW);
   assert.deepEqual(lines.map((line) => line.tone), ["info", "warning", "info", "danger", "info"]);
   assert.match(lines[0].text, /^The assignment of 1 claim will move/);
-  assert.match(lines[1].text, /the page of 12 claims again/);
+  assert.match(lines[1].text, /decide again the page of 12 claims \(paid\)/);
   assert.ok(lines[2].text.endsWith(`do they belong on ${quote("עלויות")}?`));
   assert.match(lines[3].text, /^The deleted page will also be taken off 2 claims you assigned by hand\. The manual assignment of 1 claim will be cancelled/);
   assert.equal(claimCount(3133, (n) => n.toLocaleString("en")), "3,133 claims");
+});
+
+test("in mode unplaced a new scope is asked only of the claims on no page", () => {
+  const effect = { redirected: 0, reask: 3, screen_pages: [], changed_pages: ["costs"], after_plan_change: "unplaced", asked_labels: [], pages_cleared: 0, labels_cleared: 0, manual_lost: 0, manual_reask: 0 };
+  const lines = assignmentLines(effect, OVERVIEW);
+  assert.deepEqual(lines.map((line) => line.tone), ["warning", "warning", "info"]);
+  assert.match(lines[0].text, /decide again the page of 3 claims that are on no page \(paid\)/);
+  assert.ok(lines[1].text.startsWith(`Claims already on a page stay where they are: the next assignment run matches only the claims on no page against ${quote("עלויות")}.`));
+  assert.match(lines[1].text, /--after-plan-change all\.$/);
+  assert.ok(!lines.some((line) => line.text.includes("yes/no")));
 });
 
 test("counts and quoted titles read as English", () => {

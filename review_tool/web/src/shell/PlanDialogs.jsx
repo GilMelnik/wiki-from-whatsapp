@@ -112,8 +112,8 @@ export function SplitDialog({ overview, itemId, onClose, save, initial, title, c
     >
       {intro}
       <p className="text-slate-600">
-        The page “<Bidi>{original.title_he}</Bidi>” keeps its id. Its claims will be classified again
-        between the two pages by their scopes, so narrow its scope here too.
+        The page “<Bidi>{original.title_he}</Bidi>” keeps its id; narrow its scope here too. Whether its claims are
+        classified again between the two pages is said below, under “What the change will do”.
       </p>
       <PageFields page={page} scopeRows={5} />
       <Field label={<>Scope of “<Bidi>{original.title_he}</Bidi>” after the split</>}>
