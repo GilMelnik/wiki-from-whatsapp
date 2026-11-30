@@ -1,11 +1,13 @@
 import { Bidi, countText, formatCount, Ltr, stanceOf, titleOf } from "@shell";
+import { closestPages } from "./assign.js";
 import { percent } from "./plan.js";
 
 // One claim in an assignment list: its text, stance, support, last date, labels, the
-// classifier's probability for this page / label, where else it is, a mark for claims the
-// owner pinned by hand and for ids the next assignment run will change. A probability under
-// the step's own bar (its decision rules, from the server) is marked. Clicking the row (or its
-// box) picks it for a bulk move.
+// classifier's probability for this page / label, where else it is (for a claim on no page:
+// the pages the classifier found closest), a mark for claims the owner pinned by hand and for
+// ids the next assignment run will change. A probability under the step's own bar (its
+// decision rules, from the server) is marked. Clicking the row (or its box) picks it for a
+// bulk move.
 
 function Quoted({ overview, id }) {
   return <>“<Bidi>{titleOf(overview, id)}</Bidi>”</>;
@@ -23,6 +25,21 @@ function Where({ row, overview, scope, itemId }) {
     <span>
       On <Quoted overview={overview} id={pages[0]} />
       {pages[1] && <> · also <Quoted overview={overview} id={pages[1]} /></>}
+    </span>
+  );
+}
+
+function Closest({ overview, pages }) {
+  if (pages.length === 0) return <span>No page came close</span>;
+  return (
+    <span title="The pages the classifier found closest, with its probabilities">
+      Closest:{" "}
+      {pages.map(({ id, probability }, index) => (
+        <span key={id}>
+          {index > 0 && " · "}
+          <Quoted overview={overview} id={id} /> {percent(probability)}
+        </span>
+      ))}
     </span>
   );
 }
@@ -45,12 +62,14 @@ function Waiting({ row }) {
   );
 }
 
-export function ClaimRow({ row, overview, scope, itemId, picked, onToggle }) {
+export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, pickable = Boolean(row.record) }) {
   const stance = stanceOf(row.stance);
   const thresholds = overview.assignments?.thresholds ?? {};
   const bar = scope === "label" ? thresholds.label : thresholds.page;
   const labels = (row.labels ?? []).filter((id) => !(scope === "label" && id === itemId));
-  const pickable = Boolean(row.record);
+  const closest = row.record && !row.missing && (row.pages ?? []).length === 0 ? closestPages(overview, row) : null;
+  // In the list of claims on no page the closest pages already show the highest probability.
+  const certainty = scope === "unplaced" && closest ? null : row.certainty;
   return (
     <li className={`flex gap-3 px-3 py-2 ${picked ? "bg-blue-50" : "hover:bg-slate-50"}`} title={row.short_id}>
       <input
@@ -68,12 +87,12 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle }) {
           <Bidi as="p" className="leading-relaxed">{row.claim_text}</Bidi>
         )}
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-          {row.certainty !== null && row.certainty !== undefined && (
+          {certainty !== null && certainty !== undefined && (
             <span
-              className={`badge ${row.certainty < bar ? "badge-amber" : "badge-slate"}`}
+              className={`badge ${certainty < bar ? "badge-amber" : "badge-slate"}`}
               title={scope === "unplaced" ? "The highest probability the classifier gave any page" : "The probability the classifier gave"}
             >
-              {percent(row.certainty)}
+              {percent(certainty)}
             </span>
           )}
           {row.stance && <span className={`badge ${stance.badge}`}>{stance.label}</span>}
@@ -90,6 +109,7 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle }) {
             </span>
           )}
           <Where row={row} overview={overview} scope={scope} itemId={itemId} />
+          {closest && <Closest overview={overview} pages={closest} />}
           {labels.map((id) => (
             <Bidi key={id} className="badge badge-slate">{titleOf(overview, id)}</Bidi>
           ))}

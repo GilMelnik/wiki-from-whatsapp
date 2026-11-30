@@ -8,13 +8,16 @@ import {
   DEFAULT_CLAIM_VIEW,
   findingText,
   claimsQuery,
+  closestPages,
   isAssignmentRow,
   labelChanges,
   labelShare,
   nextLabelTarget,
   pageChoices,
+  placedCount,
   proposalForm,
   PROPOSALS_ID,
+  SORT_OPTIONS,
   UNPLACED_ID,
   WAITING_ID,
 } from "../src/tools/plan/assign.js";
@@ -58,6 +61,8 @@ test("the list query sends the role only for a page and leaves out an empty filt
   assert.deepEqual(claimsQuery("page", "costs", { ...DEFAULT_CLAIM_VIEW, role: "mention" }, 50), {
     scope: "page", id: "costs", role: "mention", sort: "uncertain", q: undefined, offset: 50,
   });
+  assert.ok(SORT_OPTIONS.some((option) => option.value === "certain"));
+  assert.equal(SORT_OPTIONS[0].value, DEFAULT_CLAIM_VIEW.sort); // the default order stays first
   assert.deepEqual(claimsQuery("unplaced", null, { sort: "date", role: "primary", q: "  x " }, 0), {
     scope: "unplaced", id: undefined, role: undefined, sort: "date", q: "x", offset: 0,
   });
@@ -75,6 +80,28 @@ test("the page picker lists the pages the classifier considered first, by mean p
   assert.deepEqual([searched.considered, searched.others], [[], ["clinics"]]);
   const byPath = pageChoices(OVERVIEW, [], "before", (id) => (id === "clinics" ? "during" : "before"));
   assert.deepEqual(byPath.others, ["agencies", "costs"]);
+});
+
+test("a claim on no page names the two closest pages of today's plan, or none", () => {
+  const near = row("n1", [["gone", 0.7], ["costs", 0.46], ["clinics", 0.26], ["agencies", 0.1]]);
+  assert.deepEqual(closestPages(OVERVIEW, near), [
+    { id: "costs", probability: 0.46 },
+    { id: "clinics", probability: 0.26 },
+  ]); // "gone" is no page of today's plan
+  assert.deepEqual(closestPages(OVERVIEW, near, 1), [{ id: "costs", probability: 0.46 }]);
+  assert.deepEqual(closestPages(OVERVIEW, row("n2", [["gone", 0.3]])), []);
+  assert.deepEqual(closestPages(OVERVIEW, { short_id: "n3", record: true }), []);
+});
+
+test("how many of a proposal's claims are on a page now", () => {
+  const rows = [
+    { ...row("c1", []), pages: ["costs"] },
+    { ...row("c2", []), pages: [] },
+    { short_id: "c3", record: false },
+    { ...row("c4", []), pages: ["agencies", "clinics"] },
+  ];
+  assert.equal(placedCount(rows), 2);
+  assert.equal(placedCount([]), 0);
 });
 
 test("labels of a bulk edit: what all / some / none carry, and only real changes are sent", () => {
