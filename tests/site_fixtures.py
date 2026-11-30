@@ -39,6 +39,8 @@ GENERATED_AT = "2026-11-01T10:00:00Z"
 FIRST_MESSAGE, LAST_MESSAGE = "2023-01-15T09:30:00", "2024-06-20T21:05:00"
 SOURCE_RESOURCE_PREFIX = section("pages")["source_resource_prefix"]
 ANCHORS_FILE = "heading_anchors.json"
+# The claim counts of make_site_plan's metadata: 1,000 of 1,234 claims in the prompt, 81 %.
+PLAN_CLAIMS, PLAN_PROMPT_CLAIMS = 1234, 1000
 _ASKED = re.compile(r"^(\d+)\. h\d: (.*)$", re.MULTILINE)
 _ANCHOR_MARK = re.compile(r" \{#[a-z0-9-]+\}$", re.MULTILINE)
 
@@ -90,12 +92,16 @@ class FakeAnchors:
 
 
 def make_site_plan() -> dict[str, Any]:
+    """The site tests' plan; its metadata holds the two claim counts step 6 records (the about
+    page's ``plan_claims`` and ``plan_prompt_claims``)."""
     plan = make_plan()
     plan = operations.add_node(plan, "empty", title_he="ריק", parent_id="before").plan
     plan = operations.add_node(plan, "later", title_he="מאוחר", parent_id="during").plan
-    return operations.add_page(
+    plan = operations.add_page(
         plan, "later-page", parent_id="later", title_he="עמוד מאוחר", description="ת", scope="ה"
     ).plan
+    plan["metadata"].update(claim_count=PLAN_CLAIMS, shown_claim_count=PLAN_PROMPT_CLAIMS)
+    return plan
 
 
 def make_page(

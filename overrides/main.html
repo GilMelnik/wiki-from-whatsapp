@@ -42,7 +42,8 @@
 {#- The disclaimer in Material's own info admonition (what `!!! info "title"` renders), which the
     theme styles only inside `md-typeset`. After the text: the agreement sentence, where only the
     words that stand for `{terms}` link the terms page, and the contact sentence, where `{email}`
-    is the address as a mail link. An aside, so it is a landmark of its own. -#}
+    is the address as a mail link. A second paragraph holds the note that the words for a baby
+    and a child mean a girl too. An aside, so it is a landmark of its own. -#}
 {% block hero %}
   {% set disclaimer = config.extra.disclaimer %}
   {% set email = config.extra.contact_email %}
@@ -54,6 +55,7 @@
       <p>{{ disclaimer.text | e }}
         {{ agreement[0] | e }}<a href="{{ config.extra.terms_path | url }}">{{ disclaimer.terms_link_text | e }}</a>{{ agreement[1] | e }}
         {{ contact[0] | e }}<a href="mailto:{{ email | e }}">{{ email | e }}</a>{{ contact[1] | e }}</p>
+      <p>{{ disclaimer.gender_note | e }}</p>
     </div>
   </aside>
 {% endblock %}

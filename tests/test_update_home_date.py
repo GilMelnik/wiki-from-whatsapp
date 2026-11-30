@@ -16,7 +16,7 @@ import pytest
 
 from review_tool.steps import Step
 from step_11_site.run import run as build_site
-from tests.claim_fixtures import write_claim_inputs
+from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.site_fixtures import ANCHORS_FILE, FakeAnchors, make_page, make_site_plan, make_threads, write_count_inputs
 from tests.update_support import PAID_STEPS, World, message, old_chat
 from utils.config import section
@@ -49,7 +49,8 @@ class SiteWorld(World):
         pages = {"clinics": make_page(self.plan, "clinics", "טקסט.\n")}
         self.write_json(self.site_dir / "plan.json", self.plan)
         self.write_json(self.site_dir / "pages.json", {"pages": pages, "metadata": {}})
-        self.sources = write_claim_inputs([], self.site_dir)
+        # claims the update leaves as they are (the about page's ratios divide by their count)
+        self.sources = write_claim_inputs(claim_records(4), self.site_dir)
         for key in UNCHANGED:  # outputs the fake steps will rewrite with the same content
             self.write_json(self.node_for(key).original, {"items": ["same"], "metadata": {}})
         self.unchanged = set(UNCHANGED)

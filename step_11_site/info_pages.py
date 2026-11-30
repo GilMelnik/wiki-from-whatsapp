@@ -7,7 +7,7 @@ placeholders filled (the contact address, the statement's date); the about page 
 from ``site.about``, and the model of every step is read from ``config.json`` (the dotted paths
 in each step's ``models``), so the page stays true when a model changes. The same goes for the
 process in numbers: a step's ``numbers`` sentence is filled with counts made from the
-pipeline's own files (``step_11_site.process_numbers``) and shown as a line under its text.
+pipeline's own files (``step_11_site.process_numbers``) and shown as a paragraph under its text.
 
 The about page from what exists so far, for a look before the pipeline has run to the end (a
 sentence whose numbers cannot be counted yet is left out and logged)::
@@ -65,7 +65,11 @@ def statement_body() -> str:
 
 
 def _step_lines(number: int, step: dict[str, Any], numbers: ProcessNumbers | None) -> list[str]:
-    lines = [f"{number}. **{step['title']}.** {step['text']}", ""]
+    """One item of the numbered list: the bold title alone on its line (no period: the owner's
+    choice), then the text, the numbers and the models as paragraphs indented into the item. A
+    text or a sentence of several paragraphs (or with a nested list) carries the indentation of
+    its later lines itself."""
+    lines = [f"{number}. **{step['title']}**", "", f"    {step['text']}", ""]
     sentence = numbers.sentence(step["numbers"]) if numbers and "numbers" in step else None
     if sentence:
         lines += [f"    {sentence}", ""]
@@ -73,8 +77,6 @@ def _step_lines(number: int, step: dict[str, Any], numbers: ProcessNumbers | Non
     if models:
         label = ABOUT_CONFIG["models_label" if len(models) > 1 else "model_label"]
         lines += [f"    {label} {', '.join(models)}", ""]
-    if step["reviewed"]:
-        lines += [f"    {ABOUT_CONFIG['reviewed_text']}", ""]
     return lines
 
 

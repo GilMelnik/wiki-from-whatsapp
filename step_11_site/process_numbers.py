@@ -2,9 +2,11 @@
 
 A step of ``site.about.steps`` may carry a ``numbers`` sentence with named placeholders, e.g.
 ``"{messages} הודעות חולקו ל-{conversations} שיחות."``; ``info_pages.about_body`` renders it as
-a line of its own under the step. The numbers are never typed: each one is counted from the
-pipeline's own files when the site is built (the edited file where a step has one), with the
-steps' own readers. Counts only: nothing else of the data reaches the page.
+a paragraph of its own under the step's text. The numbers are never typed: each one is counted
+from the pipeline's own files when the site is built (the edited file where a step has one),
+with the steps' own readers. Counts only: nothing else of the data reaches the page.
+
+The counts:
 
 - ``messages``: the messages with content in the chat export (``CHAT_ANDROID_PATH``, read by
   step 1's ``load_export_messages``); ``conversations``: the conversations of step 1;
@@ -12,6 +14,9 @@ steps' own readers. Counts only: nothing else of the data reaches the page.
 - ``claims``: the claim records (C6, ``load_claim_records``: the claims of step 3 without those
   deleted in step 4's review); ``entities``: the entities of step 4;
 - ``withheld_claims``: the claims withheld from the wiki now (``withheld_ids``);
+- ``plan_claims`` / ``plan_prompt_claims``: the claims allowed for publication when the plan
+  was made, and how many of them its prompt held (the plan's ``metadata.claim_count`` and
+  ``metadata.shown_claim_count``; a plan without them is a missing number);
 - ``plan_pages`` / ``plan_labels``: the pages and labels of the plan (step 6);
 - ``placed_claims``: the claims step 7 put on at least one page;
 - ``pages``: the pages written by step 8;
@@ -21,6 +26,23 @@ steps' own readers. Counts only: nothing else of the data reaches the page.
   (``language_edits.applied``); the pass's record must exist, else proofreading never ran;
 - ``entity_tags``: the tag pages of named things; not in a file: step 11 counts them while it
   builds (``ProcessNumbers.with_counts``).
+
+The ratios (``RATIOS``), made from two of the counts above:
+
+- ``messages_per_conversation`` (messages / conversations) and ``claims_per_conversation``
+  (claims / kept_conversations): averages;
+- ``kept_percent`` (kept_conversations / conversations), ``withheld_percent`` (withheld_claims
+  / claims), ``plan_prompt_percent`` (plan_prompt_claims / plan_claims), ``placed_percent``
+  (placed_claims / claims), ``accepted_percent`` (accepted_suggestions / review_suggestions):
+  percents. The sentence carries the percent sign after the placeholder (``{kept_percent}%``);
+  only the number is filled, as plain text, so the sign stands to its right on the
+  right-to-left page.
+
+A ratio whose part cannot be counted, or whose denominator is 0, is a missing number.
+
+The formats are in ``site.about``: ``number_format`` for a count, ``average_format`` for an
+average, and for a percent ``percent_format``, or ``small_percent_format`` below
+``small_percent_below``.
 
 ``ProcessNumbers(strict=True)`` (step 11's build) raises ``MissingNumber`` naming the
 placeholder and the file it could not read, so a real build never publishes a sentence with a
@@ -59,13 +81,50 @@ from utils.paths import (
 )
 
 logger = logging.getLogger(__name__)
-NUMBER_FORMAT = section("site")["about"]["number_format"]
+ABOUT_CONFIG = section("site")["about"]
 # Counted by step 11 while it builds the site, never read from a file.
 BUILD_COUNTS = ("entity_tags",)
 
 
 class MissingNumber(RuntimeError):
-    """A placeholder of the about page that cannot be counted (its file is missing)."""
+    """A placeholder of the about page that cannot be counted (its file is missing, the file
+    lacks the field, or a ratio's part is missing or its denominator 0)."""
+
+
+class NotCounted(LookupError):
+    """A count that its file does not hold, or a ratio that cannot be made; the message says why."""
+
+
+@dataclass(frozen=True)
+class Ratio:
+    """``numerator / denominator`` of two counts, times 100 when ``percent``."""
+
+    numerator: str
+    denominator: str
+    percent: bool
+
+    def value(self, numerator: float, denominator: float) -> float:
+        if not denominator:
+            raise NotCounted(f"it divides by {{{self.denominator}}}, which is 0")
+        return (100 if self.percent else 1) * numerator / denominator
+
+    def text(self, value: float) -> str:
+        """``value`` formatted as ``site.about`` says (see the module docstring)."""
+        if not self.percent:
+            return ABOUT_CONFIG["average_format"].format(value)
+        small = value < ABOUT_CONFIG["small_percent_below"]
+        return ABOUT_CONFIG["small_percent_format" if small else "percent_format"].format(value)
+
+
+RATIOS = {
+    "messages_per_conversation": Ratio("messages", "conversations", percent=False),
+    "kept_percent": Ratio("kept_conversations", "conversations", percent=True),
+    "claims_per_conversation": Ratio("claims", "kept_conversations", percent=False),
+    "withheld_percent": Ratio("withheld_claims", "claims", percent=True),
+    "plan_prompt_percent": Ratio("plan_prompt_claims", "plan_claims", percent=True),
+    "placed_percent": Ratio("placed_claims", "claims", percent=True),
+    "accepted_percent": Ratio("accepted_suggestions", "review_suggestions", percent=True),
+}
 
 
 @dataclass(frozen=True)
@@ -96,8 +155,19 @@ class PipelineCounts:
             self._records = load_claim_records(self.files.sources)
         return self._records
 
+    def _plan_path(self) -> Path:
+        return self.files.plan or resolve_plan_path()
+
     def _plan(self) -> dict[str, Any]:
-        return read_json_file(self.files.plan or resolve_plan_path())
+        return read_json_file(self._plan_path())
+
+    def _plan_metadata(self, field: str) -> int:
+        """A count the plan recorded when it was made (``metadata.<field>``)."""
+        metadata = self._plan().get("metadata") or {}
+        if field not in metadata:
+            raise NotCounted(f"the plan {self._plan_path()} has no metadata.{field} "
+                             "(it was made before step 6 recorded it)")
+        return metadata[field]
 
     def _pages(self) -> dict[str, Any]:
         return read_json_file(self.files.pages or resolve_wiki_pages_path())["pages"]
@@ -122,6 +192,12 @@ class PipelineCounts:
 
     def withheld_claims(self) -> int:
         return len(withheld_ids(self._claim_records(), self.files.sources))
+
+    def plan_claims(self) -> int:
+        return self._plan_metadata("claim_count")
+
+    def plan_prompt_claims(self) -> int:
+        return self._plan_metadata("shown_claim_count")
 
     def plan_pages(self) -> int:
         return len(self._plan()["pages"])
@@ -158,6 +234,8 @@ class PipelineCounts:
             "claims": self.claims,
             "entities": self.entities,
             "withheld_claims": self.withheld_claims,
+            "plan_claims": self.plan_claims,
+            "plan_prompt_claims": self.plan_prompt_claims,
             "plan_pages": self.plan_pages,
             "plan_labels": self.plan_labels,
             "placed_claims": self.placed_claims,
@@ -179,8 +257,12 @@ class ProcessNumbers:
     def __init__(self, files: PipelineFiles, *, strict: bool) -> None:
         self.strict = strict
         self._counters = PipelineCounts(files).counters()
-        self._values: dict[str, int] = {}
+        self._values: dict[str, float] = {}
         self._missing: dict[str, str] = {}
+
+    def known(self) -> set[str]:
+        """Every placeholder a sentence may use."""
+        return {*self._counters, *BUILD_COUNTS, *RATIOS}
 
     def with_counts(self, **known: int) -> ProcessNumbers:
         """These numbers plus counts step 11 made itself (``entity_tags``); the counts made so
@@ -190,35 +272,55 @@ class ProcessNumbers:
         numbers._missing = {name: why for name, why in self._missing.items() if name not in known}
         return numbers
 
+    def _make(self, name: str) -> float:
+        """The value of ``name``; ``FileNotFoundError`` or ``NotCounted`` when it cannot be made."""
+        if name in BUILD_COUNTS:
+            raise NotCounted("it is counted only while step 11 builds the site")
+        if name not in RATIOS:
+            return self._counters[name]()
+        ratio = RATIOS[name]
+        parts = []
+        for part in (ratio.numerator, ratio.denominator):
+            if part not in self._values and part not in self._missing:
+                self._count(part)
+            if part in self._missing:
+                raise NotCounted(f"it needs {{{part}}}, which cannot be counted: {self._missing[part]}")
+            parts.append(self._values[part])
+        return ratio.value(*parts)
+
     def _count(self, name: str) -> None:
         """Count ``name`` into ``_values``, or note in ``_missing`` why it cannot be counted (and
         log it, once, when the numbers are lenient)."""
-        reason = "it is counted only while step 11 builds the site"
-        if name not in BUILD_COUNTS:
-            try:
-                self._values[name] = self._counters[name]()
-                return
-            except FileNotFoundError as error:
-                reason = str(error)
-        self._missing[name] = f"the about page's number {{{name}}} cannot be counted: {reason}"
-        if not self.strict:
-            logger.warning(self._missing[name])
+        try:
+            self._values[name] = self._make(name)
+        except (FileNotFoundError, NotCounted) as error:
+            self._missing[name] = str(error)
+            if not self.strict:
+                logger.warning(self._message(name))
 
-    def _value(self, name: str) -> int | None:
-        """The count of ``name``; when it cannot be made, ``MissingNumber`` (strict) or ``None``."""
-        if name not in self._values and name not in self._counters and name not in BUILD_COUNTS:
-            known = sorted([*self._counters, *BUILD_COUNTS])
+    def _message(self, name: str) -> str:
+        return f"the about page's number {{{name}}} cannot be counted: {self._missing[name]}"
+
+    def _value(self, name: str) -> float | None:
+        """The value of ``name``; when it cannot be made, ``MissingNumber`` (strict) or ``None``."""
+        if name not in self._values and name not in self.known():
+            known = sorted(self.known())
             raise ValueError(f"the about page uses the unknown number {{{name}}}; the known ones are {known}")
         if name not in self._values and name not in self._missing:
             self._count(name)
         if name in self._missing and self.strict:
-            raise MissingNumber(self._missing[name])
+            raise MissingNumber(self._message(name))
         return self._values.get(name)
 
     def sentence(self, template: str) -> str | None:
-        """``template`` with every placeholder filled (thousands separated), or ``None`` when a
-        number is missing and the numbers are lenient."""
+        """``template`` with every placeholder filled (see the module docstring for the
+        formats), or ``None`` when a number is missing and the numbers are lenient."""
         values = {name: self._value(name) for name in placeholders(template)}
         if any(value is None for value in values.values()):
             return None
-        return template.format(**{name: NUMBER_FORMAT.format(value) for name, value in values.items()})
+        return template.format(**{name: _text(name, value) for name, value in values.items()})
+
+
+def _text(name: str, value: float) -> str:
+    """A filled number as plain text: a ratio in its own format, a count with ``number_format``."""
+    return RATIOS[name].text(value) if name in RATIOS else ABOUT_CONFIG["number_format"].format(value)
