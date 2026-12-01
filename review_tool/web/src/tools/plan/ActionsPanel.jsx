@@ -2,6 +2,7 @@ import { ActionButton, Bidi, Kbd, kindOf, nodeById, Panel } from "@shell";
 import { DETAILS_TAB, CLAIMS_TAB, isAssignmentRow } from "./assign.js";
 import { isChangeSetRow } from "./changeSets.js";
 import { ENTITY_TAGS_ID } from "./entityTags.js";
+import { SUGGESTIONS_ID } from "./moveSuggestions.js";
 import { reorderOp } from "./plan.js";
 
 // Side column: what can be done with the selected item, each with its key; for a proposal of
@@ -94,6 +95,7 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
   const special = !labelsView && isAssignmentRow(selectedId) && !proposal;
   const tagsRow = !labelsView && selectedId === ENTITY_TAGS_ID;
   const setsRow = !labelsView && isChangeSetRow(selectedId);
+  const suggestionsRow = !labelsView && selectedId === SUGGESTIONS_ID;
   const itemClaims = (kind === "page" || kind === "label") && tab === CLAIMS_TAB;
   return (
     <Panel
@@ -137,7 +139,14 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
             does not fit even after them says why and cannot be applied; nothing is ever applied partly.
           </p>
         )}
-        {!kind && !special && !proposal && !tagsRow && !setsRow && (
+        {suggestionsRow && (
+          <p className="text-slate-500">
+            Decide on each suggested move in the main column. “Move there” is an ordinary move of the claim: it is saved
+            at once, and “Undo” (<Kbd>u</Kbd>) takes it back. A dismissed move can be restored from the folded list under
+            its group.
+          </p>
+        )}
+        {!kind && !special && !proposal && !tagsRow && !setsRow && !suggestionsRow && (
           <p className="text-slate-500">
             Select a page, category or label in the list (<Kbd>j</Kbd> / <Kbd>k</Kbd>). Text changes are saved at once;
             changes to the structure or a scope open a window that first shows what will disappear, what will be redirected

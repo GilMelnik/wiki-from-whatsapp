@@ -37,6 +37,9 @@ the rows mark as withheld from the wiki). Endpoints, under
   ``reopen``  the proposed changes to the plan, each shown as what it would do to the plan the
   earlier pending ones leave, applied as one change only when it fits the plan now
   (``change_set_desk``; the file is optional and read on every call)
+- ``GET  /move-suggestions``, ``POST /move-suggestions/{group_id}/{claim}/dismiss`` | ``restore``
+  claims with a suggested page, to accept (an ordinary ``/assignments/edit``) or dismiss
+  (``move_suggestions``; the file is optional and read on every call)
 
 Unknown page / label / proposal → 404; a change that breaks the plan's rules, a move or a
 decision that does not fit (or nothing to undo) → 409 in English; missing plan, or no
@@ -64,6 +67,7 @@ from review_tool.tools.plan.change_sets import PENDING as SET_PENDING
 from review_tool.tools.plan.change_sets import SKIPPED
 from review_tool.tools.plan.entity_tags import EntityTagsView, TagDecision
 from review_tool.tools.plan.history import PlanHistory
+from review_tool.tools.plan.move_suggestions import MoveSuggestionDesk, MoveSuggestionsFile
 from review_tool.tools.plan.proposals import PENDING, REJECTED
 from review_tool.tools.plan.store import ItemNotFound, PlanConflict, PlanStore
 from step_5_same_complaint.claim_records import ClaimSources
@@ -74,6 +78,7 @@ from utils.paths import (
     MANUAL_CONTRADICTIONS_PATH,
     PLAN_CHANGE_SETS_PATH,
     PLAN_COVERAGE_PATH,
+    PLAN_MOVE_SUGGESTIONS_PATH,
 )
 
 PLAN_KEY = "plan"
@@ -102,12 +107,14 @@ class PlanTool:
         contradictions_path: Path = MANUAL_CONTRADICTIONS_PATH,
         decisions_path: Path = ENTITY_TAG_DECISIONS_PATH,
         change_sets_path: Path = PLAN_CHANGE_SETS_PATH,
+        move_suggestions_path: Path = PLAN_MOVE_SUGGESTIONS_PATH,
         lock_timeout: float | None = None,
     ) -> None:
         plan, assignments = graph.node(PLAN_KEY), graph.node(ASSIGNMENTS_KEY)
         claims, entities = graph.node(CLAIMS_KEY), graph.node(ENTITIES_KEY)
         answers, vetoes = (graph.node(key).original for key in WITHHELD_KEYS)
         self._history = PlanHistory()
+        self._suggestions = MoveSuggestionsFile(move_suggestions_path)
 
         def factory() -> PlanStore:
             sources = ClaimSources(claims.effective, entities.effective, audit_path,
@@ -118,13 +125,14 @@ class PlanTool:
         # The coverage report is written by step 6 next to the plan; watched so a re-plan's
         # new numbers show up. The assignments (a write, optional) are watched too, and so are
         # the claim records' inputs that have no node of their own (audit, manual pairs), and
-        # the files that decide which claims are withheld now. The proposed changes are read
-        # fresh on every call (not watched); their status is written under the same locks.
+        # the files that decide which claims are withheld now. The proposed changes and the
+        # suggested moves are read fresh on every call (not watched); their status is written
+        # under the same locks.
         self._handle: StoreHandle[PlanStore] = StoreHandle(
             factory,
             (*graph.files(*self.READS, ASSIGNMENTS_KEY, *WITHHELD_KEYS), coverage_path,
              audit_path, contradictions_path),
-            lock_paths=(*graph.files(*self.WRITES), change_sets_path),
+            lock_paths=(*graph.files(*self.WRITES), change_sets_path, move_suggestions_path),
             lock_timeout=lock_timeout,
         )
         self._tags = EntityTagsView(graph, audit_path=audit_path, contradictions_path=contradictions_path,
@@ -140,6 +148,7 @@ class PlanTool:
             ("/entity-tags", self._tags.view),
             ("/change-sets", self.change_sets),
             ("/change-sets/{set_id}", self.change_set),
+            ("/move-suggestions", self.move_suggestions),
         ):
             router.add_api_route(path, endpoint, methods=["GET"])
         for path, endpoint in (
@@ -154,6 +163,8 @@ class PlanTool:
             ("/change-sets/{set_id}/apply", self.apply_change_set),
             ("/change-sets/{set_id}/skip", self.skip_change_set),
             ("/change-sets/{set_id}/reopen", self.reopen_change_set),
+            ("/move-suggestions/{group_id}/{claim}/dismiss", self.dismiss_move),
+            ("/move-suggestions/{group_id}/{claim}/restore", self.restore_move),
         ):
             router.add_api_route(path, endpoint, methods=["POST"])
         self.spec = ToolSpec(
@@ -242,6 +253,17 @@ class PlanTool:
     def reopen_change_set(self, set_id: str) -> dict[str, Any]:
         with _as_http_errors(), self._handle.mutate() as store:
             return ChangeSetDesk(store).decide(set_id, SET_PENDING)
+
+    def move_suggestions(self) -> dict[str, Any]:
+        return MoveSuggestionDesk(self._handle.get(), self._suggestions).listing()
+
+    def dismiss_move(self, group_id: str, claim: str) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return MoveSuggestionDesk(store, self._suggestions).decide(group_id, claim, dismiss=True)
+
+    def restore_move(self, group_id: str, claim: str) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return MoveSuggestionDesk(store, self._suggestions).decide(group_id, claim, dismiss=False)
 
 
 @contextmanager

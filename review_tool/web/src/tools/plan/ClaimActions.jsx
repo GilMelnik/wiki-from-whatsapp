@@ -11,6 +11,8 @@ import { LabelsDialog, PagePickerDialog } from "./MoveDialogs.jsx";
 // claims as the list showed them; `onSaved` runs after a move (the list reads them again).
 
 const REMOVABLE = new Set(["page", "label"]);
+/** Why moves are closed for now (also in the suggested moves). */
+export const LOCKED_TEXT = "A step is running and updating the files: you can look around; moves open again when it finishes.";
 
 function ActionBar({ scope, target, count, busy, locked, act, open, clear }) {
   const removeLabel = scope === "label" ? "Remove this label" : "Remove from this page";
@@ -46,7 +48,7 @@ function ActionBar({ scope, target, count, busy, locked, act, open, clear }) {
       <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act.run([{ action: "unpin" }])} title="The assignment step will decide them again at its next run">
         Back to automatic <Kbd>r</Kbd>
       </button>
-      {locked && <span className="basis-full text-amber-800">A step is running and updating the files: you can look around; moves open again when it finishes.</span>}
+      {locked && <span className="basis-full text-amber-800">{LOCKED_TEXT}</span>}
     </div>
   );
 }

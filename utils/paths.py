@@ -116,6 +116,12 @@ PLAN_COVERAGE_PATH = step_path(STEP_6, "coverage_report.json")
 # set at a time in the Plan tool (``review_tool.tools.plan.change_sets``); optional, private.
 PLAN_CHANGE_SETS_PATH = step_path(STEP_6, section("plan")["change_sets_file"])
 
+# ------------------------------------------------------------- step 7 assign
+# Suggested moves of claims to pages, written by hand (outside the pipeline) for the owner to
+# accept or dismiss one claim at a time in the Plan tool (``review_tool.tools.plan.
+# move_suggestions``); optional, private (short ids and page ids only).
+PLAN_MOVE_SUGGESTIONS_PATH = step_path(STEP_7, section("plan")["review"]["move_suggestions_file"])
+
 # --------------------------------------------------------------- step 11 site
 # The published site lives in the repository, not under data_dir: step 11 owns ``docs/`` and
 # writes ``mkdocs.yml``; ``docs/wiki_index.json`` is the MCP index (contract C11).
