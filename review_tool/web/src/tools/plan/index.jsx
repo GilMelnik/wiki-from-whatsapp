@@ -16,6 +16,7 @@ import {
   WAITING_ID,
 } from "./assign.js";
 import { ClaimsPanel } from "./AssignmentViews.jsx";
+import { ClaimConversationProvider } from "./ConversationDialog.jsx";
 import { CHANGE_SETS_ID, changeSetRows, isChangeSetRow, LINK_PARAM, linkedRow, nextPendingRow, setIdOfRow } from "./changeSets.js";
 import { ChangeSetDetail, ChangeSetList } from "./ChangeSetsView.jsx";
 import { DialogHost } from "./Dialogs.jsx";
@@ -357,7 +358,7 @@ function PlanTool({ tool }) {
   else main = <PanelState empty emptyText="Select an item in the list" />;
 
   return (
-    <>
+    <ClaimConversationProvider overview={overview}>
       <Layout
         toolId={tool.id}
         toolbar={
@@ -390,7 +391,7 @@ function PlanTool({ tool }) {
         listWidth={{ initial: 340 }}
       />
       <DialogHost dialog={dialog} overview={overview} close={() => setDialog(null)} save={save} accept={accept} />
-    </>
+    </ClaimConversationProvider>
   );
 }
 
