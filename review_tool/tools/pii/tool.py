@@ -12,9 +12,13 @@ keeps the removal or restores the values (all, or some). Endpoints, under ``/api
 - ``POST /claims/{claim_id}/decision``     ``{decision, restore?}`` → ``{claim, next_id,
   summary}`` (``next_id``: the next claim still to decide)
 - ``POST /claims/{claim_id}/undo``         → ``{claim, summary}``
+- ``POST /corrections/{claim_id}``         ``{text, entities: [name]}``: correct ANY claim's text
+  and entity names (the Plan tool's claim dialog; ``review_tool.tools.pii.corrections``) →
+  ``{claim_id, claim_text, entities, correction}``
+- ``POST /corrections/{claim_id}/undo``    the wording before the first correction → the same
 
-Unknown claim → 404; a change that does not fit the claim's state → 409; missing claims file
-→ 409; claims file locked by a step → 423. The chat export and the entities are read when
+Unknown claim → 404; a change that does not fit the claim's state (a refused correction too) → 409;
+missing claims file → 409; claims file locked by a step → 423. The chat export and the entities are read when
 they exist (``review_tool.tools.pii.context``); without them the claim shows no messages or
 owners.
 """
@@ -33,6 +37,7 @@ from review_tool.artifacts import ArtifactGraph
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.pii.context import ChatMessages, KnownContacts, with_context
+from review_tool.tools.pii.corrections import CorrectionRefused
 from review_tool.tools.pii.store import ClaimNotFound, Decision, PiiReviewStore, ReviewConflict
 
 CLAIMS_KEY = "claims"
@@ -44,6 +49,12 @@ class DecisionRequest(BaseModel):
     decision: Decision
     # Mark numbers (from 0, in text order) to restore; omitted = every mark.
     restore: list[int] | None = None
+
+
+class CorrectionRequest(BaseModel):
+    text: str
+    # One name per entry, as step 3 lists them; blank entries are dropped.
+    entities: list[str]
 
 
 class PiiTool:
@@ -72,6 +83,8 @@ class PiiTool:
         router.add_api_route("/claims/{claim_id}", self.claim, methods=["GET"])
         router.add_api_route("/claims/{claim_id}/decision", self.decide, methods=["POST"])
         router.add_api_route("/claims/{claim_id}/undo", self.undo, methods=["POST"])
+        router.add_api_route("/corrections/{claim_id}", self.correct, methods=["POST"])
+        router.add_api_route("/corrections/{claim_id}/undo", self.undo_correction, methods=["POST"])
         self.spec = ToolSpec(
             name=self.NAME, title=self.TITLE, router=router, reads=self.READS, writes=self.WRITES
         )
@@ -96,6 +109,14 @@ class PiiTool:
         with _as_http_errors(), self._handle.mutate() as store:
             return store.undo(claim_id)
 
+    def correct(self, claim_id: str, body: CorrectionRequest) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return store.correct(claim_id, body.text, body.entities)
+
+    def undo_correction(self, claim_id: str) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return store.undo_correction(claim_id)
+
 
 @contextmanager
 def _as_http_errors() -> Iterator[None]:
@@ -104,5 +125,5 @@ def _as_http_errors() -> Iterator[None]:
         yield
     except ClaimNotFound as exc:
         raise HTTPException(status_code=404, detail=exc.args[0]) from exc
-    except ReviewConflict as exc:
+    except (ReviewConflict, CorrectionRefused) as exc:
         raise HTTPException(status_code=409, detail=exc.args[0]) from exc

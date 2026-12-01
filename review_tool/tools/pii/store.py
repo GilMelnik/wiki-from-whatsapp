@@ -16,6 +16,11 @@ Review fields of a claim:
 
 The queue is every review item in sections, the way the owner works through them: to decide
 (pending), removal kept (accepted), restored (restored or partial); by claim id within each.
+
+The store also writes the owner's corrections of a claim's wording (any claim, from the Plan
+tool's claim dialog; ``review_tool.tools.pii.corrections``), after a backup of the edited file.
+A privacy decision on a corrected claim is not undone here (that would put back the original
+text under the correction): the correction is undone first.
 """
 
 from __future__ import annotations
@@ -28,8 +33,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from review_tool.fs import iso_utc
+from review_tool.tools.pii import corrections
 from step_3_extract.scrub import REDACTION_MARK, restore_scrubbed_text
 from utils.json_io import write_json_file
+from utils.reconcile import backup_file
 
 Decision = Literal["accept", "restore"]
 
@@ -41,6 +48,7 @@ REVIEWED = (ACCEPTED, RESTORED, PARTIAL)
 # The queue's sections, in order: each status's place.
 SECTION_OF = {PENDING: 0, ACCEPTED: 1, RESTORED: 2, PARTIAL: 2}
 EDITED_BY = "pii_reviewer"
+CORRECTED_BY = "claim_correction"
 
 
 class ClaimNotFound(LookupError):
@@ -175,6 +183,11 @@ class PiiReviewStore:
         claim = self._review_item(claim_id)
         if review_status(claim) not in REVIEWED:
             raise ReviewConflict(f"Claim {claim_id} has not been reviewed yet; there is no decision to undo.")
+        if claim.get(corrections.CORRECTION):
+            raise ReviewConflict(
+                f"The text of claim {claim_id} was corrected by hand (in the Plan tool). Undo the "
+                "correction there first, then undo the privacy decision."
+            )
         original = self._originals.get(claim_id)
         if not original or not original.get("_redactions"):
             raise ReviewConflict(
@@ -188,7 +201,27 @@ class PiiReviewStore:
         self._save()
         return {"claim": self._detail(claim), "summary": self.summary()}
 
+    def correct(self, claim_id: str, text: str, names: list[str]) -> dict[str, Any]:
+        """Correct any claim's text and entity names (``corrections.correct``) and save."""
+        claim = self._claim(claim_id)
+        corrections.correct(claim, text, names, iso_utc(time.time()))
+        self._save(CORRECTED_BY, backup=True)
+        return corrections.correction_view(claim)
+
+    def undo_correction(self, claim_id: str) -> dict[str, Any]:
+        """Put back the wording a claim had before its first correction, and save."""
+        claim = self._claim(claim_id)
+        corrections.undo(claim)
+        self._save(CORRECTED_BY, backup=True)
+        return corrections.correction_view(claim)
+
     # ---------------------------------------------------------------- internals
+
+    def _claim(self, claim_id: str) -> dict[str, Any]:
+        claim = self._claims.get(claim_id)
+        if claim is None:
+            raise ClaimNotFound(f"There is no claim {claim_id} in the claims file (any more).")
+        return claim
 
     def _review_item(self, claim_id: str) -> dict[str, Any]:
         claim = self._claims.get(claim_id)
@@ -285,9 +318,11 @@ class PiiReviewStore:
             "can_undo": status in REVIEWED and bool(original.get("_redactions")),
         }
 
-    def _save(self) -> None:
+    def _save(self, edited_by: str = EDITED_BY, *, backup: bool = False) -> None:
+        if backup:
+            backup_file(self._edited_path)
         metadata = self._payload.setdefault("metadata", {})
-        metadata["edited_by"] = EDITED_BY
+        metadata["edited_by"] = edited_by
         metadata["edited_at"] = iso_utc(time.time())
         metadata["pii_review"] = self.summary()["review"]
         write_json_file(self._payload, self._edited_path)
