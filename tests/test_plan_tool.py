@@ -27,8 +27,12 @@ MERGE = {"op": "merge", "survivor_id": "agencies", "merged_ids": ["costs"]}
 
 def plan_graph(root: Path) -> ArtifactGraph:
     """The plan tool's nodes; the claims and entities files (and the same-complaint answers and
-    marks) are where ``write_claim_inputs`` puts them under ``root``."""
+    marks) are where ``write_claim_inputs`` puts them under ``root``; the conversations (read
+    by the claim dialog) under ``root`` too."""
     return ArtifactGraph([
+        ArtifactNode("export", "Export", root / "export.json"),
+        ArtifactNode("threads", "Threads", root / "threads.json", root / "threads_edited.json",
+                     "step_1", ("export",)),
         ArtifactNode("claims", "Claims", root / "claims.json", root / "claims_edited.json",
                      "step_3", ()),
         ArtifactNode("entities", "Entities", root / "entities.json",

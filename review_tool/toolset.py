@@ -23,15 +23,17 @@ from review_tool.tools.withheld.tool import WithheldTool
 from utils.config import DATA_DIR
 from utils.paths import UPDATE_LEASE_PATH, UPDATE_STATE_PATH
 
+# One conversations store for the server: the Conversations tool's, also read by the Plan tool.
+THREADS_TOOL = ThreadsTool(GRAPH)
 TOOL_SPECS: tuple[ToolSpec, ...] = (
     StatusTool(
         GRAPH, DATA_DIR, UpdateStatus(UPDATE_STATE_PATH, UPDATE_LEASE_PATH, SERVED_STEPS.steps, GRAPH)
     ).spec,
-    ThreadsTool(GRAPH).spec,
+    THREADS_TOOL.spec,
     TaggedTool(GRAPH).spec,
     PiiTool(GRAPH).spec,
     EntitiesTool(GRAPH).spec,
-    PlanTool(GRAPH).spec,
+    PlanTool(GRAPH, threads=THREADS_TOOL.store_handle).spec,
     WithheldTool(GRAPH).spec,
     SuggestionsTool(GRAPH).spec,
 )

@@ -79,6 +79,22 @@ class LabelRequest(BaseModel):
     value: bool | None
 
 
+def threads_handle(
+    graph: ArtifactGraph, gold: GoldWindows, *, lock_timeout: float | None = None
+) -> StoreHandle[ThreadsStore]:
+    """The conversations store over ``graph``'s files: this tool's own, and what another tool
+    reads a conversation through (the Plan tool's claim dialog)."""
+    threads = graph.node(THREADS_KEY)
+    export = graph.node(EXPORT_KEY).original
+    history = EditHistory(int(REVIEW_CONFIG["undo_depth"]))
+    return StoreHandle(
+        partial(ThreadsStore, threads.original, threads.edited, export, gold, history),
+        graph.files(*ThreadsTool.READS),
+        lock_paths=graph.files(THREADS_KEY),
+        lock_timeout=lock_timeout,
+    )
+
+
 class ThreadsTool:
     NAME = "threads"
     TITLE = "Conversations"
@@ -94,16 +110,8 @@ class ThreadsTool:
         gold: GoldWindows | None = None,
         lock_timeout: float | None = None,
     ) -> None:
-        threads = graph.node(THREADS_KEY)
-        export = graph.node(EXPORT_KEY).original
         self.gold = GoldWindows.from_config() if gold is None else gold
-        history = EditHistory(int(REVIEW_CONFIG["undo_depth"]))
-        self._handle: StoreHandle[ThreadsStore] = StoreHandle(
-            partial(ThreadsStore, threads.original, threads.edited, export, self.gold, history),
-            graph.files(*self.READS),
-            lock_paths=graph.files(THREADS_KEY),
-            lock_timeout=lock_timeout,
-        )
+        self.store_handle = threads_handle(graph, self.gold, lock_timeout=lock_timeout)
         classified = graph.node(CLASSIFIED_KEY)
         self._labels: StoreHandle[KnowledgeLabels] = StoreHandle(
             partial(KnowledgeLabels, classified.original, classified.edited),
@@ -126,7 +134,7 @@ class ThreadsTool:
         )
 
     def summary(self) -> dict[str, Any]:
-        return self._handle.get().summary()
+        return self.store_handle.get().summary()
 
     def rows(
         self,
@@ -135,7 +143,7 @@ class ThreadsTool:
         knowledge: KnowledgeFilter = "all",
         keep: list[str] = Query([]),
     ) -> dict[str, Any]:
-        store = self._handle.get()
+        store = self.store_handle.get()
         with _as_http_errors():
             views = store.views
             answer = views.rows(q, sort)
@@ -161,7 +169,7 @@ class ThreadsTool:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         with _as_http_errors():
-            views = self._handle.get().views
+            views = self.store_handle.get().views
             if thread is not None:
                 return views.thread_view(thread, include, ranges, window)
             if window is not None:
@@ -171,32 +179,32 @@ class ThreadsTool:
     def set_done(self, index: int, body: DoneRequest) -> list[dict[str, Any]]:
         with _as_http_errors():
             self.gold.set_done(index, body.done)
-            return self._handle.get().summary()["windows"]
+            return self.store_handle.get().summary()["windows"]
 
     def move(self, body: MoveRequest) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.apply(store.editor().move(body.message_ids, body.target_id))
 
     def merge(self, body: MergeRequest) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.apply(store.editor().merge(body.thread_ids))
 
     def undo(self) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.undo()
 
     def knowledge(self) -> dict[str, Any]:
-        store = self._handle.get()
+        store = self.store_handle.get()
         return self._labels.get().state(store.threads, store.changed_ids)
 
     def label(self, thread_id: str) -> dict[str, Any]:
         with _as_http_errors():
-            thread = self._handle.get().views.thread(thread_id)
+            thread = self.store_handle.get().views.thread(thread_id)
         return {"thread_id": thread_id, "label": self._labels.get().label(thread)}
 
     def set_label(self, thread_id: str, body: LabelRequest) -> dict[str, Any]:
         with _as_http_errors():
-            thread = self._handle.get().views.thread(thread_id)
+            thread = self.store_handle.get().views.thread(thread_id)
             with self._labels.mutate() as labels:
                 return {"thread_id": thread_id, "label": labels.set(thread, body.value)}
 

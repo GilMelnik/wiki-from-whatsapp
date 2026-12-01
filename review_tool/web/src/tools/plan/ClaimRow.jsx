@@ -1,5 +1,6 @@
 import { Bidi, countText, formatCount, Ltr, stanceOf, titleOf } from "@shell";
 import { closestPages } from "./assign.js";
+import { ConversationButton, CorrectedBadge } from "./ConversationDialog.jsx";
 import { percent } from "./plan.js";
 
 // One claim in an assignment list: its text, stance, support, last date, labels, the
@@ -8,7 +9,7 @@ import { percent } from "./plan.js";
 // ids the next assignment run will change. A probability under the step's own bar (its
 // decision rules, from the server) is marked. Clicking the row (or its box) picks it for a
 // bulk move; a row without `onToggle` has no box (its actions are its own, in `children`, shown
-// under the claim).
+// under the claim). "Conversation" opens the claim in its conversation (ConversationDialog.jsx).
 
 function Quoted({ overview, id }) {
   return <>“<Bidi>{titleOf(overview, id)}</Bidi>”</>;
@@ -106,6 +107,7 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, picka
           )}
           {row.last_date && <span>until <Ltr>{row.last_date}</Ltr></span>}
           {row.manual && <span className="badge badge-sky" title="Assigned by hand: the assignment step will not decide it again">Manual</span>}
+          {row.corrected && <CorrectedBadge />}
           {row.withheld && (
             <span className="badge badge-amber" title="A negative statement that names an entity, reported by too few members: kept off every page, and not counted in the page's size">
               Withheld from the wiki
@@ -117,6 +119,7 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, picka
             <Bidi key={id} className="badge badge-slate">{titleOf(overview, id)}</Bidi>
           ))}
           <Waiting row={row} />
+          {!row.missing && <ConversationButton shortId={row.short_id} />}
         </p>
         {children}
       </div>

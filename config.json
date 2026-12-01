@@ -309,7 +309,8 @@
       "scope_sample": 5,
       "label_findings": {"few_claims": 10, "large_share": 0.25},
       "page_list_nearly_full": 0.9,
-      "move_suggestions_file": "move_suggestions.json"
+      "move_suggestions_file": "move_suggestions.json",
+      "conversation": {"long_messages": 20, "around_messages": 3}
     }
   },
   "assign": {
