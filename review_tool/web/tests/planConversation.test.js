@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { quote } from "@shell";
 import {
   conversationLink,
   conversationPath,
+  correctionPath,
   elsewhereText,
   evidenceOf,
   excerptItems,
+  formChanged,
   gapText,
+  linesFromNames,
   markOf,
+  namesFromLines,
+  nextRunLines,
   OPPOSES_LABEL,
   placement,
   RESTS_ON_LABEL,
+  undoCorrectionPath,
 } from "../src/tools/plan/claimConversation.js";
 
 // Synthetic messages and a claim in the shape GET /api/plan/claims/<id>/conversation answers.
@@ -76,4 +83,39 @@ test("the note on messages the conversation no longer holds", () => {
     elsewhereText([{ id: "m40", thread_id: "t-2" }, { id: "m41", thread_id: null }, { id: "m42", thread_id: null }]),
     "3 messages of this claim are not in this conversation: 1 is in another conversation now, 2 are in no conversation. The split was changed after step 3 wrote the claim."
   );
+});
+
+test("the correction paths go to the Privacy tool's server by claim id", () => {
+  assert.equal(correctionPath("t-1-abc"), "/corrections/t-1-abc");
+  assert.equal(undoCorrectionPath("t-1-abc"), "/corrections/t-1-abc/undo");
+});
+
+test("the names field holds one name per line", () => {
+  assert.deepEqual(namesFromLines(" ביטוח לאומי \n\nלאומית\nלאומית\n"), ["ביטוח לאומי", "לאומית"]);
+  assert.equal(linesFromNames(["א", "ב"]), "א\nב");
+  assert.equal(linesFromNames(undefined), "");
+});
+
+test("Save waits for a change", () => {
+  const claim = { claim_text: "טקסט", entities: ["א"] };
+  assert.equal(formChanged(claim, " טקסט ", "א\n"), false);
+  assert.equal(formChanged(claim, "טקסט אחר", "א"), true);
+  assert.equal(formChanged(claim, "טקסט", "ב"), true);
+  assert.equal(formChanged(claim, "טקסט", ""), true);
+});
+
+test("what happens next, from the server's facts", () => {
+  assert.deepEqual(nextRunLines(null), []);
+  assert.deepEqual(nextRunLines({ assignment: "pinned", names_changed: false, entities_pending: true, lonely_entities: [], same_complaint: [] }), [
+    "You placed this claim by hand, so the assignment step leaves it where you put it.",
+  ]);
+  const lines = nextRunLines({ assignment: "asked", names_changed: true, entities_pending: true, lonely_entities: ["Bad Body"], same_complaint: ["Good Body"] });
+  assert.deepEqual(lines, [
+    "The assignment step (7) asks this claim again at its next run: it reads the new wording.",
+    "The entity names changed: the Entities step (4) reads the new names at its next run. Until then the claim still counts under the old ones (“Filed under” above).",
+    `No other claim is filed under ${quote("Bad Body")}: if the new names leave it, the Entities step removes it at its next run, with your edits on it.`,
+    `The same-complaint check (step 5) has no answer for today's list of negative claims about ${quote("Good Body")}, so nothing of that list is released until its next run asks about it again.`,
+  ]);
+  assert.match(nextRunLines({ assignment: "unchanged", names_changed: true, entities_pending: false })[1], /has read the new names/);
+  assert.match(nextRunLines({ assignment: "unchanged", names_changed: true, entities_pending: true })[0], /does not ask this claim again yet/);
 });

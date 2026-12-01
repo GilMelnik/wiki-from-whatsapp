@@ -1,6 +1,6 @@
 import { Bidi, countText, formatCount, Ltr, stanceOf, titleOf } from "@shell";
 import { closestPages } from "./assign.js";
-import { ConversationButton } from "./ConversationDialog.jsx";
+import { ConversationButton, CorrectedBadge } from "./ConversationDialog.jsx";
 import { percent } from "./plan.js";
 
 // One claim in an assignment list: its text, stance, support, last date, labels, the
@@ -107,6 +107,7 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, picka
           )}
           {row.last_date && <span>until <Ltr>{row.last_date}</Ltr></span>}
           {row.manual && <span className="badge badge-sky" title="Assigned by hand: the assignment step will not decide it again">Manual</span>}
+          {row.corrected && <CorrectedBadge />}
           {row.withheld && (
             <span className="badge badge-amber" title="A negative statement that names an entity, reported by too few members: kept off every page, and not counted in the page's size">
               Withheld from the wiki

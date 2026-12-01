@@ -2,13 +2,15 @@ import { createContext, useContext, useState } from "react";
 import { Bidi, countText, Dialog, Divider, formatCount, formatSpan, Ltr, MessageRow, PanelState, stanceOf, titleOf, ToolLink, useResource, useThreadColors } from "@shell";
 import { api } from "./api.js";
 import { conversationLink, conversationPath, elsewhereText, evidenceOf, excerptItems, gapText, markOf, placement, THREADS_TOOL } from "./claimConversation.js";
+import { CorrectionPanel } from "./CorrectionPanel.jsx";
 
 // The claim dialog: "Conversation" on every claim row opens one claim in its conversation (the
 // claim, where it is now, the messages of the conversation step 3 wrote it from with the
 // ones it rests on marked, the other claims of that conversation and where they went, and a
-// link into the Conversations tool). Read only; it binds no key (the shell pauses the tool's
-// shortcuts while a dialog is open, and Esc closes it). The provider wraps the tool once and
-// holds the one dialog; a row opens it through `useClaimConversation`.
+// link into the Conversations tool), and the correction of the claim's wording
+// (CorrectionPanel.jsx). It binds no key (the shell pauses the tool's shortcuts while a dialog
+// is open, and Esc closes it). The provider wraps the tool once and holds the one dialog; a
+// row opens it with its ConversationButton.
 
 const Context = createContext(() => {});
 // What the dialog follows: a step run or a save of the claims, the assignments or the
@@ -43,6 +45,15 @@ export function ConversationButton({ shortId }) {
   );
 }
 
+/** The mark of a claim whose wording the owner corrected. */
+export function CorrectedBadge({ className = "" }) {
+  return (
+    <span className={`badge bg-violet-100 text-violet-800 ${className}`} title="Its text or entity names were corrected by hand">
+      Corrected
+    </span>
+  );
+}
+
 function Placement({ row, overview }) {
   const { text, pages } = placement(row);
   return (
@@ -54,6 +65,7 @@ function Placement({ row, overview }) {
           </span>
         ))}
       {row?.manual && <span className="badge badge-sky ms-2">Manual</span>}
+      {row?.corrected && <CorrectedBadge className="ms-2" />}
       {row?.withheld && <span className="badge badge-amber ms-2">Withheld from the wiki</span>}
     </span>
   );
@@ -192,6 +204,7 @@ function ConversationDialog({ shortId, overview, onClose }) {
         {data && (
           <div className="space-y-5">
             <ClaimFacts claim={data.claim} row={data.row} overview={overview} />
+            <CorrectionPanel answer={data} onSaved={answer.reload} />
             <ConversationPart answer={data} />
             <Siblings answer={data} overview={overview} />
           </div>
