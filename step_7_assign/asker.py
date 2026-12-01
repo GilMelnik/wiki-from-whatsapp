@@ -14,7 +14,8 @@ same placement as the plan's coverage check:
 A plan with no more pages than the shortlist size asks the page question over all its pages in
 request one, and there is no request two. A claim asked only labels gets request one without a
 page question. Screening for new or re-scoped pages asks one yes/no question per page, in
-chunks of ``assign.max_label_questions``.
+chunks of ``assign.max_label_questions``. ``Asker.estimate`` counts and prices what ``ask``
+and ``screen`` would send for a run's ``Questions``, asking nothing.
 
 The classifier takes a limited size per question and per request (``Classifier.request_fit``,
 an estimate by characters). ``Asker.size_checks`` measures the largest request of each kind a
@@ -53,6 +54,20 @@ class SizeCheck:
     holds: str
     fit: RequestFit
     advice: str
+
+
+@dataclass(frozen=True)
+class Questions:
+    """What a run asks of which claims (short ids), before screening: ``full``: every
+    question; ``page_only``: the page again; ``labels``: short id -> the label ids asked;
+    ``screened``: the claims screened for ``screen_pages`` (those the screen lets in are
+    asked the page again too)."""
+
+    full: set[str]
+    page_only: set[str]
+    labels: dict[str, list[str]]
+    screened: list[str]
+    screen_pages: tuple[str, ...]
 
 
 def _chunks(items: Sequence[Question], size: int) -> list[Sequence[Question]]:
@@ -166,14 +181,63 @@ class Asker(Placer):
             results[short_id]["p"] = kept(probabilities, self.plan["pages"])
         return results
 
-    def screen(self, claims: Mapping[str, Claim], page_ids: Sequence[str]) -> set[str]:
-        """The claims that might belong on one of ``page_ids`` (a yes/no question per page)."""
+    def screen_items(self, claims: Mapping[str, Claim], page_ids: Sequence[str]
+                     ) -> tuple[Requests, list[str]]:
+        """The screening requests ``screen`` sends (a yes/no question per page, in chunks),
+        and the short id each one is for."""
 
         questions = [screen_question(pid, self.plan["pages"][pid]) for pid in page_ids]
         chunks = _chunks(questions, ASSIGN_CONFIG["max_label_questions"])
-        pairs = [(sid, list(chunk)) for sid in claims for chunk in chunks]
-        answers = self.classify([(claim_state(claims[sid]), qs) for sid, qs in pairs],
-                                "assign-screen")
+        owners = [sid for sid in claims for _ in chunks]
+        items: Requests = [(claim_state(claims[sid]), list(chunk)) for sid in claims for chunk in chunks]
+        return items, owners
+
+    def screen(self, claims: Mapping[str, Claim], page_ids: Sequence[str]) -> set[str]:
+        """The claims that might belong on one of ``page_ids`` (a yes/no question per page)."""
+
+        items, owners = self.screen_items(claims, page_ids)
+        answers = self.classify(items, "assign-screen")
         floor = ASSIGN_CONFIG["screen_probability"]
-        return {sid for (sid, _), answer in zip(pairs, answers)
+        return {sid for sid, answer in zip(owners, answers)
                 if any(a.probabilities >= floor for a in answer)}
+
+    def _tokens(self, items: Requests) -> int | None:
+        """The estimated input tokens of ``items`` (``None``: the provider has no size limits)."""
+
+        sizes = [self.classifier.request_fit(state, questions).request_tokens
+                 for state, questions in items]
+        return None if None in sizes else sum(sizes)
+
+    def _unsent(self, items: Requests) -> Requests:
+        return [(state, questions) for state, questions in items
+                if self.classifier.cached(state, questions) is None]
+
+    def estimate(self, claims: Mapping[str, Claim], work: Questions) -> dict[str, Any]:
+        """The requests ``ask`` and ``screen`` would send for ``work``, asking nothing.
+
+        Counted exactly: request one of every claim in ``work`` (the questions ``ask`` sends),
+        the screening requests, less those the disk cache answers, and one request two per
+        claim whose page is asked (``second_standin``: its shortlist is not known before
+        asking, so it is not looked up in the cache). The upper-bound part: a request one with
+        the first question and a request two for every screened claim, as if the screen let
+        every one in (not looked up in the cache). Input tokens are the classifier's estimate
+        by characters (``Classifier.request_fit``, upper-leaning)."""
+
+        asked = {sid: claims[sid] for sid in claims
+                 if sid in work.full or sid in work.page_only or sid in work.labels}
+        first, _ = self.items(asked, work.full | work.page_only, work.labels)
+        screens, _ = self.screen_items({sid: claims[sid] for sid in work.screened},
+                                       work.screen_pages)
+        unsent_first, unsent_screens = self._unsent(first), self._unsent(screens)
+        standin = self.second_standin()
+        placed = [sid for sid in asked if sid in work.full or sid in work.page_only]
+        second = [] if standin is None else [(claim_state(claims[sid]), [standin]) for sid in placed]
+        bound, _ = self.items({sid: claims[sid] for sid in work.screened}, work.screened, {})
+        bound_second = ([] if standin is None else
+                        [(claim_state(claims[sid]), [standin]) for sid in work.screened])
+        return {"requests": len(unsent_first) + len(second) + len(unsent_screens),
+                "second_requests": len(second), "screen_requests": len(unsent_screens),
+                "cached": len(first) + len(screens) - len(unsent_first) - len(unsent_screens),
+                "input_tokens": self._tokens([*unsent_first, *second, *unsent_screens]),
+                "bound_requests": len(bound) + len(bound_second),
+                "bound_input_tokens": self._tokens([*bound, *bound_second])}

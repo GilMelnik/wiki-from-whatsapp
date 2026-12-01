@@ -11,7 +11,7 @@ import pytest
 
 from step_6_plan import operations
 from step_6_plan.coverage import NONE
-from step_7_assign.rules import apply_plan_edit
+from step_7_assign.rules import ALL, apply_plan_edit
 from tests.assign_fixtures import FakeClassifier, Workspace, by_topic, topic
 from tests.claim_fixtures import claim_records
 from tests.plan_fixtures import PAGE_IDS, FakeLLM, short_id_of
@@ -122,7 +122,7 @@ def test_a_scope_edit_reasks_only_what_it_affects(ws: Workspace) -> None:
         return by_topic(state, options)
 
     clf = FakeClassifier(page=page, screen=screen)
-    result = ws.run(clf)
+    result = ws.run(clf, after_plan_change="all")
     reasked = sorted(int(s.split("number ")[1].split(" ")[0]) for s in clf.asked("page"))
     assert reasked == [1, 2, 5, 9]  # the costs claims + the one the screen let in
     assert len(clf.asked("screen")) == 12 - 3  # every other automatic claim, once
@@ -147,7 +147,7 @@ def test_a_new_page_is_screened_for_and_unplaced_claims_are_asked_again(tmp_path
     ws.write_plan(operations.add_page(ws.plan(), "tax", parent_id="choosing", title_he="מס",
                                       description="מס", scope="מיסים.").plan)
     clf = FakeClassifier(page=nowhere_for_3)
-    result = ws.run(clf)
+    result = ws.run(clf, after_plan_change="all")
     assert result["plan_changes"]["created_pages"] == ["tax"]
     assert len(clf.asked("page")) == 3 and len(clf.asked("screen")) == 9
     assert ws.edited()["metadata"]["summary"]["page_sizes"]["tax"]["all"] == 3
@@ -204,7 +204,7 @@ def test_only_reassigns_exactly_the_given_claims(ws: Workspace) -> None:
     assert len(clf.items) == 1 and result["full"] == 1
     # the plan change is still pending for the others
     clf = FakeClassifier()
-    assert ws.run(clf)["plan_changes"]["rescoped_pages"] == ["costs"]
+    assert ws.run(clf, after_plan_change="all")["plan_changes"]["rescoped_pages"] == ["costs"]
     assert len(clf.asked("page")) == 3
 
 
@@ -226,22 +226,22 @@ def test_rebuild_asks_everything_but_keeps_manual_records_and_proposals(ws: Work
 def test_apply_plan_edit_follows_one_operation(ws: Workspace) -> None:
     assignments = ws.edited()["assignments"]
     assignments[short_id_of(6)].update(manual=True)
-    merged = apply_plan_edit(assignments, operations.merge(ws.plan(), "hospital", ["clinics"]))
+    merged = apply_plan_edit(assignments, operations.merge(ws.plan(), "hospital", ["clinics"]), ALL)
     assert merged.assignments[short_id_of(2)]["pages"] == ["hospital"]
     assert merged.assignments[short_id_of(6)]["pages"] == ["hospital"]
     assert merged.reask == () and merged.cleared == {}
 
-    rescoped = apply_plan_edit(assignments, operations.edit(ws.plan(), "costs", {"scope": "אחר."}))
+    rescoped = apply_plan_edit(assignments, operations.edit(ws.plan(), "costs", {"scope": "אחר."}), ALL)
     assert rescoped.reask == (short_id_of(1), short_id_of(5), short_id_of(9))
     assert rescoped.screen_pages == ("costs",)
 
-    dropped = apply_plan_edit(assignments, operations.delete(ws.plan(), "usa"))
+    dropped = apply_plan_edit(assignments, operations.delete(ws.plan(), "usa"), ALL)
     assert dropped.reask == () and all(r["labels"] == [] for r in dropped.assignments.values())
     assert dropped.cleared[short_id_of(0)] == ["usa"]
 
     split = operations.split_page(ws.plan(), "costs", "fees", title_he="עמלות", description="ע",
                                   scope="עמלות.")
-    after_split = apply_plan_edit(assignments, split)
+    after_split = apply_plan_edit(assignments, split, ALL)
     assert after_split.reask == (short_id_of(1), short_id_of(5), short_id_of(9))
     assert after_split.screen_pages == ("fees", "costs")
     assert assignments[short_id_of(2)]["pages"] == [PAGE_IDS[2]]  # the input is not changed

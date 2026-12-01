@@ -322,6 +322,7 @@
     "max_label_questions": 100,
     "shortlist": {"size": 5},
     "question_prefix": {"label": "label:", "screen": "screen:"},
+    "after_plan_change": "unplaced",
     "proposals": {
       "stage": "propose",
       "min_claims": 3,

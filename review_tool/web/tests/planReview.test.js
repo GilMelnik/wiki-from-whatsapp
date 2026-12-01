@@ -77,7 +77,7 @@ test("typed ids are nudged towards slugs; aliases are one per line", () => {
   assert.equal(percent(null), "—");
 });
 
-test("consequences name what disappears, what is redirected and what is classified again", () => {
+test("consequences name what disappears, what is redirected and what is placed by a new scope", () => {
   const merge = consequenceLines({ ...NO_EDIT, removed_pages: ["costs"], redirects: { costs: "agencies", old: "agencies" } }, OVERVIEW);
   assert.equal(merge.length, 2);
   assert.ok(merge[0].text.startsWith(`The page ${quote("עלויות")} (costs) will disappear.`));
@@ -90,7 +90,7 @@ test("consequences name what disappears, what is redirected and what is classifi
   assert.match(deleted[0].text, /will be deleted\. Its id is retired.*new assignment/);
 
   const split = consequenceLines({ ...NO_EDIT, created: ["labs"], reassign: ["costs"] }, OVERVIEW);
-  assert.ok(split[0].text.startsWith(`The claims of ${quote("עלויות")} will be classified again`));
+  assert.equal(split[0].text, `The next assignment run will place claims by the new scope of ${quote("עלויות")}.`);
   assert.match(split[1].text, /^A new id will be created: labs\./);
 
   const renamedId = consequenceLines({ ...NO_EDIT, created: ["fees"], redirects: { costs: "fees" } }, OVERVIEW);
