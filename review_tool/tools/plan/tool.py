@@ -40,6 +40,9 @@ the rows mark as withheld from the wiki). Endpoints, under
 - ``GET  /move-suggestions``, ``POST /move-suggestions/{group_id}/{claim}/dismiss`` | ``restore``
   claims with a suggested page, to accept (an ordinary ``/assignments/edit``) or dismiss
   (``move_suggestions``; the file is optional and read on every call)
+- ``GET  /claims/{short_id}/conversation``  one claim in its conversation: the claim, where it
+  is, the conversation's messages, the other claims step 3 wrote from it (``conversation``;
+  the conversations are read through the Conversations tool's store, only when asked)
 
 Unknown page / label / proposal → 404; a change that breaks the plan's rules, a move or a
 decision that does not fit (or nothing to undo) → 409 in English; missing plan, or no
@@ -65,11 +68,15 @@ from review_tool.tools.plan.assignments import AssignmentsConflict, ClaimEdit
 from review_tool.tools.plan.change_set_desk import ChangeSetDesk
 from review_tool.tools.plan.change_sets import PENDING as SET_PENDING
 from review_tool.tools.plan.change_sets import SKIPPED
+from review_tool.tools.plan.conversation import ClaimConversation
 from review_tool.tools.plan.entity_tags import EntityTagsView, TagDecision
 from review_tool.tools.plan.history import PlanHistory
 from review_tool.tools.plan.move_suggestions import MoveSuggestionDesk, MoveSuggestionsFile
 from review_tool.tools.plan.proposals import PENDING, REJECTED
 from review_tool.tools.plan.store import ItemNotFound, PlanConflict, PlanStore
+from review_tool.tools.threads.gold_windows import GoldWindows
+from review_tool.tools.threads.store import ThreadsStore
+from review_tool.tools.threads.tool import threads_handle
 from step_5_same_complaint.claim_records import ClaimSources
 from step_6_plan.operation_requests import Operation
 from utils.paths import (
@@ -108,8 +115,11 @@ class PlanTool:
         decisions_path: Path = ENTITY_TAG_DECISIONS_PATH,
         change_sets_path: Path = PLAN_CHANGE_SETS_PATH,
         move_suggestions_path: Path = PLAN_MOVE_SUGGESTIONS_PATH,
+        threads: StoreHandle[ThreadsStore] | None = None,
         lock_timeout: float | None = None,
     ) -> None:
+        """``threads``: the Conversations tool's store handle, shared so the conversations are
+        held once (``None``: a handle of its own over ``graph``'s files)."""
         plan, assignments = graph.node(PLAN_KEY), graph.node(ASSIGNMENTS_KEY)
         claims, entities = graph.node(CLAIMS_KEY), graph.node(ENTITIES_KEY)
         answers, vetoes = (graph.node(key).original for key in WITHHELD_KEYS)
@@ -135,6 +145,7 @@ class PlanTool:
             lock_paths=(*graph.files(*self.WRITES), change_sets_path, move_suggestions_path),
             lock_timeout=lock_timeout,
         )
+        self._threads = threads or threads_handle(graph, GoldWindows.from_config())
         self._tags = EntityTagsView(graph, audit_path=audit_path, contradictions_path=contradictions_path,
                                     decisions_path=decisions_path, lock_timeout=lock_timeout)
         router = APIRouter()
@@ -149,6 +160,7 @@ class PlanTool:
             ("/change-sets", self.change_sets),
             ("/change-sets/{set_id}", self.change_set),
             ("/move-suggestions", self.move_suggestions),
+            ("/claims/{short_id}/conversation", self.conversation),
         ):
             router.add_api_route(path, endpoint, methods=["GET"])
         for path, endpoint in (
@@ -206,6 +218,10 @@ class PlanTool:
         with _as_http_errors():
             return self._handle.get().claims_list(scope=scope, item_id=id, role=role, sort=sort,
                                                   q=q, offset=offset, limit=limit)
+
+    def conversation(self, short_id: str) -> dict[str, Any]:
+        with _as_http_errors():
+            return ClaimConversation(self._handle.get(), self._threads).answer(short_id)
 
     def proposals(self) -> dict[str, Any]:
         with _as_http_errors():

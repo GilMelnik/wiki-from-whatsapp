@@ -59,6 +59,7 @@ from step_6_plan.model import (
 from step_6_plan.operation_requests import Delete, Merge, Operation, quote, title_of
 from step_6_plan.operations import PlanEdit, kind_of
 from utils.json_io import read_json_file, write_json_file
+from utils.paths import resolve_claims_path
 from utils.reconcile import backup_file
 from utils.timestamps import utc_now
 
@@ -126,6 +127,8 @@ class PlanStore:
         self.plan: dict[str, Any] = read_json_file(self.source)
         self.proposal = read_json_file(plan_original) if plan_original.is_file() else None
         self.claims = _claims_by_id(sources)
+        self._claims_path = sources.claims or resolve_claims_path()
+        self._raw_claims: dict[str, dict[str, Any]] | None = None
         # Once per load: the rule, minus what the same-complaint check released.
         self.withheld = (withheld_ids(list(self.claims.values()), sources)
                          if self.claims is not None else frozenset())
@@ -136,6 +139,16 @@ class PlanStore:
         self._view: AssignmentView | None = None
 
     # --- reads ------------------------------------------------------------------
+
+    @property
+    def raw_claims(self) -> dict[str, dict[str, Any]]:
+        """The claims file the records were joined from (C3), by claim id, read on first use:
+        what a record leaves out (the messages a claim rests on, its names as step 3 wrote them)."""
+
+        if self._raw_claims is None:
+            claims = read_json_file(self._claims_path).get("claims") or []
+            self._raw_claims = {claim["claim_id"]: claim for claim in claims}
+        return self._raw_claims
 
     def _latest(self) -> UndoEntry | None:
         return self.history.latest(self.plan, self.assignments.fingerprint)
