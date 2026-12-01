@@ -13,7 +13,8 @@ date or by supporters. For judging a
 page's scope: the claims the classifier found closest to the page that it did not put there
 (``near_claims``). Rows mark the claims withheld from the wiki now (the store's
 ``withheld``: the owner's rule minus what the same-complaint check released); they do not
-count toward a page's size (``sizes``).
+count toward a page's size (``sizes``), and the claims whose wording the owner corrected
+(``corrected``).
 """
 
 from __future__ import annotations
@@ -45,10 +46,11 @@ def _matches(row: Mapping[str, Any], needle: str) -> bool:
 class AssignmentView:
     """The assignments of one store load, read against ``plan`` and ``claims`` (records by
     short id; ``None``: no claim records yet, so rows have no text); ``withheld``: the short
-    ids withheld from the wiki now."""
+    ids withheld from the wiki now; ``corrected``: those whose wording was corrected by hand."""
 
     def __init__(self, plan: dict[str, Any], data: Mapping[str, Any],
-                 claims: Mapping[str, dict[str, Any]] | None, withheld: frozenset[str]) -> None:
+                 claims: Mapping[str, dict[str, Any]] | None, withheld: frozenset[str],
+                 corrected: frozenset[str] = frozenset()) -> None:
         self.plan = plan
         self.stored: dict[str, Record] = data["assignments"]
         self.proposals: list[dict[str, Any]] = data["proposals"]
@@ -62,6 +64,7 @@ class AssignmentView:
         self.records = {sid: followed(self.stored[sid], plan) for sid in self.order}
         self._redirects = redirect_map(plan)
         self.withheld = withheld
+        self.corrected = corrected
 
     # --- one claim ----------------------------------------------------------------
 
@@ -81,6 +84,7 @@ class AssignmentView:
         claim = (self.claims or {}).get(sid)
         base = claim_summary(claim) if claim else {"short_id": sid, "missing": self.claims is not None}
         base["withheld"] = sid in self.withheld
+        base["corrected"] = sid in self.corrected
         record = self.records.get(sid)
         if record is None:
             return {**base, "record": False}

@@ -24,6 +24,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from review_tool.tools.pii.corrections import CORRECTION
 from review_tool.tools.plan import proposals as decisions
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG, AssignmentView
 from review_tool.tools.plan.change_sets import APPLIED, PENDING, ChangeSetFile
@@ -126,6 +127,7 @@ class PlanStore:
             )
         self.plan: dict[str, Any] = read_json_file(self.source)
         self.proposal = read_json_file(plan_original) if plan_original.is_file() else None
+        self.sources = sources
         self.claims = _claims_by_id(sources)
         self._claims_path = sources.claims or resolve_claims_path()
         self._raw_claims: dict[str, dict[str, Any]] | None = None
@@ -150,6 +152,13 @@ class PlanStore:
             self._raw_claims = {claim["claim_id"]: claim for claim in claims}
         return self._raw_claims
 
+    @property
+    def corrected(self) -> frozenset[str]:
+        """The short ids of the claims whose wording the owner corrected (``_correction``)."""
+
+        return frozenset(sid for sid, record in (self.claims or {}).items()
+                         if CORRECTION in self.raw_claims.get(record["claim_id"], {}))
+
     def _latest(self) -> UndoEntry | None:
         return self.history.latest(self.plan, self.assignments.fingerprint)
 
@@ -161,7 +170,7 @@ class PlanStore:
         self.assignments.require()
         if self._view is None:
             self._view = AssignmentView(self.plan, self.assignments.data, self.claims,
-                                        self.withheld)
+                                        self.withheld, self.corrected)
         return self._view
 
     def overview(self) -> dict[str, Any]:
