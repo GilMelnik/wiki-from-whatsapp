@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from step_3_extract.prompt import CONVERSATION_FORMAT, STANCES
-from step_3_extract.scrub import FORBIDDEN_TERM_INSTRUCTION
+from step_3_extract.scrub import FORBIDDEN_TERM_INSTRUCTION, REDACTION_MARK
 from utils.config import section
 from utils.threads_io import RENDER_CONFIG
 
@@ -103,6 +103,8 @@ How the claims are shown
 - After the conversation, each claim as "{CLAIM_PREFIX}k [stance: <stance>; names: <name> | \
 <name>; messages: <n>, <n>]: <text>": its number k, its stance, the names it is filed under, \
 the numbers of the messages it rests on, and its text in Hebrew.
+- "{REDACTION_MARK}" in a claim's text stands for a contact detail that was removed on purpose. \
+Keep the mark where it is and never write the detail in its place.
 
 Your job: for every claim listed, one verdict
 - keep: the claim is good as it is, or thin with nothing in the conversation to add.
@@ -114,9 +116,11 @@ What can be wrong with a claim, and what to do about it (the fault kinds)
 {_FAULT_LIST}
 
 Rules for a rewrite
-- Keep what the claim asserts and its stance. Add only what is needed for the claim to stand \
-on its own, and only what its own messages (and the messages they answer) say. Do not pull in \
-a fact that belongs to another claim of the conversation, and do not merge claims.
+- Keep what the claim asserts and its stance. What the claim needs in order to stand on its \
+own (its subject, whose or which it is, the provider's name, the place, the time) may come \
+from anywhere in the conversation. Everything else it says must come from its own messages \
+and the messages they answer. Do not pull in a fact that belongs to another claim of the \
+conversation, and do not merge claims.
 - One or two natural, neutral Hebrew sentences. A sentence that is mostly Hebrew starts with a \
 Hebrew word, never with an English name or a number.
 - {FORBIDDEN_TERM_INSTRUCTION}
