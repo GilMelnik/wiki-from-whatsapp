@@ -1,20 +1,34 @@
 import { useState } from "react";
 import { Bidi, createApi, formatDateTime, TextArea, ToolLink, useJobs } from "@shell";
-import { correctionPath, formChanged, linesFromNames, namesFromLines, nextRunLines, PRIVACY_TOOL, undoCorrectionPath } from "./claimConversation.js";
+import { changedText, correctionPath, formChanged, isRepair, linesFromNames, namesFromLines, nextRunLines, PRIVACY_TOOL, restorePath, undoCorrectionPath } from "./claimConversation.js";
+import { faultLabel } from "./repairedClaims.js";
 
 // Correcting a claim's wording, inside the claim dialog: "Correct the claim…" opens its text
 // and the entity names it gives (one per line); Save writes only the edited claims file,
 // through the Privacy tool's server (the claims file's one writer), which keeps what step 3
 // wrote in `_correction` so "Undo the correction" can put it back. A corrected claim shows
-// what it was before and what the next runs will do with it (worked out by the server).
+// what it was before and what the next runs will do with it (worked out by the server). A
+// claim the claim repair rewrote says "Repaired" with the faults and the note; "Undo the
+// repair" is final. A claim the repair dropped shows why, with "Restore" (final too) instead of
+// the correction.
 
 const privacy = createApi(PRIVACY_TOOL);
 const CLAIMS_KEY = "claims";
 
+function RepairWhy({ faults, note }) {
+  return (
+    <p className="text-xs text-slate-600">
+      {faults.length > 0 && <span>Faults: {faults.map(faultLabel).join(", ")}. </span>}
+      {note}
+    </p>
+  );
+}
+
 function Before({ correction }) {
   return (
     <div className="space-y-1">
-      <p className="text-xs text-slate-500">Corrected by hand on {formatDateTime(correction.at)}. Step 3 wrote:</p>
+      {isRepair(correction) && <RepairWhy faults={correction.faults ?? []} note={correction.note} />}
+      <p className="text-xs text-slate-500">{changedText(correction, formatDateTime(correction.at))} Step 3 wrote:</p>
       <Bidi as="p" className="leading-relaxed text-slate-600">{correction.text_before}</Bidi>
       <p className="text-xs text-slate-500">
         Names it gave:{" "}
@@ -79,6 +93,24 @@ export function CorrectionPanel({ answer, onSaved }) {
     }
   };
   const lines = nextRunLines(nextRun);
+  if (claim.dropped) {
+    return (
+      <section className="space-y-2">
+        <div className="note note-warning space-y-1">
+          <p className="font-medium">The claim repair dropped this claim on {formatDateTime(claim.dropped.at)}: it is on no page.</p>
+          <RepairWhy faults={claim.dropped.faults ?? []} note={claim.dropped.note} />
+        </div>
+        <button type="button" className="btn btn-sm" disabled={busy || Boolean(running)} onClick={() => send(restorePath(claim.claim_id))} title="Final: the repair never touches this claim again">
+          Restore the claim
+        </button>
+        {error && (
+          <p role="alert" dir="auto" className="text-sm text-rose-700">
+            {error}
+          </p>
+        )}
+      </section>
+    );
+  }
   return (
     <section className="space-y-2">
       {claim.correction && <Before correction={claim.correction} />}
@@ -105,8 +137,14 @@ export function CorrectionPanel({ answer, onSaved }) {
             Correct the claim…
           </button>
           {claim.correction && (
-            <button type="button" className="btn btn-sm" disabled={busy || Boolean(running)} onClick={() => send(undoCorrectionPath(claim.claim_id))}>
-              Undo the correction
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy || Boolean(running)}
+              onClick={() => send(undoCorrectionPath(claim.claim_id))}
+              title={isRepair(claim.correction) || claim.correction.after_repair ? "Final: the repair never touches this claim again" : undefined}
+            >
+              {isRepair(claim.correction) ? "Undo the repair" : "Undo the correction"}
             </button>
           )}
         </div>

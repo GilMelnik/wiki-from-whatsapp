@@ -27,6 +27,8 @@ import { Overview } from "./Overview.jsx";
 import { PageView } from "./PageView.jsx";
 import { acceptChanges, decisionPath, decisionText, SUGGESTIONS_ID, suggestionRows } from "./moveSuggestions.js";
 import { MoveSuggestionsView } from "./MoveSuggestionsView.jsx";
+import { listPath, REPAIRED_ID, repairedRows, REWRITTEN } from "./repairedClaims.js";
+import { RepairedClaimsView } from "./RepairedClaimsView.jsx";
 import { LABELS_VIEW, OVERVIEW_ID, reorderOp, TOOL_ID, TREE_VIEW, treeItems, WITHHELD_KEYS } from "./plan.js";
 import { ProposalDetail, ProposalsView } from "./ProposalsView.jsx";
 import { LabelRow, TreeRow } from "./Rows.jsx";
@@ -43,7 +45,9 @@ import { Toolbar } from "./Toolbar.jsx";
 // proposed changes: sets of plan changes to read in full and apply one at a time
 // (ChangeSetsView.jsx); `/plan?changes` opens them, `/plan?changes=<id>` one set. With the
 // assignment lists, the suggested moves: claims with a suggested page, to accept or dismiss one
-// by one (MoveSuggestionsView.jsx; shown only when their file has a group).
+// by one (MoveSuggestionsView.jsx; shown only when their file has a group), and the repaired
+// claims: what the claim repair rewrote or dropped, to undo or restore (RepairedClaimsView.jsx;
+// shown once the repair changed a claim).
 // Every plan change is one validated operation on the server, previewed in a dialog first
 // when it changes the structure or a scope; claim moves pin the claims; the last changes of
 // both kinds can be undone. A re-plan or an assignment run underneath shows up without a
@@ -87,11 +91,14 @@ function PlanTool({ tool }) {
   const movesOpen = nodeId === SUGGESTIONS_ID;
   const suggestions = useResource(() => api.get("/move-suggestions"), [movesOpen], { watch, keepPrevious: true });
   const suggestionsRow = suggestionRows(suggestions.data);
+  // The repaired claims: only their counts here (the view pages its lists itself).
+  const repaired = useResource(() => api.get(listPath(REWRITTEN, "", 0, 1)), [], { watch, keepPrevious: true });
+  const repairedRow = repairedRows(repaired.data);
   const labelsView = view === LABELS_VIEW;
   const items = labelsView
     ? labelItems(overview)
     : ready
-      ? [treeItems(overview)[0], ...changeSetRows(sets.data, nodeId), ...assignmentRows(overview, proposalItems), ...suggestionsRow, tagsRow, ...overview.nodes]
+      ? [treeItems(overview)[0], ...changeSetRows(sets.data, nodeId), ...assignmentRows(overview, proposalItems), ...suggestionsRow, ...repairedRow, tagsRow, ...overview.nodes]
       : [];
   const selectedId = labelsView ? labelId : nodeId;
   const kind = kindOf(overview, selectedId);
@@ -108,7 +115,7 @@ function PlanTool({ tool }) {
   // Keep the selection on something that exists (after a merge, a delete or a re-plan).
   useEffect(() => {
     if (!ready) return;
-    const special = nodeId === OVERVIEW_ID || nodeId === ENTITY_TAGS_ID || isAssignmentRow(nodeId) || isChangeSetRow(nodeId) || movesOpen;
+    const special = nodeId === OVERVIEW_ID || nodeId === ENTITY_TAGS_ID || isAssignmentRow(nodeId) || isChangeSetRow(nodeId) || movesOpen || nodeId === REPAIRED_ID;
     if (!special && !nodeById(overview, nodeId)) setNodeId(OVERVIEW_ID);
     // The suggestions file gone (or emptied): back to the overview.
     if (movesOpen && suggestions.data && suggestionsRow.length === 0) setNodeId(OVERVIEW_ID);
@@ -343,6 +350,8 @@ function PlanTool({ tool }) {
   }
   else if (!labelsView && selectedId === SUGGESTIONS_ID) {
     main = <MoveSuggestionsView listing={suggestions} overview={overview} busy={saving || locked} locked={locked} on={on} />;
+  } else if (!labelsView && selectedId === REPAIRED_ID) {
+    main = <RepairedClaimsView overview={overview} watch={watch} busy={saving} onChanged={repaired.reload} />;
   } else if (!labelsView && (selectedId === UNPLACED_ID || selectedId === WAITING_ID)) {
     main = <ClaimsPanel {...claims} scope={selectedId === UNPLACED_ID ? "unplaced" : "waiting"} />;
   } else if (!labelsView && selectedId === ENTITY_TAGS_ID) {

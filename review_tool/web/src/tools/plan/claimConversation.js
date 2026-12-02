@@ -96,6 +96,19 @@ export function elsewhereText(elsewhere) {
 
 export const correctionPath = (claimId) => `/corrections/${encodeURIComponent(claimId)}`;
 export const undoCorrectionPath = (claimId) => `${correctionPath(claimId)}/undo`;
+export const restorePath = (claimId) => `${correctionPath(claimId)}/restore`;
+
+/** Whether the claim's wording is the claim repair's rewrite (not a hand correction). */
+export function isRepair(correction) {
+  return correction?.by === "repair";
+}
+
+/** The first words over the wording before: who changed the claim, and when. */
+export function changedText(correction, when) {
+  if (isRepair(correction)) return `Rewritten by the claim repair on ${when}.`;
+  if (correction?.after_repair) return `Corrected by hand on ${when}, over the claim repair's rewrite.`;
+  return `Corrected by hand on ${when}.`;
+}
 
 /** The names field: one name per line, as step 3 lists them (blank and repeated lines dropped). */
 export function namesFromLines(text) {
