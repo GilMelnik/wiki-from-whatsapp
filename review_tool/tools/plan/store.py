@@ -24,7 +24,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from review_tool.tools.pii.corrections import CORRECTION
+from step_3_extract.corrections import CORRECTION
 from review_tool.tools.plan import proposals as decisions
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG, AssignmentView
 from review_tool.tools.plan.change_sets import APPLIED, PENDING, ChangeSetFile

@@ -42,7 +42,7 @@ from collections import Counter
 from typing import Any
 
 from review_tool.stores import StoreHandle
-from review_tool.tools.pii.corrections import CORRECTION
+from step_3_extract.corrections import CORRECTION
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG
 from review_tool.tools.plan.store import ItemNotFound, PlanStore
 from review_tool.tools.plan.views import claim_summary

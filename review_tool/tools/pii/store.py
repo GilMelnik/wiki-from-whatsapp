@@ -18,9 +18,11 @@ The queue is every review item in sections, the way the owner works through them
 (pending), removal kept (accepted), restored (restored or partial); by claim id within each.
 
 The store also writes the owner's corrections of a claim's wording (any claim, from the Plan
-tool's claim dialog; ``review_tool.tools.pii.corrections``), after a backup of the edited file.
-A privacy decision on a corrected claim is not undone here (that would put back the original
-text under the correction): the correction is undone first.
+tool's claim dialog; ``step_3_extract.corrections``), after a backup of the edited file.
+A privacy decision on a corrected claim (by hand or by the repair) is not undone here (that
+would put back the original text under the correction): the correction is undone first. A
+claim the repair rewrote with a contact detail is pending here like an extracted one; once
+decided, its marks are the repair's (``_correction.scrub``), not the original file's.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from review_tool.fs import iso_utc
-from review_tool.tools.pii import corrections
+from step_3_extract import corrections
 from step_3_extract.scrub import REDACTION_MARK, restore_scrubbed_text
 from utils.json_io import write_json_file
 from utils.reconcile import backup_file
@@ -185,8 +187,8 @@ class PiiReviewStore:
             raise ReviewConflict(f"Claim {claim_id} has not been reviewed yet; there is no decision to undo.")
         if claim.get(corrections.CORRECTION):
             raise ReviewConflict(
-                f"The text of claim {claim_id} was corrected by hand (in the Plan tool). Undo the "
-                "correction there first, then undo the privacy decision."
+                f"The text of claim {claim_id} was corrected by hand or by the repair (in the "
+                "Plan tool). Undo the correction there first, then undo the privacy decision."
             )
         original = self._originals.get(claim_id)
         if not original or not original.get("_redactions"):
@@ -211,7 +213,7 @@ class PiiReviewStore:
     def undo_correction(self, claim_id: str) -> dict[str, Any]:
         """Put back the wording a claim had before its first correction, and save."""
         claim = self._claim(claim_id)
-        corrections.undo(claim)
+        corrections.undo(claim, iso_utc(time.time()))
         self._save(CORRECTED_BY, backup=True)
         return corrections.correction_view(claim)
 
@@ -276,11 +278,19 @@ class PiiReviewStore:
         after = [other for other in pending if other > claim_id]
         return (after or pending or [claim_id])[0]
 
+    def _scrubbed(self, claim: dict[str, Any]) -> dict[str, Any]:
+        """Where a reviewed claim's marks came from: the repair's rewrite when its scrub
+        removed details (``_correction.scrub``), else the original file's claim."""
+        scrub = (claim.get(corrections.CORRECTION) or {}).get("scrub")
+        if scrub:
+            return {"claim_text": scrub["text"], "_redactions": scrub["redactions"]}
+        return self._originals.get(claim["claim_id"]) or {}
+
     def _redactions_of(self, claim: dict[str, Any]) -> list[dict[str, str]]:
-        """Pending: the claim's own redactions. Reviewed: what the original file scrubbed."""
+        """Pending: the claim's own redactions. Reviewed: what its scrub removed."""
         if claim.get("_redactions"):
             return claim["_redactions"]
-        return (self._originals.get(claim["claim_id"]) or {}).get("_redactions") or []
+        return self._scrubbed(claim).get("_redactions") or []
 
     def _row(self, claim: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -298,8 +308,8 @@ class PiiReviewStore:
         redactions = self._redactions_of(claim)
         original = self._originals.get(claim["claim_id"]) or {}
         # The scrubbed text the marks belong to: the claim's own while pending, the
-        # original file's once reviewed (by then the edited text may hold restored values).
-        scrubbed = text if status == PENDING else original.get("claim_text", "")
+        # scrub's once reviewed (by then the edited text may hold restored values).
+        scrubbed = text if status == PENDING else self._scrubbed(claim).get("claim_text", "")
         return {
             **self._row(claim),
             "thread_id": claim.get("thread_id"),
@@ -315,7 +325,8 @@ class PiiReviewStore:
             "segments": _segments(scrubbed, len(redactions)) if redactions else [],
             "marks_match": scrubbed.count(REDACTION_MARK) == len(redactions),
             "reviewed_at": claim.get("_pii_reviewed_at"),
-            "can_undo": status in REVIEWED and bool(original.get("_redactions")),
+            "can_undo": status in REVIEWED and bool(original.get("_redactions"))
+            and not claim.get(corrections.CORRECTION),
         }
 
     def _save(self, edited_by: str = EDITED_BY, *, backup: bool = False) -> None:

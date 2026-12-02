@@ -13,7 +13,7 @@ keeps the removal or restores the values (all, or some). Endpoints, under ``/api
   summary}`` (``next_id``: the next claim still to decide)
 - ``POST /claims/{claim_id}/undo``         → ``{claim, summary}``
 - ``POST /corrections/{claim_id}``         ``{text, entities: [name]}``: correct ANY claim's text
-  and entity names (the Plan tool's claim dialog; ``review_tool.tools.pii.corrections``) →
+  and entity names (the Plan tool's claim dialog; ``step_3_extract.corrections``) →
   ``{claim_id, claim_text, entities, correction}``
 - ``POST /corrections/{claim_id}/undo``    the wording before the first correction → the same
 
@@ -37,7 +37,7 @@ from review_tool.artifacts import ArtifactGraph
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.pii.context import ChatMessages, KnownContacts, with_context
-from review_tool.tools.pii.corrections import CorrectionRefused
+from step_3_extract.corrections import CorrectionRefused
 from review_tool.tools.pii.store import ClaimNotFound, Decision, PiiReviewStore, ReviewConflict
 
 CLAIMS_KEY = "claims"
