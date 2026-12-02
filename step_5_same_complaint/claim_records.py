@@ -4,7 +4,8 @@ joined on every call from the files people edit, never stored.
 Inputs:
 - the claims (C3; ``claims_edited.json`` when present, the copy the Privacy page edits);
 - the entities (``entities_edited.json`` when present). Claims listed in its
-  ``deleted_claims`` are dropped. A claim's canonical entities are recomputed from the entity
+  ``deleted_claims`` are dropped, and so are the claims the repair dropped (``_dropped``,
+  ``step_3_extract.corrections``): steps 5 to 11 never see them. A claim's canonical entities are recomputed from the entity
   members with ``step_4_entities.records.claim_entity_index`` (never the stored
   ``claim_entities``), so a hand edit on the Entities page shows at once;
 - step 3's private audit (who backed or disputed each claim); only counts leave it;
@@ -14,9 +15,9 @@ There is no output file on purpose: a derived copy could keep a detail the owner
 on the Privacy page, or entity ids the owner already merged.
 
 A record holds exactly ``RECORD_KEYS``:
-- ``short_id``: ``claim_records.short_id_prefix`` + the first ``short_id_hash_chars`` hex digits
-  of ``sha1(claim_id)``; on a collision the claim id is hashed again with a ``#<n>`` suffix, in
-  the order of the claims file. FROM STEP 5 ON A CLAIM IS NAMED BY ITS ``short_id`` ONLY.
+- ``short_id``: ``step_3_extract.short_ids`` (``claim_records.short_id_prefix`` + the first
+  ``short_id_hash_chars`` hex digits of ``sha1(claim_id)``, a ``#<n>`` suffix on a collision, in
+  the order of the claims file). FROM STEP 5 ON A CLAIM IS NAMED BY ITS ``short_id`` ONLY.
 - ``claim_id`` and ``thread_id`` hold WhatsApp message ids. They stay in the record for the
   review tool's own lookups and must NEVER reach a prompt, a page or the site.
 - ``entity_ids`` (canonical ids, sorted) and ``entity_names`` (``canonical_name`` per id, the
@@ -34,15 +35,15 @@ A record holds exactly ``RECORD_KEYS``:
 
 from __future__ import annotations
 
-import hashlib
 import logging
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from step_3_extract.corrections import DROPPED
+from step_3_extract.short_ids import file_short_ids
 from step_4_entities.records import claim_entity_index
-from utils.config import section
 from utils.file_lock import file_lock
 from utils.json_io import read_json_file, read_json_if_present, write_json_file
 from utils.paths import (
@@ -57,9 +58,6 @@ from utils.timestamps import utc_now
 
 logger = logging.getLogger(__name__)
 
-CLAIM_RECORDS_CONFIG = section("claim_records")
-SHORT_ID_PREFIX = str(CLAIM_RECORDS_CONFIG["short_id_prefix"])
-SHORT_ID_HASH_CHARS = int(CLAIM_RECORDS_CONFIG["short_id_hash_chars"])
 RECORD_KEYS = (
     "short_id", "claim_id", "thread_id", "claim_text", "stance", "first_date", "last_date",
     "participant_count", "entity_ids", "entity_names", "supporter_count", "opposer_count",
@@ -99,30 +97,6 @@ class ClaimSources:
             "contradictions": self.contradictions,
         }
         return {role: path for role, path in files.items() if path.is_file()}
-
-
-def allocate_short_id(claim_id: str, used: Collection[str]) -> str:
-    """The short id of ``claim_id`` that is not in ``used`` (see the module docstring)."""
-
-    key, attempt = claim_id, 0
-    while True:
-        digest = hashlib.sha1(key.encode("utf-8")).hexdigest()
-        short_id = SHORT_ID_PREFIX + digest[:SHORT_ID_HASH_CHARS]
-        if short_id not in used:
-            return short_id
-        attempt += 1
-        key = f"{claim_id}#{attempt}"
-
-
-def short_ids(claim_ids: Iterable[str]) -> dict[str, str]:
-    """``claim_id -> short_id`` for claims in file order (a collision suffixes the later one)."""
-
-    out: dict[str, str] = {}
-    used: set[str] = set()
-    for claim_id in claim_ids:
-        out[claim_id] = allocate_short_id(claim_id, used)
-        used.add(out[claim_id])
-    return out
 
 
 def _latest_sides(events: Iterable[tuple[str, str, str]]) -> dict[str, bool]:
@@ -255,7 +229,10 @@ def load_claim_records(sources: ClaimSources = ClaimSources()) -> list[Record]:
     entities = read_json_file(entities_path) if entities_path.is_file() else {}
     deleted = set(entities.get("deleted_claims") or [])
     payload = read_json_file(sources.claims or resolve_claims_path())
-    claims = {c["claim_id"]: c for c in payload.get("claims") or [] if c["claim_id"] not in deleted}
+    # Short ids before the repair's drops are left out: a drop changes no other claim's id.
+    short = file_short_ids(payload.get("claims") or [], deleted)
+    claims = {c["claim_id"]: c for c in payload.get("claims") or []
+              if c["claim_id"] in short and not c.get(DROPPED)}
     if not sources.audit.is_file():
         raise FileNotFoundError(
             f"the claim records need the private audit {sources.audit} (who backed / disputed "
@@ -265,7 +242,6 @@ def load_claim_records(sources: ClaimSources = ClaimSources()) -> list[Record]:
     entity_list = entities.get("entities") or []
     entity_index = claim_entity_index(entity_list, deleted_claims=deleted)
     names = {e["entity_id"]: e.get("canonical_name") or e["entity_id"] for e in entity_list}
-    short = short_ids(claims)
     links = counter_links(claims)
     contradicts = {short[c]: {short[o] for o in others} for c, others in links.items()}
     for a, b in load_manual_pairs(sources.contradictions):

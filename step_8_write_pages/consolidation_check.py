@@ -40,11 +40,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from step_5_same_complaint.claim_records import (
-    SHORT_ID_PREFIX,
-    ClaimSources,
-    load_claim_records,
-)
+from step_3_extract.short_ids import SHORT_ID_PREFIX
+from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_8_write_pages.checks import (
     CITATION,
     cited_ids,
