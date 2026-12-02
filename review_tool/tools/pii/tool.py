@@ -14,8 +14,11 @@ keeps the removal or restores the values (all, or some). Endpoints, under ``/api
 - ``POST /claims/{claim_id}/undo``         → ``{claim, summary}``
 - ``POST /corrections/{claim_id}``         ``{text, entities: [name]}``: correct ANY claim's text
   and entity names (the Plan tool's claim dialog; ``step_3_extract.corrections``) →
-  ``{claim_id, claim_text, entities, correction}``
-- ``POST /corrections/{claim_id}/undo``    the wording before the first correction → the same
+  ``{claim_id, claim_text, entities, correction, dropped}``
+- ``POST /corrections/{claim_id}/undo``    the wording before the first correction (by hand or
+  by the claim repair; undoing a repair is final) → the same
+- ``POST /corrections/{claim_id}/restore`` a claim the claim repair dropped brought back (final)
+  → the same, with ``dropped`` ``None``
 
 Unknown claim → 404; a change that does not fit the claim's state (a refused correction too) → 409;
 missing claims file → 409; claims file locked by a step → 423. The chat export and the entities are read when
@@ -85,6 +88,7 @@ class PiiTool:
         router.add_api_route("/claims/{claim_id}/undo", self.undo, methods=["POST"])
         router.add_api_route("/corrections/{claim_id}", self.correct, methods=["POST"])
         router.add_api_route("/corrections/{claim_id}/undo", self.undo_correction, methods=["POST"])
+        router.add_api_route("/corrections/{claim_id}/restore", self.restore, methods=["POST"])
         self.spec = ToolSpec(
             name=self.NAME, title=self.TITLE, router=router, reads=self.READS, writes=self.WRITES
         )
@@ -116,6 +120,10 @@ class PiiTool:
     def undo_correction(self, claim_id: str) -> dict[str, Any]:
         with _as_http_errors(), self._handle.mutate() as store:
             return store.undo_correction(claim_id)
+
+    def restore(self, claim_id: str) -> dict[str, Any]:
+        with _as_http_errors(), self._handle.mutate() as store:
+            return store.restore(claim_id)
 
 
 @contextmanager

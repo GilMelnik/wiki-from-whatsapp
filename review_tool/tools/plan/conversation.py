@@ -5,8 +5,10 @@
 - ``claim``: the record's text, stance, dates and counts, the entity names as step 3 wrote them
   (``entities``, C3) and as step 4 filed them (``entity_names``), the ids of the messages it
   rests on (``supporting_message_ids``) and of those that oppose it (``opposing_message_ids``),
-  ``claim_id`` / ``thread_id`` (they only open the conversation on this site), the owner's
-  ``correction`` (``_correction``, ``None`` when the wording is step 3's) and
+  ``claim_id`` / ``thread_id`` (they only open the conversation on this site), the
+  ``correction`` (``_correction``: by hand or by the claim repair; ``None`` when the wording is
+  step 3's), ``dropped`` (``_dropped``: the claim repair dropped it; such a claim is no claim
+  record, it is found by its short id in the claims file and shown on no page) and
   ``privacy_pending`` (contact details still wait for a decision on the Privacy page: the claim
   cannot be corrected yet);
 - ``row``: where the claim is now, as the claim lists show it (``AssignmentView.row``);
@@ -42,8 +44,9 @@ from collections import Counter
 from typing import Any
 
 from review_tool.stores import StoreHandle
-from step_3_extract.corrections import CORRECTION
+from step_3_extract.corrections import CORRECTION, DROPPED
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG
+from review_tool.tools.plan.repaired import dropped_claims
 from review_tool.tools.plan.store import ItemNotFound, PlanStore
 from review_tool.tools.plan.views import claim_summary
 from review_tool.tools.threads.operations import UnknownItem
@@ -82,7 +85,15 @@ class ClaimConversation:
         records = self.store.claims or {}
         record = records.get(short_id)
         if record is None:
-            raise ItemNotFound(f"There is no claim {short_id} (any more).")
+            dropped = dropped_claims(self.store).get(short_id)
+            if dropped is None:
+                raise ItemNotFound(f"There is no claim {short_id} (any more).")
+            # A claim the repair dropped is no record: shown from the claims file, on no page.
+            record = {**{key: dropped.get(key) for key in CLAIM_FIELDS}, "short_id": short_id,
+                      "entity_names": [], "entity_ids": []}
+            row = {**claim_summary(record), "record": False, "repair_dropped": True}
+        else:
+            row = self._row(short_id)
         raw = self.store.raw_claims.get(record["claim_id"], {})
         claim = {
             **{key: record[key] for key in CLAIM_FIELDS},
@@ -90,21 +101,24 @@ class ClaimConversation:
             "supporting_message_ids": _message_ids(raw, "supporting_message_ids"),
             "opposing_message_ids": _message_ids(raw, "opposing_message_ids"),
             "correction": raw.get(CORRECTION),
+            "dropped": raw.get(DROPPED),
             "privacy_pending": bool(raw.get("_redactions")),
         }
         conversation, problem, elsewhere = self._conversation(claim)
         siblings = [self._row(other) for other, sibling in records.items()
                     if sibling["thread_id"] == record["thread_id"] and other != short_id]
-        return {"claim": claim, "row": self._row(short_id), "conversation": conversation,
+        corrected = claim["correction"] and not claim["dropped"]
+        return {"claim": claim, "row": row, "conversation": conversation,
                 "problem": problem, "elsewhere": elsewhere, "siblings": siblings,
                 "excerpt": EXCERPT,
-                "next_run": self._next_run(record, raw) if claim["correction"] else None}
+                "next_run": self._next_run(record, raw) if corrected else None}
 
     def _row(self, short_id: str) -> dict[str, Any]:
         if self.view is not None:
             return self.view.row(short_id)
         return {**claim_summary(self.store.claims[short_id]), "record": False,
-                "corrected": short_id in self.store.corrected}
+                "corrected": short_id in self.store.corrected,
+                "repaired": short_id in self.store.repaired}
 
     # --- what the next runs do with a corrected claim ------------------------------
 

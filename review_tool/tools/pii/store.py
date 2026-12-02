@@ -210,8 +210,16 @@ class PiiReviewStore:
         self._save(CORRECTED_BY, backup=True)
         return corrections.correction_view(claim)
 
+    def restore(self, claim_id: str) -> dict[str, Any]:
+        """Bring back a claim the repair dropped (final: no later repair touches it), and save."""
+        claim = self._claim(claim_id)
+        corrections.restore(claim, iso_utc(time.time()))
+        self._save(CORRECTED_BY, backup=True)
+        return corrections.correction_view(claim)
+
     def undo_correction(self, claim_id: str) -> dict[str, Any]:
-        """Put back the wording a claim had before its first correction, and save."""
+        """Put back the wording a claim had before its first correction (by hand or by the
+        repair; undoing a repair's rewrite is final), and save."""
         claim = self._claim(claim_id)
         corrections.undo(claim, iso_utc(time.time()))
         self._save(CORRECTED_BY, backup=True)

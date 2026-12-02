@@ -24,7 +24,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from step_3_extract.corrections import CORRECTION
+from step_3_extract.corrections import by_repair, hand_corrected
 from review_tool.tools.plan import proposals as decisions
 from review_tool.tools.plan.assignment_views import REVIEW_CONFIG, AssignmentView
 from review_tool.tools.plan.change_sets import APPLIED, PENDING, ChangeSetFile
@@ -154,10 +154,17 @@ class PlanStore:
 
     @property
     def corrected(self) -> frozenset[str]:
-        """The short ids of the claims whose wording the owner corrected (``_correction``)."""
+        """The short ids of the claims whose wording the owner corrected by hand."""
 
         return frozenset(sid for sid, record in (self.claims or {}).items()
-                         if CORRECTION in self.raw_claims.get(record["claim_id"], {}))
+                         if hand_corrected(self.raw_claims.get(record["claim_id"], {})))
+
+    @property
+    def repaired(self) -> frozenset[str]:
+        """The short ids of the claims whose wording is the repair's rewrite."""
+
+        return frozenset(sid for sid, record in (self.claims or {}).items()
+                         if by_repair(self.raw_claims.get(record["claim_id"], {})))
 
     def _latest(self) -> UndoEntry | None:
         return self.history.latest(self.plan, self.assignments.fingerprint)
@@ -170,7 +177,7 @@ class PlanStore:
         self.assignments.require()
         if self._view is None:
             self._view = AssignmentView(self.plan, self.assignments.data, self.claims,
-                                        self.withheld, self.corrected)
+                                        self.withheld, self.corrected, self.repaired)
         return self._view
 
     def overview(self) -> dict[str, Any]:
