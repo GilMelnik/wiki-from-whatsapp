@@ -3,6 +3,7 @@ import { DETAILS_TAB, CLAIMS_TAB, isAssignmentRow } from "./assign.js";
 import { isChangeSetRow } from "./changeSets.js";
 import { ENTITY_TAGS_ID } from "./entityTags.js";
 import { SUGGESTIONS_ID } from "./moveSuggestions.js";
+import { REPAIRED_ID } from "./repairedClaims.js";
 import { reorderOp } from "./plan.js";
 
 // Side column: what can be done with the selected item, each with its key; for a proposal of
@@ -96,6 +97,7 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
   const tagsRow = !labelsView && selectedId === ENTITY_TAGS_ID;
   const setsRow = !labelsView && isChangeSetRow(selectedId);
   const suggestionsRow = !labelsView && selectedId === SUGGESTIONS_ID;
+  const repairedRow = !labelsView && selectedId === REPAIRED_ID;
   const itemClaims = (kind === "page" || kind === "label") && tab === CLAIMS_TAB;
   return (
     <Panel
@@ -146,7 +148,14 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
             its group.
           </p>
         )}
-        {!kind && !special && !proposal && !tagsRow && !setsRow && !suggestionsRow && (
+        {repairedRow && (
+          <p className="text-slate-500">
+            Read each repaired claim in the main column, with “Conversation” when in doubt. “Undo the repair” and “Restore”
+            are saved at once and are final: the repair never touches that claim again. A rewritten claim is placed again
+            by the assignment step's next run, unless you placed it by hand.
+          </p>
+        )}
+        {!kind && !special && !proposal && !tagsRow && !setsRow && !suggestionsRow && !repairedRow && (
           <p className="text-slate-500">
             Select a page, category or label in the list (<Kbd>j</Kbd> / <Kbd>k</Kbd>). Text changes are saved at once;
             changes to the structure or a scope open a window that first shows what will disappear, what will be redirected

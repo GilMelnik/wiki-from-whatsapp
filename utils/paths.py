@@ -94,6 +94,9 @@ AUDIT_PATH = AUDIT_DIR / "claims_audit.json"
 # The owner's table of tagged group members: who is a provider, under which public name
 # (private, hand-made in the review site's Tagged members page; ``step_3_extract.tagged``).
 TAGGED_MEMBERS_PATH = step_path(STEP_3, "tagged_members.json")
+# The repair's stored answers (``step_3_extract.repair``): per conversation what was asked
+# and per claim the model's verdict; applied to ``claims_edited.json`` by ``--apply``.
+CLAIM_REPAIR_PATH = step_path(STEP_3, section("repair")["answers_file"])
 
 # -------------------------------------------------------------- step 4 entities
 ENTITIES_SEED_PATH = step_path(STEP_4, "entities_seed.json")

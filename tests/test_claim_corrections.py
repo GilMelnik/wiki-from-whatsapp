@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from review_tool.tools.pii.corrections import CORRECTION, clean_names
+from step_3_extract.corrections import CORRECTION, clean_names
 from review_tool.tools.pii.store import PiiReviewStore
 from tests.plan_fixtures import short_id_of
 from tests.review_tool_support import locked_elsewhere

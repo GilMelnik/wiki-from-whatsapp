@@ -11,15 +11,14 @@ from typing import Any
 
 import pytest
 
-from step_5_same_complaint import claim_records
+from step_3_extract import short_ids as short_id_module
+from step_3_extract.short_ids import allocate_short_id, short_ids
 from step_5_same_complaint.claim_records import (
     RECORD_KEYS,
     ClaimSources,
     add_manual_contradiction,
-    allocate_short_id,
     load_claim_records,
     people,
-    short_ids,
 )
 from tests.claim_fixtures import (
     claim_record,
@@ -32,7 +31,7 @@ from utils.paths import CLAIMS, ENTITIES
 
 
 def _sha(text: str) -> str:
-    return claim_records.SHORT_ID_PREFIX + hashlib.sha1(text.encode()).hexdigest()[:8]
+    return short_id_module.SHORT_ID_PREFIX + hashlib.sha1(text.encode()).hexdigest()[:8]
 
 
 def _claim(claim_id: str, **extra: Any) -> dict[str, Any]:
@@ -122,13 +121,13 @@ def test_the_short_id_is_stable_and_a_collision_takes_a_suffix(
     assert allocate_short_id("t-SECRET-1-abc", ()) == _sha("t-SECRET-1-abc")
     assert allocate_short_id("x", {_sha("x")}) == _sha("x#1")
     assert allocate_short_id("x", {_sha("x"), _sha("x#1")}) == _sha("x#2")
-    monkeypatch.setattr(claim_records, "SHORT_ID_HASH_CHARS", 1)
+    monkeypatch.setattr(short_id_module, "SHORT_ID_HASH_CHARS", 1)
     first_char = {f"c{k}": hashlib.sha1(f"c{k}".encode()).hexdigest()[0] for k in range(40)}
     a, b = next(
         (x, y) for x in first_char for y in first_char if x < y and first_char[x] == first_char[y]
     )
     ids = short_ids([b, a])
-    assert ids[b] == claim_records.SHORT_ID_PREFIX + first_char[b]  # earlier in the file: plain
+    assert ids[b] == short_id_module.SHORT_ID_PREFIX + first_char[b]  # earlier in the file: plain
     assert ids[a] == allocate_short_id(a, {ids[b]}) != ids[b]
     loaded = load_claim_records(_write(tmp_path, [_claim(b, counters=[a]), _claim(a)]))
     assert [(r["short_id"], r["contradicts"]) for r in loaded] == [

@@ -42,7 +42,11 @@ the rows mark as withheld from the wiki). Endpoints, under
   (``move_suggestions``; the file is optional and read on every call)
 - ``GET  /claims/{short_id}/conversation``  one claim in its conversation: the claim, where it
   is, the conversation's messages, the other claims step 3 wrote from it (``conversation``;
-  the conversations are read through the Conversations tool's store, only when asked)
+  the conversations are read through the Conversations tool's store, only when asked); a claim
+  the repair dropped opens too
+- ``GET  /repaired?kind=rewritten|dropped&fault&offset&limit``  what the claim repair changed:
+  one page of its rewrites or of its drops, with both counts and the counts per fault
+  (``repaired``; undo and restore are the Privacy tool's routes, the claims file's one writer)
 
 Unknown page / label / proposal → 404; a change that breaks the plan's rules, a move or a
 decision that does not fit (or nothing to undo) → 409 in English; missing plan, or no
@@ -73,6 +77,7 @@ from review_tool.tools.plan.entity_tags import EntityTagsView, TagDecision
 from review_tool.tools.plan.history import PlanHistory
 from review_tool.tools.plan.move_suggestions import MoveSuggestionDesk, MoveSuggestionsFile
 from review_tool.tools.plan.proposals import PENDING, REJECTED
+from review_tool.tools.plan.repaired import Kind, RepairedClaims
 from review_tool.tools.plan.store import ItemNotFound, PlanConflict, PlanStore
 from review_tool.tools.threads.gold_windows import GoldWindows
 from review_tool.tools.threads.store import ThreadsStore
@@ -160,6 +165,7 @@ class PlanTool:
             ("/change-sets", self.change_sets),
             ("/change-sets/{set_id}", self.change_set),
             ("/move-suggestions", self.move_suggestions),
+            ("/repaired", self.repaired),
             ("/claims/{short_id}/conversation", self.conversation),
         ):
             router.add_api_route(path, endpoint, methods=["GET"])
@@ -280,6 +286,16 @@ class PlanTool:
     def restore_move(self, group_id: str, claim: str) -> dict[str, Any]:
         with _as_http_errors(), self._handle.mutate() as store:
             return MoveSuggestionDesk(store, self._suggestions).decide(group_id, claim, dismiss=False)
+
+    def repaired(
+        self,
+        kind: Kind,
+        fault: str | None = None,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(REVIEW_CONFIG["claims_page_size"], ge=1,
+                           le=REVIEW_CONFIG["max_claims_page_size"]),
+    ) -> dict[str, Any]:
+        return RepairedClaims(self._handle.get()).listing(kind, fault or None, offset, limit)
 
 
 @contextmanager

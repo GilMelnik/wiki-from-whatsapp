@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from review_tool.tools.pii.corrections import CORRECTION
+from step_3_extract.corrections import CORRECTION
 from review_tool.tools.pii.store import PiiReviewStore
 from step_4_entities.records import claim_entity_index
 from step_4_entities.run import run as run_entities

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from step_5_same_complaint.claim_records import SHORT_ID_PREFIX
+from step_3_extract.short_ids import SHORT_ID_PREFIX
 from step_8_write_pages.consolidation_check import (
     ConsolidationCheck,
     Measures,

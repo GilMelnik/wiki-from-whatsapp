@@ -7,7 +7,7 @@ import { warningsFor } from "./plan.js";
 
 // Rows of the list column: the tree (indented by depth, with the proposed changes on top (every
 // set under them while one is open), the assignment lists and, under the proposals, each
-// proposal still to decide, the suggested moves, then the entity tags) and the labels (grouped by kind). A row
+// proposal still to decide, the suggested moves, the repaired claims, then the entity tags) and the labels (grouped by kind). A row
 // carries only what calls for a look: "New" / "Edited", a mark when a warning names it, the
 // size of a to-do list. Ids are in the tooltip.
 
@@ -103,6 +103,17 @@ function SuggestionsRow({ item }) {
   );
 }
 
+function RepairedRow({ item }) {
+  return (
+    <span className="flex items-center gap-2 text-slate-700">
+      <span>Repaired claims</span>
+      <span className="ms-auto text-xs text-slate-500" title="Claims the claim repair rewrote · dropped">
+        {formatCount(item.rewritten)} · {formatCount(item.dropped)}
+      </span>
+    </span>
+  );
+}
+
 function ChangeSetRow({ item }) {
   const { status } = item.item;
   return (
@@ -120,6 +131,7 @@ export function TreeRow({ overview, item }) {
   if (ASSIGNMENT_ROWS[item.kind]) return <AssignmentRow overview={overview} item={item} />;
   if (item.kind === "entity_tags") return <EntityTagsRow item={item} />;
   if (item.kind === "move_suggestions") return <SuggestionsRow item={item} />;
+  if (item.kind === "repaired_claims") return <RepairedRow item={item} />;
   if (item.kind === "proposal") return <ProposalRow item={item} />;
   if (item.kind === "overview") return <span className="font-semibold">Plan overview</span>;
   const isPage = item.kind === "page";

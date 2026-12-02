@@ -32,7 +32,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from step_5_same_complaint.claim_records import SHORT_ID_PREFIX
+from step_3_extract.short_ids import SHORT_ID_PREFIX
 from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, Record
 from step_8_write_pages.points import (
     Statement,

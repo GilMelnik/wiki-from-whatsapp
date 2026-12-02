@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Any
 
 from step_4_entities.records import claim_entity_index
+from step_3_extract.short_ids import allocate_short_id
 from step_5_same_complaint.claim_records import (
     RECORD_KEYS,
     ClaimSources,
     Record,
-    allocate_short_id,
     load_claim_records,
 )
 from utils.json_io import write_json_file

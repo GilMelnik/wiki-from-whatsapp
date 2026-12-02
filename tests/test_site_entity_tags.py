@@ -12,11 +12,8 @@ from typing import Any
 import pytest
 import yaml
 
-from step_5_same_complaint.claim_records import (
-    SHORT_ID_HASH_CHARS,
-    SHORT_ID_PREFIX,
-    Record,
-)
+from step_3_extract.short_ids import SHORT_ID_HASH_CHARS, SHORT_ID_PREFIX
+from step_5_same_complaint.claim_records import Record
 from step_11_site.entity_tags import TAG, TAG_KIND, TAGS_CONFIG
 from tests.claim_fixtures import claim_record
 from tests.schema_check import schema_errors

@@ -54,7 +54,17 @@ export function CorrectedBadge({ className = "" }) {
   );
 }
 
+/** The mark of a claim whose wording the claim repair rewrote. */
+export function RepairedBadge({ className = "" }) {
+  return (
+    <span className={`badge bg-violet-100 text-violet-800 ${className}`} title="Its text or entity names were rewritten by the claim repair, from its conversation">
+      Repaired
+    </span>
+  );
+}
+
 function Placement({ row, overview }) {
+  if (row?.repair_dropped) return <span className="badge badge-rose">Dropped by the claim repair: on no page</span>;
   const { text, pages } = placement(row);
   return (
     <span>
@@ -66,6 +76,7 @@ function Placement({ row, overview }) {
         ))}
       {row?.manual && <span className="badge badge-sky ms-2">Manual</span>}
       {row?.corrected && <CorrectedBadge className="ms-2" />}
+      {row?.repaired && <RepairedBadge className="ms-2" />}
       {row?.withheld && <span className="badge badge-amber ms-2">Withheld from the wiki</span>}
     </span>
   );
