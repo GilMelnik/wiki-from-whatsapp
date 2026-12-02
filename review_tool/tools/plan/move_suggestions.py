@@ -14,7 +14,8 @@ The file (2-space JSON)::
     ]}
 
 ``claim`` is a claim's short id, listed once in the whole file; ``page_id`` a page of the plan,
-or ``null`` for "leave it on no page" (shown with its note; nothing to accept). Whoever writes
+or ``null`` for "leave it on no page" (shown with its note; nothing to accept; the view can
+hide these). Whoever writes
 the file writes everything except a move's ``"status": "dismissed"``, which only the tool
 writes (and removes again on "restore"). A key the model does not know is refused, so a typo
 never goes unnoticed.
@@ -23,13 +24,16 @@ What a move is now is worked out on every read, against the plan and the assignm
 store (nothing else is stored): ``dismissed`` (the tool wrote it), ``unusable`` (the claim is
 no longer among the claims or has no assignment yet, or the page is not in the plan, merges
 followed), ``moved`` (the claim's record is pinned by hand with the suggested page as its
-primary page), else ``waiting``. Accepting a move is the tool's ordinary claim move
-(``POST /assignments/edit`` with ``set_primary``), so its undo is the tool's undo.
+primary page; for "leave it on no page": pinned by hand off every page), ``placed`` (the record
+is pinned by hand another way: the owner decided where the claim goes, whenever they did, so
+there is nothing left to decide), else ``waiting``. Accepting a move is the tool's ordinary
+claim move (``POST /assignments/edit`` with ``set_primary``), so its undo is the tool's undo;
+an undo or an "unpin" of a hand placement makes the move wait again.
 
 Endpoints, under ``/api/plan``:
 
 - ``GET  /move-suggestions``  ``{file, exists, problem, waiting, groups: [{id, title, why,
-  counts: {waiting, moved, dismissed, unusable}, moves: [{claim, page_id, page, note, status,
+  counts: {waiting, moved, placed, dismissed, unusable}, moves: [{claim, page_id, page, note, status,
   reason, row}]}]}``: ``page_id`` as written, ``page`` (``{id, title_he}``) the page it names in
   the plan now, ``reason`` why an unusable move cannot be used, ``row`` the claim as the claim
   lists show it (``AssignmentView.row``); ``problem``: why the file (or the assignments) cannot
@@ -40,7 +44,8 @@ Checking the file without the server (logs to the step 7 log)::
 
     python -m review_tool.tools.plan.move_suggestions [FILE]
 
-Per group, how many moves wait, are moved, are dismissed or cannot be used, with the reason for
+Per group, how many moves wait, are moved, are of a claim placed by hand another way, are
+dismissed or cannot be used, with the reason for
 each that cannot (short ids and page ids only). Exit status 1 when the file cannot be read or a
 move that is not dismissed cannot be used.
 """
@@ -75,8 +80,11 @@ from utils.reconcile import backup_file
 
 logger = logging.getLogger(__name__)
 
-WAITING, MOVED, DISMISSED, UNUSABLE = "waiting", "moved", "dismissed", "unusable"
-STATES = (WAITING, MOVED, DISMISSED, UNUSABLE)
+WAITING, MOVED, PLACED, DISMISSED, UNUSABLE = "waiting", "moved", "placed", "dismissed", "unusable"
+STATES = (WAITING, MOVED, PLACED, DISMISSED, UNUSABLE)
+# Why a move that is already decided cannot be dismissed, by what it is now.
+DECIDED = {DISMISSED: "was already dismissed", MOVED: "was already moved",
+           PLACED: "is of a claim you already placed by hand"}
 LEAD = "The suggested moves cannot be read:"
 
 
@@ -221,8 +229,8 @@ class MoveSuggestionDesk:
             status = DISMISSED
         elif reason:
             status = UNUSABLE
-        elif page and record.get(MANUAL) and record["pages"][:1] == [page_id]:
-            status = MOVED
+        elif record.get(MANUAL):
+            status = MOVED if record["pages"][:1] == ([page_id] if page_id else []) else PLACED
         else:
             status = WAITING
         return {"claim": move.claim, "page_id": move.page_id,
@@ -259,8 +267,8 @@ class MoveSuggestionDesk:
         if move is None:
             raise ItemNotFound(f"The group {group_id} suggests no move for the claim {claim}.")
         status = self._move(move)["status"]
-        if dismiss and status in (DISMISSED, MOVED):
-            raise PlanConflict(f"The suggested move of the claim {claim} was already {status}, so "
+        if dismiss and status in DECIDED:
+            raise PlanConflict(f"The suggested move of the claim {claim} {DECIDED[status]}, so "
                                "there is nothing to dismiss.")
         if not dismiss and status != DISMISSED:
             raise PlanConflict(f"The suggested move of the claim {claim} is not dismissed, so there "
@@ -278,7 +286,8 @@ def _report(group: dict[str, Any]) -> int:
 
     counts = group["counts"]
     logger.info(f"{group['id']} {group['title']!r}: {counts[WAITING]} waiting, {counts[MOVED]} "
-                f"moved, {counts[DISMISSED]} dismissed, {counts[UNUSABLE]} cannot be used")
+                f"moved, {counts[PLACED]} placed by hand another way, {counts[DISMISSED]} dismissed, "
+                f"{counts[UNUSABLE]} cannot be used")
     for move in group["moves"]:
         if move["status"] == UNUSABLE:
             logger.warning(f"{group['id']} {move['claim']}: {move['reason']}")

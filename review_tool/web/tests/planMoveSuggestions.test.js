@@ -5,7 +5,10 @@ import {
   canMoveThere,
   decisionPath,
   decisionText,
+  leaveOutCount,
+  leavesOut,
   movesByState,
+  openMoves,
   savedClaimCount,
   savesByPage,
   SUGGESTIONS_ID,
@@ -24,6 +27,8 @@ const GROUP = {
     move("g-aaaaaaa5", "waiting", "costs"),
     move("g-aaaaaaa6", "dismissed", "costs"),
     { ...move("g-aaaaaaa7", "unusable", "gone"), page: null },
+    move("g-aaaaaaa8", "placed", "costs"),
+    move("g-aaaaaaa9", "dismissed", null),
   ],
 };
 
@@ -40,13 +45,28 @@ test("a group's moves by what they are now, file order kept", () => {
   const by = movesByState(GROUP);
   assert.deepEqual(by.waiting.map((m) => m.claim), ["g-aaaaaaa1", "g-aaaaaaa2", "g-aaaaaaa3", "g-aaaaaaa5"]);
   assert.deepEqual(by.moved.map((m) => m.claim), ["g-aaaaaaa4"]);
-  assert.deepEqual(by.dismissed.map((m) => m.claim), ["g-aaaaaaa6"]);
+  assert.deepEqual(by.placed.map((m) => m.claim), ["g-aaaaaaa8"]);
+  assert.deepEqual(by.dismissed.map((m) => m.claim), ["g-aaaaaaa6", "g-aaaaaaa9"]);
   assert.deepEqual(by.unusable.map((m) => m.claim), ["g-aaaaaaa7"]);
-  assert.deepEqual(movesByState({ moves: [] }), { waiting: [], moved: [], dismissed: [], unusable: [] });
+  assert.deepEqual(movesByState({ moves: [] }), { waiting: [], moved: [], placed: [], dismissed: [], unusable: [] });
+});
+
+test("the moves still to decide, with the suggestions to leave a claim on no page hidden or not", () => {
+  assert.deepEqual(GROUP.moves.filter(leavesOut).map((m) => m.claim), ["g-aaaaaaa3", "g-aaaaaaa9"]);
+  const all = openMoves(GROUP, false);
+  assert.deepEqual(all.shown.map((m) => m.claim), ["g-aaaaaaa1", "g-aaaaaaa2", "g-aaaaaaa3", "g-aaaaaaa5", "g-aaaaaaa7"]);
+  assert.equal(all.hidden, 0);
+  const some = openMoves(GROUP, true);
+  assert.deepEqual(some.shown.map((m) => m.claim), ["g-aaaaaaa1", "g-aaaaaaa2", "g-aaaaaaa5", "g-aaaaaaa7"]);
+  assert.equal(some.hidden, 1);
+  assert.deepEqual(openMoves({ moves: [move("g-b", "waiting", null)] }, true), { shown: [], hidden: 1 });
+  // Only the ones that wait count: a dismissed one is decided already.
+  assert.equal(leaveOutCount({ groups: [GROUP, { moves: [move("g-c", "waiting", null)] }] }), 2);
+  assert.equal(leaveOutCount(undefined), 0);
 });
 
 test("only a waiting move that names a page can be moved there", () => {
-  assert.deepEqual(GROUP.moves.map(canMoveThere), [true, true, false, false, true, false, false]);
+  assert.deepEqual(GROUP.moves.map(canMoveThere), [true, true, false, false, true, false, false, false, false]);
 });
 
 test("move all as suggested: one save per target page, the waiting moves that name a page", () => {

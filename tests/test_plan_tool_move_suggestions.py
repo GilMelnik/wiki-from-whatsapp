@@ -97,7 +97,7 @@ def test_the_listing_shows_every_kind_of_move(setup: SuggestionsSetup) -> None:
     assert listing["problem"] is None and listing["exists"] is True and listing["waiting"] == 1
     first = next(g for g in listing["groups"] if g["id"] == "ms-01")
     assert (first["title"], first["why"]) == ("Group ms-01", "Because.")
-    assert first["counts"] == {"waiting": 1, "moved": 1, "dismissed": 1, "unusable": 0}
+    assert first["counts"] == {"waiting": 1, "moved": 1, "placed": 0, "dismissed": 1, "unusable": 0}
     moves = moves_of(listing, "ms-01")
     merged = moves[short_id_of(3)]  # the page was merged away: its survivor is suggested
     assert merged["status"] == "waiting" and merged["page_id"] == "hospital"
@@ -116,12 +116,34 @@ def test_the_listing_shows_every_kind_of_move(setup: SuggestionsSetup) -> None:
     assert unusable[short_id_of(2)]["row"]["pages"] == ["clinics"]
 
 
-def test_a_move_placed_elsewhere_still_waits_and_says_where_it_is(setup: SuggestionsSetup) -> None:
+def test_a_claim_placed_by_hand_another_way_is_decided_and_says_where_it_is(
+        setup: SuggestionsSetup) -> None:
     setup.write(group("ms-01", WAITING_MOVES))
     set_primary(setup, short_id_of(3), "agencies")  # by hand, but not where suggested
-    move = moves_of(setup.listing(), "ms-01")[short_id_of(3)]
-    assert move["status"] == "waiting"
-    assert move["row"]["pages"] == ["agencies"] and move["row"]["manual"] is True
+    set_primary(setup, short_id_of(7), "costs")  # by hand, though "leave it on no page" was suggested
+    listing = setup.listing()
+    moves = moves_of(listing, "ms-01")
+    assert moves[short_id_of(3)]["status"] == moves[short_id_of(7)]["status"] == "placed"
+    assert moves[short_id_of(3)]["row"]["pages"] == ["agencies"]
+    assert moves[short_id_of(3)]["row"]["manual"] is True
+    assert listing["groups"][0]["counts"] == {"waiting": 1, "moved": 0, "placed": 2, "dismissed": 0,
+                                              "unusable": 0}
+    assert listing["waiting"] == 1
+    response = setup.client.post(f"/api/plan/move-suggestions/ms-01/{short_id_of(3)}/dismiss")
+    assert response.status_code == 409 and "already placed by hand" in response.json()["detail"]
+    setup.post("/undo")  # the hand placement of claim 7 is taken back: its move waits again
+    assert moves_of(setup.listing(), "ms-01")[short_id_of(7)]["status"] == "waiting"
+
+
+def test_leave_it_on_no_page_is_done_when_the_claim_is_taken_off_every_page_by_hand(
+        setup: SuggestionsSetup) -> None:
+    setup.write(group("ms-01", [{"claim": short_id_of(0), "page_id": None},
+                                {"claim": short_id_of(2), "page_id": "costs"}]))
+    assert {move["status"] for move in moves_of(setup.listing(), "ms-01").values()} == {"waiting"}
+    setup.edit([short_id_of(0), short_id_of(2)], {"action": "unplace"})
+    moves = moves_of(setup.listing(), "ms-01")
+    assert moves[short_id_of(0)]["status"] == "moved"  # as suggested: on no page, by hand
+    assert moves[short_id_of(2)]["status"] == "placed"  # by hand, but not where suggested
 
 
 def test_accepting_is_the_ordinary_claim_move_and_undo_makes_it_wait_again(setup: SuggestionsSetup) -> None:
@@ -224,7 +246,8 @@ def test_the_check_command(setup: SuggestionsSetup, monkeypatch: pytest.MonkeyPa
     set_primary(setup, short_id_of(0), "costs")
     caplog.clear()
     assert move_suggestions.main([str(setup.path)]) == 0
-    assert "ms-01 'Group ms-01': 2 waiting, 1 moved, 0 dismissed, 0 cannot be used" in caplog.text
+    assert ("ms-01 'Group ms-01': 2 waiting, 1 moved, 0 placed by hand another way, 0 dismissed, "
+            "0 cannot be used") in caplog.text
     setup.write(group("ms-01", WAITING_MOVES), group("ms-02", UNUSABLE_MOVES[:2]))
     caplog.clear()
     assert move_suggestions.main([str(setup.path)]) == 1
