@@ -89,19 +89,23 @@ _TAGGED_ALIAS = RENDER_CONFIG["alias"].format(n="N")
 _PREFIX = RENDER_CONFIG["existing_claim_prefix"]
 _REPLY = RENDER_CONFIG["reply_mark"]
 
-EXTRACT_SYSTEM = f"""\
-You extract knowledge from one conversation of an Israeli WhatsApp group of gay men who are \
-having children through surrogacy. The claims you write become the source of a Hebrew wiki \
-for the community.
-
-How the conversation is shown
+# How a rendered conversation reads (``render_thread_for_llm``); the repair's prompt shares it.
+CONVERSATION_FORMAT = f"""\
 - Every message is one entry: "[n] YYYY-MM-DD <speaker>: <text>". n is the message number, \
 the speaker is an alias such as "{_ALIAS_EXAMPLE}"; the same alias is the same person \
 throughout this conversation.
 - "{_REPLY}[k]" after the speaker means the message replies to message k. \
 "{_REPLY}«<speaker>: <text>»" quotes an earlier message that is not shown.
 - "[{RENDER_CONFIG['reactions_label']}: 👍×3 ...]" lists the emoji reactions the message got. \
-Never cite reactions: they are counted separately.
+Never cite reactions: they are counted separately."""
+
+EXTRACT_SYSTEM = f"""\
+You extract knowledge from one conversation of an Israeli WhatsApp group of gay men who are \
+having children through surrogacy. The claims you write become the source of a Hebrew wiki \
+for the community.
+
+How the conversation is shown
+{CONVERSATION_FORMAT}
 - "{RENDER_CONFIG['new_marker']}" marks messages added since the conversation was last \
 processed (see "Updating").
 
