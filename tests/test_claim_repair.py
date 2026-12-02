@@ -14,6 +14,7 @@ from step_3_extract.repair import main
 from step_3_extract.repair_prompt import FAULTS, REPAIR_SYSTEM, SCHEMA, parse_answer
 from step_3_extract.short_ids import allocate_short_id
 from tests.repair_support import FakeRepairModel, RepairWorld, by_text, entry, message
+from utils.json_io import write_json_file
 from utils.paths import BACKUPS_DIR
 
 # The owner's list of what can be wrong with a claim (plan of task 90), each with its action.
@@ -241,7 +242,11 @@ def test_changed_messages_or_a_new_claim_ask_the_conversation_again(world: Repai
     world.write_edited(edited)
     model = FakeRepairModel(by_text(PLAN))
     assert world.run(model)["due"] == 1 and [r.request_id for r in model.calls] == ["t-1"]
-    assert FIXED in model.calls[0].user  # the repaired wording is what is judged now
+    # Messages unchanged: only the new claim is asked; the rewritten ones are not sent again.
+    assert "טענה חדשה." in model.calls[0].user and FIXED not in model.calls[0].user
+    assert "Claims (1):" in model.calls[0].user
+    assert set(world.answers()["conversations"]["t-1"]["claims"]) == {
+        ids(world)[VAGUE], ids(world)[NAMELESS], world.claims[-1]["claim_id"]}
 
 
 def test_estimate_writes_nothing_and_counts_only_uncached_calls(world: RepairWorld) -> None:
@@ -313,7 +318,7 @@ def test_answers_older_than_a_hand_correction_are_not_applied(world: RepairWorld
     world.files.claims.edited.write_bytes(world.files.claims.original.read_bytes())
     world.write_edited(payload)
     result = world.run(FakeRepairModel(by_text({})), apply_only=True)
-    assert result["apply"]["skipped_for_hand_work"] == {"hand_correction": 2}
+    assert result["apply"]["skipped"] == {"hand_correction": 2}
     edited = world.edited()
     assert edited[claim[VAGUE]]["claim_text"] == "נוסח של הבעלים."
     assert DROPPED not in edited[claim[VOLUNTEERS]]
@@ -326,7 +331,7 @@ def test_a_claim_placed_by_hand_is_never_dropped_but_may_be_rewritten(world: Rep
     edited = world.edited()
     assert DROPPED not in edited[claim[VOLUNTEERS]]
     assert edited[claim[VAGUE]]["claim_text"] == FIXED
-    assert result["apply"]["skipped_for_hand_work"] == {"placed_by_hand": 1}
+    assert result["apply"]["skipped"] == {"placed_by_hand": 1}
     assert world.answers()["metadata"]["applied"]["hand_placed_rewritten"] == [
         allocate_short_id(claim[VAGUE], ())]
     assert not (world.root / "assignments.json").exists()
@@ -343,7 +348,7 @@ def test_undo_and_restore_are_final(world: RepairWorld) -> None:
     assert edited[claim[VAGUE]][REPAIR_UNDONE]["undid"] == "rewrite"
     assert edited[claim[VOLUNTEERS]][REPAIR_UNDONE]["undid"] == "drop"
     result = world.run(FakeRepairModel(by_text({})), apply_only=True)
-    assert result["apply"]["skipped_for_hand_work"] == {"undone_by_owner": 2}
+    assert result["apply"]["skipped"] == {"undone_by_owner": 2}
     # Even when the conversation changes and is asked again, the claims stay as the owner left them.
     world.threads["t-1"].append(message("W8", 6, "עדכון"))
     world.threads["t-2"].append(message("W9", 6, "עדכון"))
@@ -400,7 +405,10 @@ def test_a_phone_the_owner_already_restored_stays_in_the_rewrite(tmp_path: Path)
     world.run(FakeRepairModel(by_text(plan)))
     fixed = world.edited()[world.claims[1]["claim_id"]]
     assert fixed["claim_text"] == f"{NAMED} טלפון 050-1234567."
-    assert "_redactions" not in fixed and "scrub" not in fixed[CORRECTION]
+    assert "_redactions" not in fixed and fixed["_pii_review"] == "restored"
+    # The Privacy page sees the detail as restored in the current text.
+    assert fixed[CORRECTION]["scrub"]["text"] == f"{NAMED} טלפון [הוסר]."
+    assert fixed[CORRECTION]["scrub"]["redactions"] == [{"type": "phone", "value": "050-1234567"}]
 
 
 def test_the_command_line_applies_alone(world: RepairWorld, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -410,9 +418,17 @@ def test_the_command_line_applies_alone(world: RepairWorld, monkeypatch: pytest.
     monkeypatch.setattr(repair, "run", lambda **kwargs: seen.update(kwargs))
     main(["--apply"])
     assert seen["apply_only"] is True
-    main(["--only", "t-1", "t-2", "--limit", "3", "--sync", "--no-apply", "--estimate"])
+    main(["--only", "t-1", "t-2", "--limit", "3", "--sync", "--estimate"])
     assert seen == {"use_batch": False, "only": ["t-1", "t-2"], "limit": 3, "estimate": True,
-                    "apply": False, "apply_only": False}
+                    "apply": True, "apply_only": False}
+    for wrong in (["--estimate", "--apply"], ["--estimate", "--no-apply"], ["--limit", "0"],
+                  ["--limit", "-2"], ["--apply", "--no-apply"]):
+        with pytest.raises(SystemExit):
+            main(wrong)
+    monkeypatch.undo()
+    with pytest.raises(ValueError, match="choose one"):
+        repair.run(files=world.files, estimate=True, apply_only=True)
+    assert not world.files.claims.edited.exists()
 
 
 def test_a_dropped_claim_cannot_be_corrected_by_hand_until_restored(world: RepairWorld) -> None:
@@ -423,3 +439,118 @@ def test_a_dropped_claim_cannot_be_corrected_by_hand_until_restored(world: Repai
     corrections.restore(claim, "now")
     corrections.correct(claim, "נוסח חדש.", [], "now")
     assert claim[CORRECTION]["by"] == "owner" and DROPPED not in claim
+
+
+# ------------------------------------------------------------------ round 2 (review)
+
+
+def test_claims_deleted_on_the_entities_page_are_never_asked_changed_or_counted(
+        world: RepairWorld) -> None:
+    claim = ids(world)
+    world.run(FakeRepairModel(by_text({})), apply=False)  # judged before the deletion
+    stored = world.answers()
+    for answer, cid in ((PLAN[VAGUE], claim[VAGUE]), (PLAN[VOLUNTEERS], claim[VOLUNTEERS])):
+        thread = "t-1" if cid == claim[VAGUE] else "t-2"
+        stored["conversations"][thread]["claims"][cid].update(
+            {"verdict": "keep", "faults": [], "text": "", "entities": [], "note": "", **answer})
+    write_json_file(stored, world.files.answers)
+    write_json_file({"entities": [], "deleted_claims": [claim[VAGUE], claim[VOLUNTEERS]]},
+                    world.files.entities)
+    result = world.run(FakeRepairModel(by_text({})), apply_only=True)
+    assert result["apply"]["skipped"] == {"deleted_by_owner": 2}
+    assert not world.files.claims.edited.exists()
+    # A fresh conversation does not send them either.
+    world.files.answers.unlink()
+    model = FakeRepairModel(by_text(PLAN))
+    asked = world.run(model, apply=False)
+    sent = "\n".join(r.user for r in model.calls)
+    assert VAGUE not in sent and VOLUNTEERS not in sent
+    assert asked["skipped_for_hand_work"] == {"deleted_by_owner": 2}
+
+
+def test_the_summary_leaves_deleted_claims_out_and_counts_a_dropped_rewrite_as_dropped(
+        world: RepairWorld) -> None:
+    plan = {GOOD: {"verdict": "rewrite", "faults": ["not_faithful"],
+                   "text": "בקליניקה בטא ההמתנה לתור היא כשלושה חודשים.",
+                   "entities": ["קליניקה בטא"], "note": "Another clinic."}}
+    world.run(FakeRepairModel(by_text({**PLAN, **plan})))
+    claim = ids(world)
+    applied = world.answers()["metadata"]["applied"]
+    assert applied["rewritten"] == 3 and applied["names_gone"] == ["קליניקה אלפא", "קנדה"]
+    # The owner deletes the clinic's rewritten claim; another claim is rewritten, then dropped.
+    edited = world.edited()
+    corrections.drop(edited[claim[VAGUE]], "later", ["dated"], "Old.")
+    world.write_edited(edited)
+    write_json_file({"entities": [], "deleted_claims": [claim[GOOD]]}, world.files.entities)
+    world.run(FakeRepairModel(by_text({})), apply_only=True)
+    applied = world.answers()["metadata"]["applied"]
+    assert applied["rewritten"] == 1 and applied["dropped"] == 2
+    assert applied["names_gone"] == []  # the deleted claim's lost names are not counted
+
+
+def test_a_rewrite_that_holds_the_mark_is_not_applied(tmp_path: Path) -> None:
+    world = world_of(tmp_path)
+    shown = "עורך דין מומלץ, טלפון [הוסר], דואל lawyer@example.com."
+    world.claims[1].update(claim_text=shown, _pii_review="partial", _pii_reviewed_at="x")
+    world.write()
+    plan = {
+        # (a) the rewrite keeps the mark and the restored e-mail
+        shown: {**PLAN[NAMELESS], "text": f"{NAMED} טלפון [הוסר], דואל lawyer@example.com."},
+        # (b) the rewrite keeps a mark and adds a new e-mail
+        VAGUE: {**PLAN[VAGUE], "text": f"{FIXED} [הוסר] new@example.com"},
+    }
+    result = world.run(FakeRepairModel(by_text(plan)))
+    assert result["apply"]["skipped"] == {"rewrite_holds_mark": 2}
+    assert not world.files.claims.edited.exists() or all(
+        CORRECTION not in c for c in world.edited().values())
+    with pytest.raises(corrections.CorrectionRefused, match="holds the mark"):
+        corrections.repaired_wording(world.claims[0], "טקסט [הוסר].", [])
+
+
+def test_a_decided_privacy_claim_is_asked_alone_and_merged(world: RepairWorld) -> None:
+    claim = ids(world)
+    world.claims[0]["_redactions"] = [{"type": "phone", "value": "050-0000000"}]
+    world.write()
+    world.run(FakeRepairModel(by_text(PLAN)))
+    assert claim[VAGUE] not in world.answers()["conversations"]["t-1"]["claims"]
+    first_rewrite = world.edited()[claim[NAMELESS]][CORRECTION]
+    # The owner decides on the Privacy page; the next run asks that claim alone.
+    edited = world.edited()
+    del edited[claim[VAGUE]]["_redactions"]
+    edited[claim[VAGUE]]["_pii_review"] = "accepted"
+    world.write_edited(edited)
+    model = FakeRepairModel(by_text(PLAN))
+    result = world.run(model)
+    assert [r.request_id for r in model.calls] == ["t-1"] and "Claims (1):" in model.calls[0].user
+    assert NAMED not in model.calls[0].user  # the rewritten one is not sent again
+    entry = world.answers()["conversations"]["t-1"]
+    assert set(entry["claims"]) == {claim[VAGUE], claim[NAMELESS]}
+    assert entry["prompt_version"] == 1 and entry["model"] == "claude-opus-5-5"
+    assert result["apply"]["changed"]["rewritten"] == 1
+    assert world.edited()[claim[NAMELESS]][CORRECTION] == first_rewrite  # rewritten once only
+    second = FakeRepairModel(by_text(PLAN))
+    assert world.run(second)["due"] == 0 and second.calls == []
+
+
+def test_an_unknown_only_id_is_logged_and_the_others_are_asked(
+        world: RepairWorld, caplog: pytest.LogCaptureFixture) -> None:
+    model = FakeRepairModel(by_text({}))
+    with caplog.at_level("WARNING"):
+        result = world.run(model, only=["t-2", "t-none"], apply=False)
+    assert result["due"] == 1 and [r.request_id for r in model.calls] == ["t-2"]
+    assert any("--only t-none" in record.message for record in caplog.records)
+
+
+def test_a_later_rewrite_without_a_detail_refreshes_what_the_privacy_page_shows() -> None:
+    claim = {"claim_id": "c", "claim_text": "עורך דין מומלץ.", "entities": [],
+             "_pii_review": "accepted", "_pii_reviewed_at": "earlier"}
+    corrections.repair(claim, "עורך הדין לדוגמה, טלפון 050-1234567.", ["לדוגמה"], "1", ["x"], "")
+    assert claim["_redactions"] == [{"type": "phone", "value": "050-1234567"}]
+    claim.pop("_redactions")
+    claim.update(_pii_review="accepted", _pii_reviewed_at="decided")  # the owner decides
+    corrections.repair(claim, "עורך הדין לדוגמה מומלץ לחוזה.", ["לדוגמה"], "2", ["x"], "")
+    scrub = claim[CORRECTION]["scrub"]
+    assert scrub["text"] == claim["claim_text"] and scrub["redactions"] == []
+    assert scrub["privacy_before"] == {"_pii_review": "accepted", "_pii_reviewed_at": "earlier"}
+    corrections.undo(claim, "3")
+    assert claim["claim_text"] == "עורך דין מומלץ." and claim["_pii_reviewed_at"] == "earlier"
