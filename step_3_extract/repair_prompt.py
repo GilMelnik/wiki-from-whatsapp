@@ -107,10 +107,15 @@ the numbers of the messages it rests on, and its text in Hebrew.
 Keep the mark where it is and never write the detail in its place.
 
 Your job: for every claim listed, one verdict
-- keep: the claim is good as it is, or thin with nothing in the conversation to add.
-- rewrite: the claim has a fault that its own messages can fix: write it again.
+- keep: a reader who never saw the conversation can use the claim as it is; or it is thin and \
+the conversation has nothing to add.
+- rewrite: the claim has a fault that the conversation can fix: write it again.
 - drop: the claim should not be in the wiki at all.
-- When in doubt between drop and keep: keep. When in doubt between rewrite and keep: keep.
+- The test between keep and rewrite: read the claim's text alone, as that reader. If he would \
+have to guess whose it is, which thing, document, body or provider is meant, where, when or \
+what for, and the conversation says it, rewrite. A claim that only someone who knows the \
+conversation's subject understands is not good as it is.
+- When in doubt between drop and keep: keep.
 
 What can be wrong with a claim, and what to do about it (the fault kinds)
 {_FAULT_LIST}

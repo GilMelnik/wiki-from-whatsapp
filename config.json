@@ -256,7 +256,7 @@
   },
   "repair": {
     "stage": "repair",
-    "prompt_version": 1,
+    "prompt_version": 2,
     "answers_file": "claim_repair.json",
     "max_claims_per_call": 40,
     "max_input_tokens": 150000,
