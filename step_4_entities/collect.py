@@ -7,6 +7,7 @@ from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any
 
+from step_3_extract.corrections import DROPPED
 from step_4_entities.mentions import MentionIndex, Word
 from step_4_entities.records import member_record
 from utils.paths import ORIGINAL_CLAIMS_PATH, resolve_claims_path
@@ -19,12 +20,15 @@ def load_claims_for_entities(
     """Load claims for entity collection, with the original contact trail when edited.
 
     ``claims_path`` defaults to the reviewed claims when they exist; ``original_path`` is the
-    pipeline-original claims file whose redaction trail backs up the contacts.
+    pipeline-original claims file whose redaction trail backs up the contacts. A claim the
+    repair dropped (``_dropped``) is left out, as in the claim records: no entity counts it,
+    and an entity whose every claim was dropped goes with the step's next run (a restored
+    claim comes back as a new one).
     """
 
     resolved = Path(claims_path) if claims_path is not None else resolve_claims_path()
     with resolved.open(encoding="utf-8") as f:
-        claims = json.load(f)["claims"]
+        claims = [c for c in json.load(f)["claims"] if not c.get(DROPPED)]
     original_by_id: dict[str, dict[str, Any]] | None = None
     if resolved.resolve() != original_path.resolve() and original_path.is_file():
         with original_path.open(encoding="utf-8") as f:

@@ -145,17 +145,25 @@ def test_a_dropped_claim_keeps_its_short_id_and_takes_none_from_another(tmp_path
 # ------------------------------------------------------------------ 3. step 4
 
 
-def test_a_drop_changes_nothing_in_step_4(tmp_path: Path) -> None:
+def test_step_4_leaves_a_dropped_claim_out(tmp_path: Path) -> None:
     step = Entities(tmp_path)
-    before = step.edited()
-    original = step.artifact.original.read_bytes()
+    alpha = step.id_of("Alpha Agency")
     payload = read_json_file(step.original)
-    corrections.drop(payload["claims"][0], "now", ["empty"], "Says nothing.")
+    dropped = payload["claims"][0]  # the only claim of "Alpha Agency"
+    corrections.drop(dropped, "now", ["empty"], "Says nothing.")
     edited = tmp_path / "claims_edited.json"
     write_json_file(payload, edited)
     result = step.run(edited)
-    assert result["claims_processed"] == 0 and result["backup"] is None  # "nothing to do"
-    assert step.edited() == before and step.artifact.original.read_bytes() == original
+    after = step.edited()
+    assert result["removed_claims"] == 1
+    assert step.entity(alpha) is None  # an entity whose every claim was dropped goes
+    assert dropped["claim_id"] not in after["claim_entities"]
+    assert all(dropped["claim_id"] not in m["claim_ids"] for e in after["entities"] for m in e["members"])
+    # restored by the owner: the claim is a claim again and its name is back
+    corrections.restore(dropped, "later")
+    write_json_file(payload, edited)
+    assert step.run(edited)["new_claims"] == 1
+    assert dropped["claim_id"] in step.entity(step.id_of("Alpha Agency"))["members"][0]["claim_ids"]
 
 
 # ------------------------------------------------------------------ 4. step 7

@@ -30,7 +30,8 @@ repeated names dropped) and the review field ``_correction``:
   (a name the claim already had stays).
 
 A repair can also drop a claim: ``_dropped = {"at", "by": "repair", "faults", "note"}``; the
-claim stays in the file with its text untouched, and the claim records (C6) leave it out.
+claim stays in the file with its text untouched; the claim records (C6) and step 4
+(``step_4_entities.collect``) leave it out.
 
 Undo (any change) puts the wording and privacy fields back and removes ``_correction``; a
 correction back to exactly the wording before is the same as an undo. Undoing a change that
