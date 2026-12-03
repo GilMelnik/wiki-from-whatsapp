@@ -29,8 +29,10 @@ _PLACEHOLDER_BASE = 0xF0000
 _PLACEHOLDER_RE = re.compile("[\U000F0000-\U000FFFFD]")
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-# A run that contains 9-15 digits once separators are stripped (phone-like).
-PHONE_RE = re.compile(r"(?<![\w])\+?[\d][\d\s().\-]{7,}\d(?![\w])")
+# A run that contains 9-15 digits once separators are stripped (phone-like). The separators
+# include the hyphen U+2010 and the non-breaking hyphen U+2011: a number copied from a WhatsApp
+# contact card is written with them (+972 50‑123‑4567).
+PHONE_RE = re.compile(r"(?<![\w])\+?[\d][\d\s().\-‐‑]{7,}\d(?![\w])")
 # Short service hotlines: *5400, 5400*, (5400*).
 SHORT_PHONE_RE = re.compile(
     r"(?<![\w])"
