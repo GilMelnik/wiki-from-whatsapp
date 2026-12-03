@@ -119,6 +119,29 @@ def test_the_rewritten_list_has_the_row_the_wording_before_and_the_faults(plan: 
     assert [item["short_id"] for item in only["items"]] == [short_id_of(4)] and only["total"] == 1
 
 
+def test_the_rewritten_list_says_what_happened_to_the_names(plan: ConversationSetup) -> None:
+    record = claim_record
+    was = list(record(1)["entity_names"])
+    repair_file(plan.sources.claims, {
+        record(1)["claim_id"]: ("Repaired claim about another shop.", ["Another Shop"], ["not_faithful"]),
+        record(4)["claim_id"]: ("Repaired claim about topic 4.", ["Agency Four"], ["provider_name_dropped"]),
+    }, {record(3)["claim_id"]: ["dated"]})
+    listing = repaired(plan, "rewritten")
+    by_id = {item["short_id"]: item for item in listing["items"]}
+    swapped, gained = by_id[short_id_of(1)], by_id[short_id_of(4)]
+    assert was and swapped["entities_before"] == was and swapped["entities"] == ["Another Shop"]
+    assert swapped["names_removed"] == was and swapped["names_added"] == ["Another Shop"]
+    assert gained["names_removed"] == [] and gained["names_added"] == ["Agency Four"]
+    assert listing["with_name_removed"] == 1 and listing["name_removed"] is False
+    only = repaired(plan, "rewritten", name_removed=True)
+    assert only["name_removed"] is True and only["total"] == 1
+    assert [item["short_id"] for item in only["items"]] == [short_id_of(1)]
+    assert repaired(plan, "rewritten", name_removed=True, fault="provider_name_dropped")["total"] == 0
+    # the dropped list has no names to compare: the filter does not apply there
+    dropped = repaired(plan, "dropped", name_removed=True)
+    assert dropped["name_removed"] is False and dropped["total"] == 1 and dropped["with_name_removed"] == 1
+
+
 def test_the_dropped_list_pages_and_filters(plan: ConversationSetup) -> None:
     repair_plan(plan)
     listing = repaired(plan, "dropped", limit=1)

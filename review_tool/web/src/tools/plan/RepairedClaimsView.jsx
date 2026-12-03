@@ -5,11 +5,12 @@ import { PRIVACY_TOOL } from "./claimConversation.js";
 import { ClaimRow } from "./ClaimRow.jsx";
 import { ConversationButton } from "./ConversationDialog.jsx";
 import { TOOL_ID } from "./plan.js";
-import { ALL_FAULTS, DROPPED, faultLabel, faultOptions, LISTS, listPath, PAGE_SIZE, revertPath, revertText, REWRITTEN, subtitle, tabLabel, totalText } from "./repairedClaims.js";
+import { ALL_FAULTS, DROPPED, faultLabel, faultOptions, LISTS, listPath, nameChanges, nameRemovedLabel, PAGE_SIZE, revertPath, revertText, REWRITTEN, subtitle, tabLabel, totalText } from "./repairedClaims.js";
 
 // "Repaired claims": what the claim repair (step 3) changed, in two lists the server pages.
-// "Rewritten": the claim's row as it is now, the wording step 3 wrote, the faults the repair
-// found and its note, Conversation and Undo. "Dropped": the claim's text (it is on no page and in
+// "Rewritten": the claim's row as it is now, the wording step 3 wrote, the names the rewrite
+// removed or added, the faults the repair found and its note, Conversation and Undo; the list can
+// be narrowed to the rewrites that took a name off the claim. "Dropped": the claim's text (it is on no page and in
 // no list of the tool any more), the faults and the note, Conversation and Restore. Either list
 // is filtered by one fault. Undo and Restore are saved by the Privacy tool's server (the claims
 // file's one writer) and are final: no later repair run touches the claim again.
@@ -49,6 +50,16 @@ function RewrittenItem({ item, overview, busy, onRevert }) {
         <Why item={item} />
         <p className="text-slate-500">Step 3 wrote:</p>
         <Bidi as="p" className="leading-relaxed text-slate-600">{item.text_before}</Bidi>
+        {nameChanges(item).map((change) => (
+          <p key={change.label} className="flex flex-wrap items-center gap-1.5">
+            <span className="text-slate-500">{change.label}:</span>
+            {change.names.map((name) => (
+              <span key={name} className="badge badge-slate">
+                <Bidi>{name}</Bidi>
+              </span>
+            ))}
+          </p>
+        ))}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onRevert(item)}>
           Undo the repair
         </button>
@@ -79,13 +90,15 @@ export function RepairedClaimsView({ overview, watch, busy, onChanged }) {
   const toast = useToast();
   const [kind, setKind] = useStoredState(TOOL_ID, "repairedList", REWRITTEN);
   const [fault, setFault] = useState(ALL_FAULTS);
+  const [nameRemoved, setNameRemoved] = useState(false);
   const [offset, setOffset] = useState(0);
   const [saving, setSaving] = useState(false);
-  const listing = useResource(() => api.get(listPath(kind, fault, offset)), [kind, fault, offset], { watch, keepPrevious: true });
+  const listing = useResource(() => api.get(listPath(kind, fault, offset, PAGE_SIZE, nameRemoved)), [kind, fault, offset, nameRemoved], { watch, keepPrevious: true });
   const data = listing.data;
   const choose = (next) => {
     setKind(next);
     setFault(ALL_FAULTS);
+    setNameRemoved(false);
     setOffset(0);
   };
   const revert = async (item) => {
@@ -135,7 +148,20 @@ export function RepairedClaimsView({ overview, watch, busy, onChanged }) {
               setOffset(0);
             }}
           />
-          {data && <span className="text-slate-500">{totalText(data.total, fault)}</span>}
+          {kind === REWRITTEN && (
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={nameRemoved}
+                onChange={(event) => {
+                  setNameRemoved(event.target.checked);
+                  setOffset(0);
+                }}
+              />
+              {nameRemovedLabel(data)}
+            </label>
+          )}
+          {data && <span className="text-slate-500">{totalText(data.total, fault, nameRemoved && kind === REWRITTEN)}</span>}
           <span className="ms-auto">
             <Pager offset={offset} limit={PAGE_SIZE} total={data?.total ?? 0} onChange={setOffset} />
           </span>

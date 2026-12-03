@@ -9,6 +9,8 @@ import {
   faultOptions,
   LISTS,
   listPath,
+  nameChanges,
+  nameRemovedLabel,
   PAGE_SIZE,
   REPAIRED_ID,
   repairedRows,
@@ -32,6 +34,18 @@ test("the list row shows only once the repair changed a claim", () => {
 test("a page of a list, filtered by a fault or not", () => {
   assert.equal(listPath(REWRITTEN, ALL_FAULTS, 0), `/repaired?kind=rewritten&offset=0&limit=${PAGE_SIZE}`);
   assert.equal(listPath(DROPPED, "dated", 100, 50), "/repaired?kind=dropped&offset=100&limit=50&fault=dated");
+});
+
+test("the rewrites that took a name off the claim: the path, the words and the lines of an item", () => {
+  assert.equal(listPath(REWRITTEN, ALL_FAULTS, 50, 50, true), "/repaired?kind=rewritten&offset=50&limit=50&name_removed=true");
+  assert.equal(listPath(DROPPED, ALL_FAULTS, 0, 50, true), "/repaired?kind=dropped&offset=0&limit=50"); // no names to compare there
+  assert.equal(nameRemovedLabel({ with_name_removed: 1630 }), "A name was removed (1,630)");
+  assert.equal(nameRemovedLabel(null), "A name was removed (0)");
+  assert.deepEqual(nameChanges({ names_removed: ["Shop A"], names_added: [] }), [{ label: "Names removed", names: ["Shop A"] }]);
+  assert.deepEqual(nameChanges({ names_removed: [], names_added: [] }), []);
+  assert.deepEqual(nameChanges({}), []);
+  assert.equal(totalText(12, "", true), "12 claims that lost a name");
+  assert.equal(totalText(1, "thin", true), "1 claim with this fault that lost a name");
 });
 
 test("the fault filter lists the list's faults in the prompt's order, unknown ones last", () => {

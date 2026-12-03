@@ -1,5 +1,6 @@
 // Pure helpers of the plan tool's "Repaired claims" (no React): the list row, the paths of a
-// page of either list and of its actions, the fault filter and the words of the faults. The
+// page of either list and of its actions, the fault filter, the filter of the rewrites that took
+// a name off the claim, and the words of the faults. The
 // server answers GET /api/plan/repaired (review_tool/tools/plan/repaired.py): the rewrites or
 // the drops of the claim repair (step 3), one page at a time. Undo and Restore are the Privacy
 // tool's routes (the claims file's one writer); both are final: no later repair run touches the
@@ -40,11 +41,26 @@ export function repairedRows(listing) {
   return [{ id: REPAIRED_ID, kind: "repaired_claims", rewritten: counts.rewritten, dropped: counts.dropped }];
 }
 
-/** The path of one page of a list, filtered by a fault ("" for all). */
-export function listPath(kind, fault, offset, limit = PAGE_SIZE) {
+/** The path of one page of a list, filtered by a fault ("" for all) and, for the rewrites, to
+ *  those that took a name off the claim. */
+export function listPath(kind, fault, offset, limit = PAGE_SIZE, nameRemoved = false) {
   const params = new URLSearchParams({ kind, offset: String(offset), limit: String(limit) });
   if (fault) params.set("fault", fault);
+  if (nameRemoved && kind === REWRITTEN) params.set("name_removed", "true");
   return `/repaired?${params}`;
+}
+
+/** The words of the names filter: "A name was removed (163)". */
+export function nameRemovedLabel(listing) {
+  return `A name was removed (${formatCount(listing?.with_name_removed ?? 0)})`;
+}
+
+/** What a rewrite did to the claim's names, as lines to show; none when the names are the same. */
+export function nameChanges(item) {
+  return [
+    { label: "Names removed", names: item.names_removed ?? [] },
+    { label: "Names added", names: item.names_added ?? [] },
+  ].filter((change) => change.names.length > 0);
 }
 
 /** The options of the fault filter: every fault of the list with its count, after "All". */
@@ -79,7 +95,7 @@ export function subtitle(counts) {
   return `${formatCount(counts.rewritten)} rewritten · ${formatCount(counts.dropped)} dropped`;
 }
 
-/** The words under the list when a filter hides claims: "12 claims with this fault". */
-export function totalText(total, fault) {
-  return `${countText(total, "claim", formatCount)}${fault ? " with this fault" : ""}`;
+/** The words next to the filters: "12 claims with this fault that lost a name". */
+export function totalText(total, fault, nameRemoved = false) {
+  return `${countText(total, "claim", formatCount)}${fault ? " with this fault" : ""}${nameRemoved ? " that lost a name" : ""}`;
 }

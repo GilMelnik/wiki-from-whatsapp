@@ -44,8 +44,9 @@ the rows mark as withheld from the wiki). Endpoints, under
   is, the conversation's messages, the other claims step 3 wrote from it (``conversation``;
   the conversations are read through the Conversations tool's store, only when asked); a claim
   the repair dropped opens too
-- ``GET  /repaired?kind=rewritten|dropped&fault&offset&limit``  what the claim repair changed:
-  one page of its rewrites or of its drops, with both counts and the counts per fault
+- ``GET  /repaired?kind=rewritten|dropped&fault&name_removed&offset&limit``  what the claim
+  repair changed: one page of its rewrites (all, or those that took a name off the claim) or of
+  its drops, with both counts and the counts per fault
   (``repaired``; undo and restore are the Privacy tool's routes, the claims file's one writer)
 
 Unknown page / label / proposal → 404; a change that breaks the plan's rules, a move or a
@@ -291,11 +292,13 @@ class PlanTool:
         self,
         kind: Kind,
         fault: str | None = None,
+        name_removed: bool = False,
         offset: int = Query(0, ge=0),
         limit: int = Query(REVIEW_CONFIG["claims_page_size"], ge=1,
                            le=REVIEW_CONFIG["max_claims_page_size"]),
     ) -> dict[str, Any]:
-        return RepairedClaims(self._handle.get()).listing(kind, fault or None, offset, limit)
+        return RepairedClaims(self._handle.get()).listing(kind, fault or None, offset, limit,
+                                                          name_removed)
 
 
 @contextmanager

@@ -1,12 +1,13 @@
 """The Plan tool's "Repaired claims": what the claim repair (``step_3_extract.repair``) changed.
 
-``RepairedClaims(store).listing(kind, fault, offset, limit)`` answers one page of one of two
-lists, with both lists' counts and the counts per fault of the chosen one:
+``RepairedClaims(store).listing(kind, fault, offset, limit, name_removed)`` answers one page of
+one of two lists, with both lists' counts and the counts per fault of the chosen one:
 
 - ``rewritten``: the claims whose wording is the repair's rewrite (``_correction.by ==
   "repair"``), as the claim lists show them (``row``: the text now and where the claim is), with
-  the wording before (``text_before``, ``entities_before``), ``faults``, ``note`` and ``at``;
-  the Privacy tool's ``/corrections/{claim_id}/undo`` takes a rewrite back (final);
+  the wording before (``text_before``, ``entities_before``), the names now (``entities``) and
+  what the rewrite did to them (``names_removed``, ``names_added``), ``faults``, ``note`` and
+  ``at``; the Privacy tool's ``/corrections/{claim_id}/undo`` takes a rewrite back (final);
 - ``dropped``: the claims the repair dropped (``_dropped``). They are not claim records any
   more (C6 leaves them out), so they are read from the claims file: ``claim_text``,
   ``entities``, ``faults``, ``note``, ``at``; the Privacy tool's
@@ -14,7 +15,8 @@ lists, with both lists' counts and the counts per fault of the chosen one:
 
 Every item has its ``short_id`` (a dropped claim keeps its own: ``step_3_extract.short_ids``)
 and ``claim_id`` (for the Privacy tool's routes, never shown). The lists are in the claims file's
-order; ``fault`` keeps the items with that fault. ``dropped_claims`` also serves the claim
+order; ``fault`` keeps the items with that fault and ``name_removed`` the rewrites that took a
+name off the claim (``with_name_removed`` counts them). ``dropped_claims`` also serves the claim
 dialog, which opens a dropped claim in its conversation too.
 """
 
@@ -69,9 +71,12 @@ class RepairedClaims:
             raw = self.store.raw_claims.get(record["claim_id"], {})
             if by_repair(raw):
                 correction = raw[CORRECTION]
+                before, now = list(correction["entities_before"]), list(raw.get("entities") or [])
                 items.append({"short_id": short_id, "claim_id": record["claim_id"],
                               "text_before": correction["text_before"],
-                              "entities_before": list(correction["entities_before"]),
+                              "entities_before": before, "entities": now,
+                              "names_removed": [name for name in before if name not in now],
+                              "names_added": [name for name in now if name not in before],
                               "faults": list(correction.get("faults") or []),
                               "note": correction.get("note") or "", "at": correction.get("at")})
         return items
@@ -84,16 +89,21 @@ class RepairedClaims:
                  "note": claim[DROPPED].get("note") or "", "at": claim[DROPPED].get("at")}
                 for short_id, claim in dropped_claims(self.store).items()]
 
-    def listing(self, kind: Kind, fault: str | None, offset: int, limit: int) -> dict[str, Any]:
+    def listing(self, kind: Kind, fault: str | None, offset: int, limit: int,
+                name_removed: bool = False) -> dict[str, Any]:
         records = self.store.claims is not None  # no claims yet: nothing was repaired
         lists = {REWRITTEN: self._rewritten() if records else [],
                  DROPPED_LIST: self._dropped() if records else []}
         chosen = lists[kind]
         faults = Counter(f for item in chosen for f in item["faults"])
-        shown = [item for item in chosen if fault is None or fault in item["faults"]]
+        name_removed = name_removed and kind == REWRITTEN
+        shown = [item for item in chosen if (fault is None or fault in item["faults"])
+                 and (not name_removed or item["names_removed"])]
         page = shown[offset:offset + limit]
         if kind == REWRITTEN:
             page = [{**item, "row": self._row(item["short_id"])} for item in page]
-        return {"kind": kind, "fault": fault, "counts": {k: len(v) for k, v in lists.items()},
+        return {"kind": kind, "fault": fault, "name_removed": name_removed,
+                "counts": {k: len(v) for k, v in lists.items()},
+                "with_name_removed": sum(1 for item in lists[REWRITTEN] if item["names_removed"]),
                 "faults": dict(sorted(faults.items())), "items": page, "total": len(shown),
                 "offset": offset, "limit": limit}
