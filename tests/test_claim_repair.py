@@ -11,7 +11,13 @@ import pytest
 from step_3_extract import corrections
 from step_3_extract.corrections import CORRECTION, DROPPED, REPAIR_UNDONE
 from step_3_extract.repair import main
-from step_3_extract.repair_prompt import FAULTS, REPAIR_SYSTEM, SCHEMA, parse_answer
+from step_3_extract.repair_prompt import (
+    FAULTS,
+    REPAIR_CONFIG,
+    REPAIR_SYSTEM,
+    SCHEMA,
+    parse_answer,
+)
 from step_3_extract.short_ids import allocate_short_id
 from tests.repair_support import FakeRepairModel, RepairWorld, by_text, entry, message
 from utils.json_io import write_json_file
@@ -525,7 +531,8 @@ def test_a_decided_privacy_claim_is_asked_alone_and_merged(world: RepairWorld) -
     assert NAMED not in model.calls[0].user  # the rewritten one is not sent again
     entry = world.answers()["conversations"]["t-1"]
     assert set(entry["claims"]) == {claim[VAGUE], claim[NAMELESS]}
-    assert entry["prompt_version"] == repair.REPAIR_CONFIG["prompt_version"] and entry["model"] == "claude-opus-5-5"
+    assert entry["prompt_version"] == REPAIR_CONFIG["prompt_version"]
+    assert entry["model"] == "claude-opus-5-5"
     assert result["apply"]["changed"]["rewritten"] == 1
     assert world.edited()[claim[NAMELESS]][CORRECTION] == first_rewrite  # rewritten once only
     second = FakeRepairModel(by_text(PLAN))
