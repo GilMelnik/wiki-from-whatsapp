@@ -525,7 +525,7 @@ def test_a_decided_privacy_claim_is_asked_alone_and_merged(world: RepairWorld) -
     assert NAMED not in model.calls[0].user  # the rewritten one is not sent again
     entry = world.answers()["conversations"]["t-1"]
     assert set(entry["claims"]) == {claim[VAGUE], claim[NAMELESS]}
-    assert entry["prompt_version"] == 1 and entry["model"] == "claude-opus-5-5"
+    assert entry["prompt_version"] == repair.REPAIR_CONFIG["prompt_version"] and entry["model"] == "claude-opus-5-5"
     assert result["apply"]["changed"]["rewritten"] == 1
     assert world.edited()[claim[NAMELESS]][CORRECTION] == first_rewrite  # rewritten once only
     second = FakeRepairModel(by_text(PLAN))
