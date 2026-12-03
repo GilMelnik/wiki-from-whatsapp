@@ -402,6 +402,16 @@ def test_a_rewrite_with_a_new_phone_goes_to_the_privacy_page_and_undo_puts_all_b
     assert fixed["_pii_review"] == "accepted" and fixed["_pii_reviewed_at"] == "earlier"
 
 
+def test_a_new_name_that_is_a_contact_detail_is_left_out_of_the_names() -> None:
+    claim = {"claim_id": "c", "claim_text": "עורך דין מומלץ.", "entities": ["info@old.example.com"]}
+    corrections.repair(claim, "עורך הדין לדוגמה מומלץ, דואל lawyer@example.com.",
+                       ["לדוגמה", "lawyer@example.com", "050-1234567", "info@old.example.com"],
+                       "1", ["provider_name_dropped"], "")
+    # the address is not a name; the one the claim already had stays as the owner has it
+    assert claim["entities"] == ["לדוגמה", "info@old.example.com"]
+    assert claim["_redactions"] == [{"type": "email", "value": "lawyer@example.com"}]
+
+
 def test_a_phone_the_owner_already_restored_stays_in_the_rewrite(tmp_path: Path) -> None:
     world = world_of(tmp_path)
     shown = "עורך דין מומלץ לחוזה, טלפון 050-1234567."

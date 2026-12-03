@@ -24,7 +24,10 @@ repeated names dropped) and the review field ``_correction``:
   other is replaced by a mark and the claim gets ``_redactions`` (pending on the Privacy page,
   as an extracted claim). A rewrite whose text holds the mark ``[הוסר]`` itself is refused
   (``repaired_wording``): its marks could not be told from the scrub's, so a detail could land
-  in the wrong place; the repair keeps such a claim as it is.
+  in the wrong place; the repair keeps such a claim as it is. A name the rewrite adds that
+  holds a phone number or an e-mail address is left out of ``entities``: a contact detail is
+  not a name, and as a name it would be shown whatever the owner decides on the Privacy page
+  (a name the claim already had stays).
 
 A repair can also drop a claim: ``_dropped = {"at", "by": "repair", "faults", "note"}``; the
 claim stays in the file with its text untouched, and the claim records (C6) leave it out.
@@ -45,7 +48,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from step_3_extract.scrub import REDACTION_MARK, restore_scrubbed_text, scrub_claims
+from step_3_extract.scrub import REDACTION_MARK, restore_scrubbed_text, scrub_claims, scrub_text
 
 CORRECTION = "_correction"
 DROPPED = "_dropped"
@@ -134,7 +137,8 @@ class Rewording:
     """What a repair's rewrite makes of a claim (``repaired_wording``)."""
 
     text: str  # the new text: details removed by marks, except those the claim already shows
-    names: list[str]  # as the rewrite gives them: a repair may add, replace and remove names
+    names: list[str]  # the rewrite's: a repair may add, replace and remove names (a new name
+    # that holds a contact detail is left out)
     pending: list[dict[str, str]]  # the details still removed, in text order (``_redactions``)
     scrubbed: str  # the new text with every detail removed (the scrub's own text)
     removed: list[dict[str, str]]  # every detail the scrub removed, in text order
@@ -153,7 +157,9 @@ def repaired_wording(claim: dict[str, Any], text: str, names: Iterable[str]) -> 
     removed = list(probe.get(REDACTIONS) or [])
     shown = claim.get("claim_text") or ""
     known = {i for i, item in enumerate(removed) if item["value"] in shown}
-    return Rewording(restore_scrubbed_text(probe["claim_text"], removed, known), clean_names(names),
+    had = set(claim.get("entities") or [])
+    names = [name for name in clean_names(names) if name in had or not scrub_text(name).redactions]
+    return Rewording(restore_scrubbed_text(probe["claim_text"], removed, known), names,
                      [item for i, item in enumerate(removed) if i not in known],
                      probe["claim_text"], removed)
 
