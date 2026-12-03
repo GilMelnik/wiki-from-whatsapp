@@ -10,9 +10,14 @@ conversation with more than ``max_claims_per_call`` such claims is asked in seve
 each with the whole conversation; nothing is cut. A request larger than ``max_input_tokens``
 (by characters, ``estimate.chars_per_token``) stops the run before any call, with the numbers.
 
-A conversation is asked again only when its messages changed (step 3's own fingerprints of what
-it reads from each message: no reactions) or it holds a claim the repair may change that was
-never asked about. A second run right after a full run asks nothing.
+A conversation whose messages changed (step 3's own fingerprints of what it reads from each
+message: no reactions) is asked about again with all its claims the repair may change, and its
+stored answers are replaced. Otherwise only its claims that have no stored answer are asked
+about (one pending on the Privacy page at an earlier run and decided since, one new), and the
+new answers are merged into the stored ones: a claim already rewritten or judged is never sent
+again. A second run right after a full run asks nothing. Each conversation's entry records the
+prompt version and the model of the run that last added answers (a new prompt version asks
+nothing again by itself). A claim deleted on the Entities page is never asked about.
 
 The answers are stored in ``CLAIM_REPAIR_PATH`` (shape: ``step_3_extract.repair_apply``), with
 the run's metadata (model, effort, prompt version, config, git commit, counts, usage). An
@@ -42,6 +47,7 @@ from step_3_extract.repair_apply import (
     RepairFiles,
     blocker,
     claims_payload,
+    deleted_claims,
     load_answers,
     sent_fingerprint,
     write_answers,
@@ -69,20 +75,35 @@ ESTIMATE = REPAIR_CONFIG["estimate"]
 
 @dataclass
 class Conversation:
-    """One conversation's rendering and the claims the repair may change, in file order."""
+    """One conversation's rendering, the claims the repair may change (in file order) and its
+    stored answers (``entry``, ``None`` when it was never asked)."""
 
     thread_id: str
     rendered: str
     refs: list[str]
     messages: str
     claims: list[dict[str, Any]] = field(default_factory=list)
+    entry: Mapping[str, Any] | None = None
 
-    def parts(self) -> list[list[dict[str, Any]]]:
-        size = int(REPAIR_CONFIG["max_claims_per_call"])
-        return [self.claims[k:k + size] for k in range(0, len(self.claims), size)]
+    @property
+    def fresh(self) -> bool:
+        """Never asked, or its messages changed since: every claim is asked about again."""
+
+        return self.entry is None or self.entry.get("messages") != self.messages
+
+    def to_ask(self) -> list[dict[str, Any]]:
+        """The claims to ask about: all of them when ``fresh``, else only those without a
+        stored answer (a claim already rewritten or judged is not asked and paid for twice)."""
+
+        if self.fresh:
+            return self.claims
+        answered = (self.entry or {}).get("claims", {})
+        return [c for c in self.claims if c["claim_id"] not in answered]
 
     def requests(self) -> list[tuple[BatchRequest, list[dict[str, Any]]]]:
-        parts = self.parts()
+        claims = self.to_ask()
+        size = int(REPAIR_CONFIG["max_claims_per_call"])
+        parts = [claims[k:k + size] for k in range(0, len(claims), size)]
         return [
             (BatchRequest(self.thread_id if len(parts) == 1 else f"{self.thread_id}_{k}",
                           REPAIR_SYSTEM, user_prompt(self.rendered, part, self.refs),
@@ -90,10 +111,15 @@ class Conversation:
             for k, part in enumerate(parts, start=1)
         ]
 
-    def due(self, entry: Mapping[str, Any] | None) -> bool:
-        if entry is None or entry.get("messages") != self.messages:
-            return True
-        return any(c["claim_id"] not in entry.get("claims", {}) for c in self.claims)
+    def answered(self, claims: Mapping[str, Any]) -> dict[str, Any]:
+        """The conversation's entry with the new ``claims`` answers: merged into the stored
+        ones when the messages are unchanged, in their place when they changed."""
+
+        stage = LLM_CONFIG["stages"][REPAIR_CONFIG["stage"]]
+        kept = {} if self.fresh else dict((self.entry or {}).get("claims", {}))
+        return {"messages": self.messages, "answered_at": utc_now(),
+                "prompt_version": REPAIR_CONFIG["prompt_version"], "model": stage["model"],
+                "claims": {**kept, **claims}}
 
 
 def request_tokens(request: BatchRequest) -> int:
@@ -150,13 +176,15 @@ class RepairRun:
                                             max_tokens=REPAIR_CONFIG["max_output_tokens"])
         return self._llm
 
-    def conversations(self) -> dict[str, Conversation]:
-        """Every conversation that holds a claim the repair may change, in file order."""
+    def conversations(self, entries: Mapping[str, Any]) -> dict[str, Conversation]:
+        """Every conversation that holds a claim the repair may change, in file order, with
+        its stored answers (``entries``)."""
 
         claims = claims_payload(self.files.claims).get("claims") or []
+        deleted = deleted_claims(self.files.entities)
         by_thread: dict[str, list[dict[str, Any]]] = {}
         for claim in claims:
-            reason = blocker(claim)
+            reason = blocker(claim, deleted)
             if reason is None:
                 by_thread.setdefault(claim["thread_id"], []).append(claim)
             else:
@@ -177,19 +205,24 @@ class RepairRun:
             job = ThreadClaims(thread, providers=providers)
             out[thread_id] = Conversation(
                 thread_id, job.rendered, job.refs,
-                fingerprint(message_fingerprints(thread, providers)), thread_claims)
+                fingerprint(message_fingerprints(thread, providers)), thread_claims,
+                entries.get(thread_id))
         return out
 
     def run(self, *, only: Collection[str] | None, limit: int | None, estimate: bool,
             apply: bool) -> dict[str, Any]:
         stored = load_answers(self.files.answers)
         entries: dict[str, Any] = dict(stored["conversations"])
-        conversations = self.conversations()
+        conversations = self.conversations(entries)
+        for thread_id in sorted(set(only or ()) - set(conversations)):
+            self.logger.warning(f"--only {thread_id}: no conversation of that id holds a claim "
+                                "the repair may change; it is not asked about")
         due = [c for c in conversations.values()
-               if (only is None or c.thread_id in only) and c.due(entries.get(c.thread_id))]
+               if (only is None or c.thread_id in only) and c.to_ask()]
         if limit is not None:
             due = due[:limit]
-        requests = [pair for conversation in due for pair in conversation.requests()]
+        asked = {c.thread_id: c.requests() for c in due}
+        requests = [pair for pairs in asked.values() for pair in pairs]
         check_fit([r for r, _ in requests])
         batch = bool(REPAIR_CONFIG["batch"]) and self.use_batch and self.llm.supports_batch()
         self.logger.info(f"Repair: {len(conversations)} conversations hold claims it may change; "
@@ -206,7 +239,7 @@ class RepairRun:
         faults: Counter[str] = Counter()
         for conversation in due:
             claims: dict[str, Any] = {}
-            for request, part in conversation.requests():
+            for request, part in asked[conversation.thread_id]:
                 if request.request_id not in answers:
                     counts["calls_without_answer"] += 1
                     continue
@@ -223,8 +256,7 @@ class RepairRun:
                         verdicts[parsed[k]["verdict"]] += 1
                         faults.update(parsed[k]["faults"])
             if claims:
-                entries[conversation.thread_id] = {"messages": conversation.messages,
-                                                   "answered_at": utc_now(), "claims": claims}
+                entries[conversation.thread_id] = conversation.answered(claims)
         if only is None:  # a conversation without claims keeps no answers
             held = {c["thread_id"] for c in claims_payload(self.files.claims).get("claims") or []}
             entries = {tid: entry for tid, entry in entries.items() if tid in held}
@@ -278,9 +310,20 @@ def run(*, files: RepairFiles = RepairFiles(), llm: LLMClient | None = None,
     logger.info(f"Claim repair (commit {git_commit()}; config {REPAIR_CONFIG}; only={only}, "
                 f"limit={limit}, estimate={estimate}, apply={apply}, apply_only={apply_only})")
     if apply_only:
+        if estimate:
+            raise ValueError("--estimate writes nothing and --apply writes the claims: choose one")
         return {"apply": RepairApply(files, logger).run()}
     return RepairRun(files, llm, logger, use_batch=use_batch).run(
         only=None if only is None else set(only), limit=limit, estimate=estimate, apply=apply)
+
+
+def positive_int(value: str) -> int:
+    """``--limit``: a whole number of at least 1."""
+
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, not {number}")
+    return number
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -288,15 +331,17 @@ def main(argv: list[str] | None = None) -> None:
         description="Repair the claims from their conversations: keep, rewrite or drop each "
                     "claim (one model call per conversation), then apply the answers to "
                     "claims_edited.json.")
-    parser.add_argument("--estimate", action="store_true",
-                        help="count the calls, tokens and price a run would make; no model "
-                             "call, nothing written")
     parser.add_argument("--only", nargs="+", metavar="THREAD_ID",
-                        help="ask about these conversations only; every other answer stays")
-    parser.add_argument("--limit", type=int, metavar="N",
-                        help="ask about the first N conversations that are due")
+                        help="ask about these conversations only; every other answer stays. The "
+                             "apply that follows (unless --no-apply) applies EVERY stored answer, "
+                             "not only these conversations'")
+    parser.add_argument("--limit", type=positive_int, metavar="N",
+                        help="ask about the first N conversations that are due (N >= 1)")
     parser.add_argument("--sync", action="store_true", help="sync API instead of the batch API")
     actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--estimate", action="store_true",
+                         help="count the calls, tokens and price a run would make; no model "
+                              "call, nothing written")
     actions.add_argument("--no-apply", action="store_true",
                          help="store the answers without applying them")
     actions.add_argument("--apply", action="store_true",

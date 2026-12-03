@@ -1,20 +1,25 @@
 """Apply the claim repair's stored answers to ``claims_edited.json`` (``--apply``; free, repeatable).
 
 The answers (``CLAIM_REPAIR_PATH``, written by ``step_3_extract.repair``) are
-``{conversations: {thread_id: {messages, answered_at, claims: {claim_id: answer}}}, metadata}``;
+``{conversations: {thread_id: {messages, answered_at, prompt_version, model, claims: {claim_id:
+answer}}}, metadata}``;
 an answer is ``{sent, verdict, faults, text, entities, note}`` or ``{sent, problem}`` (``sent``:
 the fingerprint of the claim's id, text and names as the model read them).
 
 Per answered claim, in this order:
 
 - gone from the claims file, or an answer with a ``problem``: nothing;
-- undone or restored by the owner (``_repair_undone``): nothing, ever (final);
+- undone or restored by the owner (``_repair_undone``), or deleted on the Entities page (the
+  entities' ``deleted_claims``): nothing, ever (counted under the owner's hand work);
 - ``keep``: nothing;
 - ``rewrite`` already applied (the claim is the repair's rewrite with exactly this wording):
   nothing; ``drop`` of a claim already dropped: nothing;
 - the owner's hand work (``blocker``: a hand correction, contact details waiting on the Privacy
   page, a dropped claim for a rewrite) or, for a drop only, a claim placed by hand
   (``manual: true`` in step 7's edited file, read as a plain file): skipped and counted;
+- a ``rewrite`` whose text holds the removed-detail mark ``[הוסר]``: skipped and counted
+  (``rewrite_holds_mark``); the claim stays as it is (``corrections.repaired_wording``: those
+  marks could not be told from the scrub's own, so a detail could land in another's place);
 - the claim changed since it was sent (``sent`` is not its fingerprint now): skipped, ``stale``;
 - else ``rewrite``: ``corrections.repair`` (wording, names, ``_correction`` with ``by: repair``;
   step 3's scrub on the new text); ``drop``: ``corrections.drop``.
@@ -24,8 +29,9 @@ safe copy (``utils.reconcile.backup_file``), under the lock of both claims files
 order step 3 and the review tool take them), and only when something changed.
 
 ``applied`` (in the answers file's metadata, rewritten when it changes) is read from the claims
-as they are after the apply, so a repeat gives the same: how many claims the repair rewrote and
-dropped, how many of the rewrites gained or lost a name, the names no claim carries any more
+as they are after the apply, so a repeat gives the same (claims deleted on the Entities page
+left out; a claim rewritten and then dropped counts as dropped only): how many claims the repair
+rewrote and dropped, how many of the rewrites gained or lost a name, the names no claim carries any more
 (``names_gone``: step 4 removes their entities, with the owner's edits on them) and the short
 ids of the claims placed by hand that the repair rewrote (``hand_placed_rewritten``: the owner
 wants them placed again; this step never writes step 7's file).
@@ -35,7 +41,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass
@@ -43,7 +49,8 @@ from pathlib import Path
 from typing import Any
 
 from step_3_extract import corrections
-from step_3_extract.repair_prompt import DROP, REWRITE
+from step_3_extract.repair_prompt import DROP, KEEP, REWRITE
+from step_3_extract.scrub import REDACTION_MARK
 from step_3_extract.short_ids import file_short_ids
 from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present, write_json_file
@@ -77,9 +84,12 @@ class RepairFiles:
     tagged: Path = TAGGED_MEMBERS_PATH
 
 
-def blocker(claim: Mapping[str, Any]) -> str | None:
-    """Why the repair may not change ``claim`` (the owner's hand work, or a drop), or ``None``."""
+def blocker(claim: Mapping[str, Any], deleted: Collection[str]) -> str | None:
+    """Why the repair may not change ``claim`` (the owner's hand work, or a drop), or ``None``;
+    ``deleted``: the claim ids the owner deleted on the Entities page."""
 
+    if claim["claim_id"] in deleted:
+        return "deleted_by_owner"
     if claim.get(corrections.REPAIR_UNDONE):
         return "undone_by_owner"
     if corrections.hand_corrected(dict(claim)):
@@ -148,6 +158,7 @@ class RepairApply:
         self.logger = logger
         self.counts: Counter[str] = Counter()
         self.skipped: Counter[str] = Counter()
+        self.deleted: set[str] = set()
 
     def run(self) -> dict[str, Any]:
         artifact = self.files.claims
@@ -156,7 +167,8 @@ class RepairApply:
                 stack.enter_context(file_lock(path))
             payload = claims_payload(artifact)
             claims = {c["claim_id"]: c for c in payload.get("claims") or []}
-            short = file_short_ids(payload.get("claims") or [], deleted_claims(self.files.entities))
+            self.deleted = deleted_claims(self.files.entities)
+            short = file_short_ids(payload.get("claims") or [], self.deleted)
             pinned = placed_by_hand(self.files.assignments)
             pinned_claims = {cid for cid, sid in short.items() if sid in pinned}
             answers = load_answers(self.files.answers)
@@ -171,18 +183,20 @@ class RepairApply:
                 metadata = payload.setdefault("metadata", {})
                 metadata["edited_by"], metadata["edited_at"] = EDITED_BY, at
                 write_json_file(payload, artifact.edited)
-        applied = summary(claims, short, pinned)
+        applied = summary({cid: c for cid, c in claims.items() if cid not in self.deleted},
+                          short, pinned)
         if answers.get("metadata", {}).get("applied") != applied:
             answers.setdefault("metadata", {})["applied"] = applied
             write_answers(self.files.answers, answers)
-        result = {"changed": dict(self.counts), "skipped_for_hand_work": dict(self.skipped),
+        result = {"changed": dict(self.counts), "skipped": dict(self.skipped),
                   "applied": applied, "written": changed,
                   "backup": str(backup) if backup else None}
         self.logger.info(
             f"Repair apply: {self.counts['rewritten']} claims rewritten and "
             f"{self.counts['dropped']} dropped now ({self.counts['unchanged']} already so, "
             f"{self.counts['stale']} changed since they were sent, {self.counts['problem']} "
-            f"answers with a problem); skipped for the owner's hand work: {dict(self.skipped)}; "
+            f"answers with a problem); skipped (the owner's hand work, a rewrite holding a mark): "
+            f"{dict(self.skipped)}; "
             f"in all {applied['rewritten']} rewritten ({applied['gained_a_name']} gained a name, "
             f"{applied['lost_a_name']} lost one, {len(applied['names_gone'])} names no claim "
             f"carries any more), {applied['dropped']} dropped, "
@@ -199,8 +213,9 @@ class RepairApply:
             self.counts["problem"] += 1
             return
         verdict = answer["verdict"]
-        if claim.get(corrections.REPAIR_UNDONE):
-            self.skipped["undone_by_owner"] += verdict != "keep"
+        final = blocker(claim, self.deleted)
+        if final in ("deleted_by_owner", "undone_by_owner"):
+            self.skipped[final] += verdict != KEEP
             return
         if verdict == REWRITE:
             self._rewrite(claim, answer, pinned, at)
@@ -219,12 +234,16 @@ class RepairApply:
 
     def _rewrite(self, claim: dict[str, Any], answer: Mapping[str, Any], pinned: bool,
                  at: str) -> None:
+        if REDACTION_MARK in answer["text"]:
+            self.skipped["rewrite_holds_mark"] += 1
+            return
         if corrections.by_repair(claim):
-            text, names, _ = corrections.repaired_wording(claim, answer["text"], answer["entities"])
-            if (text, names) == (claim.get("claim_text"), list(claim.get("entities") or [])):
+            wording = corrections.repaired_wording(claim, answer["text"], answer["entities"])
+            if (wording.text, wording.names) == (claim.get("claim_text"),
+                                                 list(claim.get("entities") or [])):
                 self.counts["unchanged"] += 1
                 return
-        if not self._may_change(claim, answer, blocker(claim)):
+        if not self._may_change(claim, answer, blocker(claim, self.deleted)):
             return
         changed = corrections.repair(claim, answer["text"], answer["entities"], at,
                                      answer["faults"], answer["note"])
@@ -236,7 +255,8 @@ class RepairApply:
         if claim.get(corrections.DROPPED):
             self.counts["unchanged"] += 1
             return
-        if not self._may_change(claim, answer, blocker(claim) or ("placed_by_hand" if pinned else None)):
+        if not self._may_change(claim, answer, blocker(claim, self.deleted)
+                                or ("placed_by_hand" if pinned else None)):
             return
         corrections.drop(claim, at, answer["faults"], answer["note"])
         self.counts["dropped"] += 1
@@ -244,9 +264,11 @@ class RepairApply:
 
 def summary(claims: Mapping[str, Mapping[str, Any]], short: Mapping[str, str],
             pinned: frozenset[str]) -> dict[str, Any]:
-    """What the repair has done to the claims as they are now (see the module docstring)."""
+    """What the repair has done to ``claims`` as they are now (the deleted ones left out by the
+    caller; see the module docstring)."""
 
-    rewritten = [c for c in claims.values() if corrections.by_repair(dict(c))]
+    rewritten = [c for c in claims.values()
+                 if corrections.by_repair(dict(c)) and not c.get(corrections.DROPPED)]
     carried = {name for c in claims.values() for name in c.get("entities") or []}
     lost = {c["claim_id"]: set(c["_correction"]["entities_before"]) - set(c.get("entities") or [])
             for c in rewritten}

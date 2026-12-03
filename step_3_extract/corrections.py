@@ -15,13 +15,16 @@ repeated names dropped) and the review field ``_correction``:
   ``"repair"`` for the repair's rewrite, which also has ``faults`` (the kinds of
   ``step_3_extract.repair_prompt.FAULTS``) and ``note`` (one English sentence);
 - ``after_repair: true`` on a hand correction that replaced a repair's rewrite;
-- ``scrub`` only when the repair's new text held a phone number or an e-mail address that the
-  claim's text did not already show: step 3's scrub replaced it with a mark and gave the claim
-  ``_redactions`` (pending on the Privacy page, as an extracted claim), and ``scrub`` keeps
-  ``{text, redactions}`` (the scrubbed text and what it removed, for the Privacy page once
-  decided) and ``privacy_before`` (the claim's privacy fields before the repair, put back by an
-  undo). A detail the claim's text already showed (step 3 scrubs every detail of an extracted
-  claim, so the owner restored it on the Privacy page) stays in the new text as it is.
+- ``scrub`` when the repair's new text held a phone number or an e-mail address (or an
+  earlier rewrite did): ``{text, redactions}`` is step 3's scrub of the CURRENT text (every
+  detail replaced by a mark, and the details), what the Privacy page shows once decided, and
+  ``privacy_before`` the claim's privacy fields before the first such rewrite, put back by an
+  undo. A detail the claim's text already showed (step 3 scrubs every detail of an extracted
+  claim, so the owner restored it on the Privacy page) stays in the new text as it is; any
+  other is replaced by a mark and the claim gets ``_redactions`` (pending on the Privacy page,
+  as an extracted claim). A rewrite whose text holds the mark ``[הוסר]`` itself is refused
+  (``repaired_wording``): its marks could not be told from the scrub's, so a detail could land
+  in the wrong place; the repair keeps such a claim as it is.
 
 A repair can also drop a claim: ``_dropped = {"at", "by": "repair", "faults", "note"}``; the
 claim stays in the file with its text untouched, and the claim records (C6) leave it out.
@@ -39,9 +42,10 @@ the Privacy page (``_redactions``).
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
-from step_3_extract.scrub import restore_scrubbed_text, scrub_claims
+from step_3_extract.scrub import REDACTION_MARK, restore_scrubbed_text, scrub_claims
 
 CORRECTION = "_correction"
 DROPPED = "_dropped"
@@ -125,20 +129,33 @@ def correct(claim: dict[str, Any], text: str, names: Iterable[str], at: str) -> 
     }
 
 
-def repaired_wording(claim: dict[str, Any], text: str, names: Iterable[str]
-                     ) -> tuple[str, list[str], list[dict[str, str]]]:
-    """What a repair's rewrite makes of ``claim``: the text after step 3's scrub (contact
-    details replaced by marks, the surrogate wording corrected; a detail the claim's text
-    already shows is put back), the names as the rewrite gives them (a repair may add, replace
-    and remove names) and the details still removed, in text order."""
+@dataclass(frozen=True)
+class Rewording:
+    """What a repair's rewrite makes of a claim (``repaired_wording``)."""
 
+    text: str  # the new text: details removed by marks, except those the claim already shows
+    names: list[str]  # as the rewrite gives them: a repair may add, replace and remove names
+    pending: list[dict[str, str]]  # the details still removed, in text order (``_redactions``)
+    scrubbed: str  # the new text with every detail removed (the scrub's own text)
+    removed: list[dict[str, str]]  # every detail the scrub removed, in text order
+
+
+def repaired_wording(claim: dict[str, Any], text: str, names: Iterable[str]) -> Rewording:
+    """What a repair's rewrite makes of ``claim``: step 3's scrub on the new text (contact
+    details replaced by marks, the surrogate wording corrected), with every detail the claim's
+    text already shows put back. Refuses a text that holds the mark itself: its marks could
+    not be told from the scrub's (``CorrectionRefused``)."""
+
+    if REDACTION_MARK in text:
+        raise CorrectionRefused(f"The rewrite holds the mark {REDACTION_MARK} of a removed detail.")
     probe: dict[str, Any] = {"claim_text": text.strip()}
     scrub_claims([probe])
     removed = list(probe.get(REDACTIONS) or [])
     shown = claim.get("claim_text") or ""
     known = {i for i, item in enumerate(removed) if item["value"] in shown}
-    new_text = restore_scrubbed_text(probe["claim_text"], removed, known)
-    return new_text, clean_names(names), [item for i, item in enumerate(removed) if i not in known]
+    return Rewording(restore_scrubbed_text(probe["claim_text"], removed, known), clean_names(names),
+                     [item for i, item in enumerate(removed) if i not in known],
+                     probe["claim_text"], removed)
 
 
 def repair(claim: dict[str, Any], text: str, names: Iterable[str], at: str,
@@ -146,21 +163,25 @@ def repair(claim: dict[str, Any], text: str, names: Iterable[str], at: str,
     """Give ``claim`` the repair's rewrite (in place); ``False`` when it changes nothing.
 
     The caller has checked that the repair may touch the claim (no hand correction, nothing
-    pending on the Privacy page, not dropped, not undone)."""
+    pending on the Privacy page, not dropped, not undone, not deleted)."""
 
-    new_text, entities, removed = repaired_wording(claim, text, names)
-    if not new_text:
+    wording = repaired_wording(claim, text, names)
+    if not wording.text:
         raise CorrectionRefused("The rewrite's text is empty.")
-    if new_text == claim.get("claim_text") and entities == list(claim.get("entities") or []):
+    if wording.text == claim.get("claim_text") and wording.names == list(claim.get("entities") or []):
         return False
     before = _before(claim)
     scrub = before.get("scrub")
-    if removed:
-        privacy = (scrub or {}).get("privacy_before") or {
-            key: claim[key] for key in PRIVACY_FIELDS if key in claim}
-        scrub = {"text": new_text, "redactions": removed, "privacy_before": privacy}
-        claim[REDACTIONS] = removed
-    claim["claim_text"], claim["entities"] = new_text, entities
+    if wording.removed or scrub:
+        # ``scrub`` always describes the current text; ``privacy_before`` is kept from the
+        # first rewrite that had one, since undo goes back to the wording before it.
+        privacy = (scrub or {}).get("privacy_before")
+        if privacy is None:
+            privacy = {key: claim[key] for key in PRIVACY_FIELDS if key in claim}
+        scrub = {"text": wording.scrubbed, "redactions": wording.removed, "privacy_before": privacy}
+    if wording.pending:
+        claim[REDACTIONS] = wording.pending
+    claim["claim_text"], claim["entities"] = wording.text, wording.names
     claim[CORRECTION] = {
         "at": at, "text_before": before["text_before"],
         "entities_before": list(before["entities_before"]), "by": REPAIR,
