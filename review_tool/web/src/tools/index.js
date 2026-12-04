@@ -3,6 +3,7 @@
 // Python `ToolSpec.name`; optional `quietStale`: artifact keys whose stale notice the tool
 // words itself) and add one import line here.
 
+import claims from "./claims/index.jsx";
 import entities from "./entities/index.jsx";
 import pii from "./pii/index.jsx";
 import plan from "./plan/index.jsx";
@@ -12,4 +13,4 @@ import tagged from "./tagged/index.jsx";
 import threads from "./threads/index.jsx";
 import withheld from "./withheld/index.jsx";
 
-export const TOOLS = [status, threads, tagged, pii, entities, plan, withheld, suggestions];
+export const TOOLS = [status, threads, tagged, pii, entities, plan, withheld, suggestions, claims];

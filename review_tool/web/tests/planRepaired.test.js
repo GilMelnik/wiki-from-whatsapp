@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changedText, isRepair, restorePath, undoCorrectionPath } from "../src/tools/plan/claimConversation.js";
+import { changedText, FAULT_LABELS, faultLabel, isRepair } from "@shell";
+import { restorePath, undoCorrectionPath } from "../src/tools/plan/claimConversation.js";
 import {
   ALL_FAULTS,
   DROPPED,
-  FAULT_LABELS,
-  faultLabel,
   faultOptions,
   LISTS,
   listPath,

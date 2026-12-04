@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Bidi, createApi, formatDateTime, Pager, Panel, PanelState, Select, useJobs, useResource, useStoredState, useToast } from "@shell";
+import { Bidi, createApi, faultLabel, formatDateTime, Pager, Panel, PanelState, Select, useJobs, useResource, useStoredState, useToast } from "@shell";
 import { api } from "./api.js";
 import { PRIVACY_TOOL } from "./claimConversation.js";
 import { ClaimRow } from "./ClaimRow.jsx";
 import { ConversationButton } from "./ConversationDialog.jsx";
 import { TOOL_ID } from "./plan.js";
-import { ALL_FAULTS, DROPPED, faultLabel, faultOptions, LISTS, listPath, nameChanges, nameRemovedLabel, PAGE_SIZE, revertPath, revertText, REWRITTEN, subtitle, tabLabel, totalText } from "./repairedClaims.js";
+import { ALL_FAULTS, DROPPED, faultOptions, LISTS, listPath, nameChanges, nameRemovedLabel, PAGE_SIZE, revertPath, revertText, REWRITTEN, subtitle, tabLabel, totalText } from "./repairedClaims.js";
 
 // "Repaired claims": what the claim repair (step 3) changed, in two lists the server pages.
 // "Rewritten": the claim's row as it is now, the wording step 3 wrote, the names the rewrite

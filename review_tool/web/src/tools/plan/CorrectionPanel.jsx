@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Bidi, createApi, formatDateTime, TextArea, ToolLink, useJobs } from "@shell";
-import { changedText, correctionPath, formChanged, isRepair, linesFromNames, namesFromLines, nextRunLines, PRIVACY_TOOL, restorePath, undoCorrectionPath } from "./claimConversation.js";
-import { faultLabel } from "./repairedClaims.js";
+import { Bidi, CorrectionBefore, createApi, DroppedNote, isRepair, TextArea, ToolLink, useJobs } from "@shell";
+import { correctionPath, formChanged, linesFromNames, namesFromLines, nextRunLines, PRIVACY_TOOL, restorePath, undoCorrectionPath } from "./claimConversation.js";
 
 // Correcting a claim's wording, inside the claim dialog: "Correct the claim…" opens its text
 // and the entity names it gives (one per line); Save writes only the edited claims file,
@@ -14,29 +13,6 @@ import { faultLabel } from "./repairedClaims.js";
 
 const privacy = createApi(PRIVACY_TOOL);
 const CLAIMS_KEY = "claims";
-
-function RepairWhy({ faults, note }) {
-  return (
-    <p className="text-xs text-slate-600">
-      {faults.length > 0 && <span>Faults: {faults.map(faultLabel).join(", ")}. </span>}
-      {note}
-    </p>
-  );
-}
-
-function Before({ correction }) {
-  return (
-    <div className="space-y-1">
-      {isRepair(correction) && <RepairWhy faults={correction.faults ?? []} note={correction.note} />}
-      <p className="text-xs text-slate-500">{changedText(correction, formatDateTime(correction.at))} Step 3 wrote:</p>
-      <Bidi as="p" className="leading-relaxed text-slate-600">{correction.text_before}</Bidi>
-      <p className="text-xs text-slate-500">
-        Names it gave:{" "}
-        {correction.entities_before.length === 0 ? "none" : correction.entities_before.map((name, index) => <span key={name}>{index > 0 && ", "}<Bidi>{name}</Bidi></span>)}
-      </p>
-    </div>
-  );
-}
 
 function CorrectionForm({ claim, busy, onSave, onCancel }) {
   const [text, setText] = useState(claim.claim_text);
@@ -96,10 +72,7 @@ export function CorrectionPanel({ answer, onSaved }) {
   if (claim.dropped) {
     return (
       <section className="space-y-2">
-        <div className="note note-warning space-y-1">
-          <p className="font-medium">The claim repair dropped this claim on {formatDateTime(claim.dropped.at)}: it is on no page.</p>
-          <RepairWhy faults={claim.dropped.faults ?? []} note={claim.dropped.note} />
-        </div>
+        <DroppedNote dropped={claim.dropped} />
         <button type="button" className="btn btn-sm" disabled={busy || Boolean(running)} onClick={() => send(restorePath(claim.claim_id))} title="Final: the repair never touches this claim again">
           Restore the claim
         </button>
@@ -113,7 +86,7 @@ export function CorrectionPanel({ answer, onSaved }) {
   }
   return (
     <section className="space-y-2">
-      {claim.correction && <Before correction={claim.correction} />}
+      {claim.correction && <CorrectionBefore correction={claim.correction} />}
       {lines.length > 0 && (
         <div className="note note-info space-y-1">
           <p className="font-medium">What happens next</p>

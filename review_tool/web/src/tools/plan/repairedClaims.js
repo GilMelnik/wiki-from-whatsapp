@@ -5,7 +5,7 @@
 // the drops of the claim repair (step 3), one page at a time. Undo and Restore are the Privacy
 // tool's routes (the claims file's one writer); both are final: no later repair run touches the
 // claim again.
-import { countText, formatCount } from "@shell";
+import { countText, FAULT_LABELS, faultLabel, formatCount } from "@shell";
 import { restorePath, undoCorrectionPath } from "./claimConversation.js";
 
 export const REPAIRED_ID = "__repaired_claims";
@@ -17,22 +17,6 @@ export const LISTS = [
 ];
 export const ALL_FAULTS = "";
 export const PAGE_SIZE = 50;
-
-// The fault kinds of the repair's prompt (step_3_extract/repair_prompt.py), in its order.
-export const FAULT_LABELS = {
-  context_missing: "Context missing",
-  provider_name_dropped: "Provider's name dropped",
-  not_faithful: "Not faithful",
-  dated: "Dated",
-  irrelevant: "Irrelevant",
-  empty: "Empty",
-  thin: "Thin but true",
-};
-
-/** The words of a fault kind (an unknown one as it is). */
-export function faultLabel(kind) {
-  return FAULT_LABELS[kind] ?? kind;
-}
 
 /** The list row: only once the repair changed a claim. */
 export function repairedRows(listing) {
