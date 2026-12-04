@@ -291,16 +291,17 @@ class AssignmentRun:
                 "upper_bound_usd": dollars(sent["bound_input_tokens"]),
                 "written": False}
 
-    def propose(self, llm: LLMClient | None) -> None:
+    def propose(self, llm: LLMClient | None, *, ask: bool = True) -> None:
         """Ask for proposals for unplaced claims not yet named or shown (at least
-        ``proposals.min_claims`` of them)."""
+        ``proposals.min_claims`` of them). ``ask=False`` only counts them: nothing is sent,
+        and they stay unshown, so a later run can still propose for them."""
 
         named = proposed_claims(self.proposals)
         candidates = [sid for sid in self.automatic(self.records)
                       if not self.records[sid]["pages"] and sid not in named
                       and self.considered.get(sid) != self.inputs[sid]]
         self.stats["proposal_candidates"] = len(candidates)
-        if len(candidates) < PROPOSALS_CONFIG["min_claims"]:
+        if not ask or len(candidates) < PROPOSALS_CONFIG["min_claims"]:
             self.stats["proposal_calls"] = 0
             return
         llm = llm or LLMClient.for_stage(PROPOSALS_CONFIG["stage"], logger=self.logger,
@@ -361,6 +362,7 @@ def run(
     llm: LLMClient | None = None,
     estimate: bool = False,
     after_plan_change: str | None = None,
+    proposals: bool = True,
 ) -> dict[str, Any]:
     """Assign the claims to the plan's pages and labels; see the module docstring.
 
@@ -377,7 +379,8 @@ def run(
     run raises ``ValueError`` (``asker.size_refusal``) before any classifier call when one of
     them does not fit the classifier's limits. ``after_plan_change``: what a page change makes this run ask again,
     ``"unplaced"`` or ``"all"`` (``rules.follow_all``, which refuses any other value; default
-    ``assign.after_plan_change``).
+    ``assign.after_plan_change``). ``proposals=False``: the claims left on no page are not
+    sent to the proposer (``AssignmentRun.propose`` with ``ask=False``).
     Returns the run counters (``full``, ``page_only``, ``label_only``, ``classifier_requests``,
     ``proposal_calls``, ...), ``summary``, ``written`` and ``backup``.
     """
@@ -404,7 +407,7 @@ def run(
     if refusal:
         raise ValueError(refusal)
     job.assign(asker)
-    job.propose(llm)
+    job.propose(llm, ask=proposals)
     payload = job.payload(source, plan_source, classifier)
     result = {**job.stats, "summary": payload["metadata"]["summary"], "backup": None}
     if not rebuild and _unchanged(payload, before, artifact.original,
@@ -439,9 +442,13 @@ def main(argv: list[str] | None = None) -> None:
                              "new and re-worded pages. Use 'all' after splitting a page, so its "
                              "claims are spread over the two pages (default: config.json "
                              f"assign.after_plan_change, now {ASSIGN_CONFIG['after_plan_change']})")
+    parser.add_argument("--no-proposals", action="store_true",
+                        help="do not ask for proposals (a new page, label or wider scope) for "
+                             "the claims left on no page; a later run without this flag still "
+                             "can")
     args = parser.parse_args(argv)
     run(rebuild=args.rebuild, only=args.only, estimate=args.estimate,
-        after_plan_change=args.after_plan_change)
+        after_plan_change=args.after_plan_change, proposals=not args.no_proposals)
 
 
 if __name__ == "__main__":

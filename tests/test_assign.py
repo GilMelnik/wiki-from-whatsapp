@@ -192,6 +192,16 @@ def test_proposals_are_never_made_twice(ws: Workspace) -> None:
     assert titles == [("עמוד חדש", "rejected"), ("תווית אחרת", "pending")]
 
 
+def test_a_run_without_proposals_asks_nothing_and_leaves_the_claims_for_later(ws: Workspace) -> None:
+    result = ws.run(FakeClassifier(page=_unplaced_odd), FakeLLM([]), proposals=False)
+    assert result["proposal_candidates"] == 6 and result["proposal_calls"] == 0
+    payload = ws.edited()
+    assert payload["proposals"] == [] and payload["metadata"]["considered"] == {}
+    # The same claims are still candidates for a later run that does ask.
+    later = {"proposals": [_proposal("page", "עמוד חדש", [short_id_of(1), short_id_of(3)])]}
+    assert ws.run(FakeClassifier(page=_unplaced_odd), FakeLLM([later]))["proposal_calls"] == 1
+
+
 def test_too_few_unplaced_claims_wait(ws: Workspace) -> None:
     def one_unplaced(state: str, options: Any) -> dict[str, float]:
         return _unplaced_odd(state, options) if "number 1 " in state else {"costs": 0.9}
