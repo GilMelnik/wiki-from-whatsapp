@@ -1,6 +1,6 @@
-import { Bidi, countText, formatCount, Ltr, stanceOf, titleOf } from "@shell";
+import { Bidi, CorrectedBadge, countText, formatCount, Ltr, RepairedBadge, stanceOf, titleOf } from "@shell";
 import { closestPages } from "./assign.js";
-import { ConversationButton, CorrectedBadge, RepairedBadge } from "./ConversationDialog.jsx";
+import { ConversationButton } from "./ConversationDialog.jsx";
 import { percent } from "./plan.js";
 
 // One claim in an assignment list: its text, stance, support, last date, labels, the

@@ -10,3 +10,4 @@ export { formatBytes, formatCount, formatDateTime, formatDay, formatMoment, form
 export * from "./messageStream.js";
 export { letterTag, THREAD_COLORS, ThreadColors } from "./threadColors.js";
 export { stanceOf } from "./stance.js";
+export * from "./claimConversation.js";

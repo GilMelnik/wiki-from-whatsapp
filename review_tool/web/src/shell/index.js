@@ -47,6 +47,10 @@ export { Divider, MessageRow, ThreadTag } from "./MessageRow.jsx";
 export { MESSAGE_VIEWS, MessageViewBar } from "./MessageViewBar.jsx";
 export { useMessageSelection, useThreadColors } from "./messageHooks.js";
 
+// One claim in its conversation, read only (the Plan tool's claim dialog, the Claims tool); its
+// pure helpers come with pure.js (claimConversation.js).
+export { ClaimChange, ClaimFacts, ConversationPart, CorrectedBadge, CorrectionBefore, DroppedNote, Placement, RepairedBadge, Siblings } from "./ClaimConversation.jsx";
+
 // Text, formatting, keyboard, remembered state
 export { Bidi, Kbd, Ltr } from "./text.jsx";
 export { useNow } from "./useNow.js";

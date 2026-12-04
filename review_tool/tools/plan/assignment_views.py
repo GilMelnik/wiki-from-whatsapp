@@ -38,7 +38,7 @@ SORTS = ("uncertain", "certain", "date", "support")
 ROLES = ("all", "primary", "mention")
 
 
-def _matches(row: Mapping[str, Any], needle: str) -> bool:
+def claim_matches(row: Mapping[str, Any], needle: str) -> bool:
     texts = [row.get("claim_text") or "", row["short_id"], *(row.get("entity_names") or [])]
     return any(needle in text.casefold() for text in texts)
 
@@ -140,7 +140,7 @@ class AssignmentView:
         rows = [self.row(sid, certainty, member_role) for sid, certainty, member_role in members]
         needle = q.strip().casefold()
         if needle:
-            rows = [row for row in rows if _matches(row, needle)]
+            rows = [row for row in rows if claim_matches(row, needle)]
         rows = self._sorted(rows, sort)
         return {"scope": scope, "id": item_id, "items": rows[offset:offset + limit],
                 "total": len(rows), "offset": offset, "limit": limit, "counts": counts,

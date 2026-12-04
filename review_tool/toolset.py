@@ -11,6 +11,7 @@ from __future__ import annotations
 from review_tool.artifacts import GRAPH
 from review_tool.registry import ToolSpec
 from review_tool.steps import SERVED_STEPS
+from review_tool.tools.claims.tool import ClaimsTool
 from review_tool.tools.entities.tool import EntitiesTool
 from review_tool.tools.pii.tool import PiiTool
 from review_tool.tools.plan.tool import PlanTool
@@ -23,8 +24,10 @@ from review_tool.tools.withheld.tool import WithheldTool
 from utils.config import DATA_DIR
 from utils.paths import UPDATE_LEASE_PATH, UPDATE_STATE_PATH
 
-# One conversations store for the server: the Conversations tool's, also read by the Plan tool.
+# One conversations store for the server: the Conversations tool's, also read by the Plan and
+# the Claims tools; one plan store: the Plan tool's, also read by the Claims tool.
 THREADS_TOOL = ThreadsTool(GRAPH)
+PLAN_TOOL = PlanTool(GRAPH, threads=THREADS_TOOL.store_handle)
 TOOL_SPECS: tuple[ToolSpec, ...] = (
     StatusTool(
         GRAPH, DATA_DIR, UpdateStatus(UPDATE_STATE_PATH, UPDATE_LEASE_PATH, SERVED_STEPS.steps, GRAPH)
@@ -33,7 +36,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     TaggedTool(GRAPH).spec,
     PiiTool(GRAPH).spec,
     EntitiesTool(GRAPH).spec,
-    PlanTool(GRAPH, threads=THREADS_TOOL.store_handle).spec,
+    PLAN_TOOL.spec,
     WithheldTool(GRAPH).spec,
     SuggestionsTool(GRAPH).spec,
+    ClaimsTool(PLAN_TOOL.store_handle, THREADS_TOOL.store_handle).spec,
 )

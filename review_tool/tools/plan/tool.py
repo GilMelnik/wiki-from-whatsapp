@@ -43,7 +43,7 @@ the rows mark as withheld from the wiki). Endpoints, under
 - ``GET  /claims/{short_id}/conversation``  one claim in its conversation: the claim, where it
   is, the conversation's messages, the other claims step 3 wrote from it (``conversation``;
   the conversations are read through the Conversations tool's store, only when asked); a claim
-  the repair dropped opens too
+  the repair dropped opens too (the Claims tool serves the same answer, read only)
 - ``GET  /repaired?kind=rewritten|dropped&fault&name_removed&offset&limit``  what the claim
   repair changed: one page of its rewrites (all, or those that took a name off the claim) or of
   its drops, with both counts and the counts per fault
@@ -125,7 +125,8 @@ class PlanTool:
         lock_timeout: float | None = None,
     ) -> None:
         """``threads``: the Conversations tool's store handle, shared so the conversations are
-        held once (``None``: a handle of its own over ``graph``'s files)."""
+        held once (``None``: a handle of its own over ``graph``'s files). ``store_handle`` is
+        the plan store's handle, also read by the Claims tool (one load of the claims)."""
         plan, assignments = graph.node(PLAN_KEY), graph.node(ASSIGNMENTS_KEY)
         claims, entities = graph.node(CLAIMS_KEY), graph.node(ENTITIES_KEY)
         answers, vetoes = (graph.node(key).original for key in WITHHELD_KEYS)
@@ -144,7 +145,7 @@ class PlanTool:
         # the files that decide which claims are withheld now. The proposed changes and the
         # suggested moves are read fresh on every call (not watched); their status is written
         # under the same locks.
-        self._handle: StoreHandle[PlanStore] = StoreHandle(
+        self.store_handle: StoreHandle[PlanStore] = StoreHandle(
             factory,
             (*graph.files(*self.READS, ASSIGNMENTS_KEY, *WITHHELD_KEYS), coverage_path,
              audit_path, contradictions_path),
@@ -191,24 +192,24 @@ class PlanTool:
         )
 
     def overview(self) -> dict[str, Any]:
-        return self._handle.get().overview()
+        return self.store_handle.get().overview()
 
     def page(self, page_id: str) -> dict[str, Any]:
         with _as_http_errors():
-            return self._handle.get().page_detail(page_id)
+            return self.store_handle.get().page_detail(page_id)
 
     def unplaced(self) -> dict[str, Any]:
-        return self._handle.get().unplaced()
+        return self.store_handle.get().unplaced()
 
     def check_id(self, id: str = "") -> dict[str, Any]:
-        return self._handle.get().check_id(id.strip())
+        return self.store_handle.get().check_id(id.strip())
 
     def preview(self, op: Operation = Body()) -> dict[str, Any]:
         with _as_http_errors():
-            return self._handle.get().preview(op)
+            return self.store_handle.get().preview(op)
 
     def apply(self, op: Operation = Body()) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.apply(op)
 
     def claims(
@@ -223,35 +224,35 @@ class PlanTool:
                            le=REVIEW_CONFIG["max_claims_page_size"]),
     ) -> dict[str, Any]:
         with _as_http_errors():
-            return self._handle.get().claims_list(scope=scope, item_id=id, role=role, sort=sort,
+            return self.store_handle.get().claims_list(scope=scope, item_id=id, role=role, sort=sort,
                                                   q=q, offset=offset, limit=limit)
 
     def conversation(self, short_id: str) -> dict[str, Any]:
         with _as_http_errors():
-            return ClaimConversation(self._handle.get(), self._threads).answer(short_id)
+            return ClaimConversation(self.store_handle.get(), self._threads).answer(short_id)
 
     def proposals(self) -> dict[str, Any]:
         with _as_http_errors():
-            return self._handle.get().proposals()
+            return self.store_handle.get().proposals()
 
     def edit_claims(self, edit: ClaimEdit = Body()) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.edit_claims(edit)
 
     def accept(self, proposal_id: str, operation: Operation = Body(embed=True)) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.accept(proposal_id, operation)
 
     def reject(self, proposal_id: str) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.decide(proposal_id, REJECTED)
 
     def reopen(self, proposal_id: str) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.decide(proposal_id, PENDING)
 
     def undo(self) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return store.undo()
 
     def decide_tag(self, entity_id: str, body: TagDecision = Body()) -> dict[str, Any]:
@@ -259,33 +260,33 @@ class PlanTool:
             return self._tags.decide(entity_id, body.decision)
 
     def change_sets(self) -> dict[str, Any]:
-        return ChangeSetDesk(self._handle.get()).listing()
+        return ChangeSetDesk(self.store_handle.get()).listing()
 
     def change_set(self, set_id: str) -> dict[str, Any]:
         with _as_http_errors():
-            return ChangeSetDesk(self._handle.get()).detail(set_id)
+            return ChangeSetDesk(self.store_handle.get()).detail(set_id)
 
     def apply_change_set(self, set_id: str) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return ChangeSetDesk(store).apply(set_id)
 
     def skip_change_set(self, set_id: str) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return ChangeSetDesk(store).decide(set_id, SKIPPED)
 
     def reopen_change_set(self, set_id: str) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return ChangeSetDesk(store).decide(set_id, SET_PENDING)
 
     def move_suggestions(self) -> dict[str, Any]:
-        return MoveSuggestionDesk(self._handle.get(), self._suggestions).listing()
+        return MoveSuggestionDesk(self.store_handle.get(), self._suggestions).listing()
 
     def dismiss_move(self, group_id: str, claim: str) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return MoveSuggestionDesk(store, self._suggestions).decide(group_id, claim, dismiss=True)
 
     def restore_move(self, group_id: str, claim: str) -> dict[str, Any]:
-        with _as_http_errors(), self._handle.mutate() as store:
+        with _as_http_errors(), self.store_handle.mutate() as store:
             return MoveSuggestionDesk(store, self._suggestions).decide(group_id, claim, dismiss=False)
 
     def repaired(
@@ -297,7 +298,7 @@ class PlanTool:
         limit: int = Query(REVIEW_CONFIG["claims_page_size"], ge=1,
                            le=REVIEW_CONFIG["max_claims_page_size"]),
     ) -> dict[str, Any]:
-        return RepairedClaims(self._handle.get()).listing(kind, fault or None, offset, limit,
+        return RepairedClaims(self.store_handle.get()).listing(kind, fault or None, offset, limit,
                                                           name_removed)
 
 

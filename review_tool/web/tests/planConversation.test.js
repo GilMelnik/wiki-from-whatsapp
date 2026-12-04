@@ -1,24 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { quote } from "@shell";
 import {
   conversationLink,
   conversationPath,
-  correctionPath,
   elsewhereText,
   evidenceOf,
   excerptItems,
-  formChanged,
+  firstMessageOf,
   gapText,
-  linesFromNames,
   markOf,
-  namesFromLines,
-  nextRunLines,
   OPPOSES_LABEL,
   placement,
+  quote,
   RESTS_ON_LABEL,
-  undoCorrectionPath,
-} from "../src/tools/plan/claimConversation.js";
+} from "@shell";
+import { correctionPath, formChanged, linesFromNames, namesFromLines, nextRunLines, undoCorrectionPath } from "../src/tools/plan/claimConversation.js";
 
 // Synthetic messages and a claim in the shape GET /api/plan/claims/<id>/conversation answers.
 const messages = (count) => Array.from({ length: count }, (_, n) => ({ id: `m${n}`, datetime: "2024-03-01T10:00:00", sender: "Avi", content: `message ${n}` }));
@@ -65,6 +61,13 @@ test("where a claim is now", () => {
   assert.deepEqual(placement({ record: false }), { text: "Not assigned yet", pages: [] });
   assert.deepEqual(placement({ record: true, pages: [] }), { text: "On no page", pages: [] });
   assert.deepEqual(placement({ record: true, pages: ["costs", "agencies"] }), { text: null, pages: ["costs", "agencies"] });
+});
+
+test("a view of the claim opens on the first message it rests on, else the first that opposes it", () => {
+  assert.equal(firstMessageOf(CLAIM), "m10");
+  assert.equal(firstMessageOf({ supporting_message_ids: [], opposing_message_ids: ["m25"] }), "m25");
+  assert.equal(firstMessageOf({}), null);
+  assert.equal(firstMessageOf(null), null);
 });
 
 test("the Conversations link opens at the first message the claim rests on, all of them marked", () => {
