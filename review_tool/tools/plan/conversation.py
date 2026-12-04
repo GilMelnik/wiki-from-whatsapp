@@ -35,12 +35,15 @@
   answer for, so nothing of that list is released until the check runs).
 
 The claims file is read through the store (``PlanStore.raw_claims``) and the conversations
-through the Conversations tool's own store, both only when a dialog asks.
+through the Conversations tool's own store, both only when a dialog asks. The Claims tool
+(``review_tool.tools.claims``) serves the same answer and finds its search's rows through
+``found`` (a claim the repair dropped too) and ``row``.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from functools import cached_property
 from typing import Any
 
 from review_tool.stores import StoreHandle
@@ -81,19 +84,30 @@ class ClaimConversation:
         self.threads = threads
         self.view = store.view if store.assignments.usable else None
 
+    @cached_property
+    def dropped(self) -> dict[str, dict[str, Any]]:
+        """The claims the repair dropped, by short id (read once, on first use)."""
+
+        return dropped_claims(self.store)
+
+    def found(self, short_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The claim's record and its row as the claim lists show it (``ItemNotFound`` for an
+        unknown short id). A claim the repair dropped is no record: it is shown from the
+        claims file, on no page (``repair_dropped``)."""
+
+        record = (self.store.claims or {}).get(short_id)
+        if record is not None:
+            return record, self.row(short_id)
+        dropped = self.dropped.get(short_id)
+        if dropped is None:
+            raise ItemNotFound(f"There is no claim {short_id} (any more).")
+        record = {**{key: dropped.get(key) for key in CLAIM_FIELDS}, "short_id": short_id,
+                  "entity_names": [], "entity_ids": []}
+        return record, {**claim_summary(record), "record": False, "repair_dropped": True}
+
     def answer(self, short_id: str) -> dict[str, Any]:
         records = self.store.claims or {}
-        record = records.get(short_id)
-        if record is None:
-            dropped = dropped_claims(self.store).get(short_id)
-            if dropped is None:
-                raise ItemNotFound(f"There is no claim {short_id} (any more).")
-            # A claim the repair dropped is no record: shown from the claims file, on no page.
-            record = {**{key: dropped.get(key) for key in CLAIM_FIELDS}, "short_id": short_id,
-                      "entity_names": [], "entity_ids": []}
-            row = {**claim_summary(record), "record": False, "repair_dropped": True}
-        else:
-            row = self._row(short_id)
+        record, row = self.found(short_id)
         raw = self.store.raw_claims.get(record["claim_id"], {})
         claim = {
             **{key: record[key] for key in CLAIM_FIELDS},
@@ -105,7 +119,7 @@ class ClaimConversation:
             "privacy_pending": bool(raw.get("_redactions")),
         }
         conversation, problem, elsewhere = self._conversation(claim)
-        siblings = [self._row(other) for other, sibling in records.items()
+        siblings = [self.row(other) for other, sibling in records.items()
                     if sibling["thread_id"] == record["thread_id"] and other != short_id]
         corrected = claim["correction"] and not claim["dropped"]
         return {"claim": claim, "row": row, "conversation": conversation,
@@ -113,7 +127,9 @@ class ClaimConversation:
                 "excerpt": EXCERPT,
                 "next_run": self._next_run(record, raw) if corrected else None}
 
-    def _row(self, short_id: str) -> dict[str, Any]:
+    def row(self, short_id: str) -> dict[str, Any]:
+        """A claim record as the claim lists show it (without step 7's file only the claim)."""
+
         if self.view is not None:
             return self.view.row(short_id)
         return {**claim_summary(self.store.claims[short_id]), "record": False,
