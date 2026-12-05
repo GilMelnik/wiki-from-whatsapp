@@ -16,7 +16,7 @@ import pytest
 
 from step_8_write_pages.checks import AnswerRules, problems, rules_for, statements
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.points import told_cap
+from step_8_write_pages.points import point_report, told_cap
 from step_8_write_pages.prompts import retry_prompt, update_prompt, write_prompt
 from step_8_write_pages.writer import ClaimDelta, PageWriter
 from tests.claim_fixtures import claim_record
@@ -158,6 +158,45 @@ def test_the_cap_is_a_default_with_exceptions_per_kind() -> None:
     assert "max_marks_per_statement" not in PAGES_CONFIG
     assert [told_cap(kind) for kind in ("dispute", "change", "fact", "number", "unknown")] == [
         4, 4, 2, 2, 2]
+
+
+# ------------------------------------------------------------------ a list tells a point once
+
+LIST_POINTS = _points(("fact", [1, 2, 3, 4, 5, 6]), ("fact", [7, 8, 9]))
+REST = f"The rest.{_m(7, 8, 9)}\n"
+
+
+@pytest.mark.parametrize("items", [
+    "\n".join(f"- Document {n}.{_m(n)}" for n in range(1, 7)),
+    # numbered, loose (blank lines between the items), each item two sentences on two lines
+    "\n\n".join(f"{n}. Step {n}.{_m(n)}\n   Its detail.{_m(n)}" for n in range(1, 7)),
+])
+def test_a_list_of_six_items_tells_its_point_once(page: tuple[Corpus, PageContext],
+                                                  items: str) -> None:
+    corpus, context = page
+    rules = _rules(corpus, context)
+    body = f"{LEAD}What to bring:\n\n{items}\n\n{REST}"
+    assert problems(_answer(body, LIST_POINTS), rules) == []
+    stated = statements(body)
+    assert len({s.list_start for s in stated if IDS[7] not in s.marks}) == 1
+    assert [s.list_start for s in stated if IDS[7] in s.marks] == [None]
+    report = point_report(LIST_POINTS, [], stated, rules.main_ids)
+    assert report["retold"] == 0 and report["statements"] == len(stated) > 6  # sentences
+
+
+def test_four_sentences_or_a_list_and_two_sentences_still_tell_a_point_too_often(
+        page: tuple[Corpus, PageContext]) -> None:
+    corpus, context = page
+    rules = _rules(corpus, context)
+    chronicle = f"In 2022.{_m(1)} In 2023.{_m(2)} In 2024.{_m(3, 4)} In 2025.{_m(5, 6)}\n"
+    found = problems(_answer(f"{LEAD}{chronicle}{REST}", LIST_POINTS), rules)
+    assert len(found) == 1 and found[0].endswith("«point 0» (4 statements)")
+    items = "\n".join(f"- Document {n}.{_m(n)}" for n in range(1, 5))
+    two_lists = f"{LEAD}{items}\n\nBetween the lists.\n\n- More.{_m(5)}\n- Last.{_m(6)}\n\n{REST}"
+    assert problems(_answer(two_lists, LIST_POINTS), rules) == []  # two lists: two statements
+    more = f"{LEAD}{items}\n\nAgain.{_m(5)} And again.{_m(6)}\n{REST}"
+    found = problems(_answer(more, LIST_POINTS), rules)
+    assert len(found) == 1 and found[0].endswith("«point 0» (3 statements)")
 
 
 # ------------------------------------------------------------------ the prompts are pinned

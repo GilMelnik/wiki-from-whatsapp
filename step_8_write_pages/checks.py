@@ -13,7 +13,8 @@ writer sends them back in its one retry):
   out with a reason; no mark on a claim that was left out; every point carried by a statement
   that cites one of its claims (a statement may carry any number of marks);
   a point told in at most ``pages.max_statements_per_point`` statements after the lead (that
-  cap is per point kind: a dispute and a change may take more than the default).
+  cap is per point kind: a dispute and a change may take more than the default; the items of
+  one markdown list count as one statement for each point they tell).
 The retry is for what code cannot fix. ``repair`` fixes what code can fix: a sentence that
 cites a withheld claim is deleted whole (its statement is never kept without its mark), an
 unknown citation is removed, an unknown or malformed link becomes its plain text (``utils.wiki_links``), a front-matter block, a ``#`` heading and
@@ -58,6 +59,8 @@ _PLACEHOLDER = "\x00{}\x00"
 # A sentence: up to its end mark (not a decimal point) and the citation marks right after it,
 # or up to the end of its line.
 _SENTENCE = re.compile(r"(?:[^.!?\n]|[.!?](?=\d))+(?:[.!?]+(?:\[\^[^\]\s]+\])*)?")
+# A markdown list item: a bullet (-, *, +) or a number (1. or 1)) and a space, at a line's start.
+_LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
 _QUOTED = 80  # characters of a statement quoted in a problem
 
 
@@ -103,15 +106,37 @@ def lead(body: str) -> str:
     return body[:_lead_end(body)]
 
 
+def _list_spans(body: str) -> list[tuple[int, int]]:
+    """Where each markdown list of ``body`` starts and ends: a run of list items with their
+    indented continuation lines and the blank lines between them."""
+    spans: list[tuple[int, int]] = []
+    start, end, offset = None, 0, 0
+    for line in body.splitlines(keepends=True):
+        if _LIST_ITEM.match(line) or (start is not None and line.strip() and line[0] in " \t"):
+            start = offset if start is None else start
+            end = offset + len(line)
+        elif start is not None and line.strip():
+            spans.append((start, end))
+            start = None
+        offset += len(line)
+    if start is not None:
+        spans.append((start, end))
+    return spans
+
+
 def statements(body: str) -> list[Statement]:
-    """The body's sentences that cite at least one claim (see ``points.Statement``)."""
+    """The body's sentences that cite at least one claim (see ``points.Statement``), each with
+    the start of the markdown list it is an item of, if any."""
     body = strip_definitions(body).lstrip()
     lead_end = _lead_end(body)
+    lists = _list_spans(body)
     found = []
     for match in _SENTENCE.finditer(body):
         marks = tuple(dict.fromkeys(CITATION.findall(match.group(0))))
         if marks:
-            found.append(Statement(match.group(0).strip(), marks, match.start() < lead_end))
+            within = next((start for start, end in lists if start <= match.start() < end), None)
+            found.append(Statement(match.group(0).strip(), marks, match.start() < lead_end,
+                                   within))
     return found
 
 
