@@ -251,11 +251,11 @@ class PagesRun:
 
     # ----------------------------------------------------------------- payload
 
-    def _item(self, job: Job, *, body: str, summary: str, questions: list[str],
+    def _item(self, job: Job, *, body: str, questions: list[str],
               related: list[dict[str, str]], points: list[Point], left_out: list[LeftOut],
               generated_at: str, language_edits: dict[str, Any] | None) -> dict[str, Any]:
         front_matter = page_front_matter(
-            job.context, self.corpus.plan, body=body, summary=summary, questions=questions,
+            job.context, self.corpus.plan, body=body, questions=questions,
             related=related, labels=self.labels(job.page_id), model=self.model,
             generated_at=generated_at)
         item = {"front_matter": front_matter, "body_md": body, "points": points,
@@ -268,27 +268,26 @@ class PagesRun:
         source = job.source
         same = source is not None and text.body == strip_definitions(source["body_md"]) and all(
             source["front_matter"].get(key, default) == value for key, value, default in (
-                ("summary", text.summary, ""), ("questions", text.questions, []),
-                ("related", text.related, [])))
+                ("questions", text.questions, []), ("related", text.related, [])))
         generated_at = source["front_matter"]["generated"]["at"] if same else utc_now_z()
         # An update (or an unchanged body) keeps the proofread text and its record: only the
         # sentences it added are proofread on the next pass. A page written in full is new.
         carried = source is not None and (
             job.mode == "update" or text.body == strip_definitions(source["body_md"]))
         language_edits = source.get("language_edits") if carried else None
-        return self._item(job, body=text.body, summary=text.summary, questions=text.questions,
+        return self._item(job, body=text.body, questions=text.questions,
                           related=text.related, points=text.points, left_out=text.left_out,
                           generated_at=generated_at, language_edits=language_edits)
 
     def _kept(self, job: Job) -> dict[str, Any]:
         """An unchanged page: the step's own body and points, front matter rebuilt from the
-        effective page (its citations and model-owned fields), ``generated.at`` unchanged."""
+        effective page (its citations, its lead as the summary and its model-owned fields),
+        ``generated.at`` unchanged."""
         source = current_text(job.source)
         old_page = self.old_pages[job.page_id]
         own = current_text(old_page)
         item = self._item(
-            job, body=job.source["body_md"], summary=source["summary"],
-            questions=source["questions"],
+            job, body=job.source["body_md"], questions=source["questions"],
             related=[{"slug": r["page_id"], "relation": r["relation"]} for r in source["related"]],
             points=own["points"], left_out=own["left_out"],
             generated_at=job.source["front_matter"]["generated"]["at"],

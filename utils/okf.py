@@ -253,8 +253,8 @@ def build_front_matter(
       related [{slug: page_id, relation: snake_case}] and path [{id, title}]: place in the
       C7 tree (ancestors root -> parent) and neighbours; labels [{id, kind}] (optional,
       C7 ``labels`` x C8 assignments, e.g. kind ``country``): facets;
-      summary (optional, one paragraph) and questions (optional, what the page answers):
-      written by the page-writer LLM next to the body.
+      summary (optional, one paragraph: the body's lead as plain text, taken in code) and
+      questions (optional, what the page answers: written by the page-writer LLM).
     """
     cfg = section("pages")
     generated = {"by": generated_by, "at": _to_utc_datetime(generated_at)}

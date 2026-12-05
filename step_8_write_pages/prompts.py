@@ -3,11 +3,12 @@
 Transport: JSON through the provider's structured output (``complete_json`` with a schema).
 Long Hebrew markdown inside JSON is safe there: decoding is constrained to the schema, so
 quotes such as the one in an abbreviation are always escaped, a truncated answer is never
-cached and never parsed as a page, and the fields (points, left_out, body, summary,
-questions, related, the update's "no change") need no hand-written parser. The order of the
-schema is the order of the work: first the page's points (each one thing the page says, with
-every claim behind it, ``step_8_write_pages.points``) and the claims left out, then the body
-written from them (one statement per point), then the summary and questions about it.
+cached and never parsed as a page, and the fields (points, left_out, body, questions,
+related, the update's "no change") need no hand-written parser. The order of the schema is
+the order of the work: first the page's points (each one thing the page says, with every
+claim behind it, ``step_8_write_pages.points``) and the claims left out, then the body
+written from them (one statement per point), then the questions about it. The model writes
+no summary: the page's summary is its lead, taken in code (``front_matter.lead_summary``).
 
 An update starts from the stored points: the prompt shows them with the claims that left the
 page already taken out (a point that lost its last claim is listed as gone), so a new claim
@@ -141,7 +142,8 @@ date; a fixed base" [g-9].
 
 ## How to write
 1. A real article, not a list of claims. Natural, clear, neutral Hebrew. Open with a short \
-lead paragraph (no heading) that gives the page's main takeaways. Then `##` sections by \
+lead paragraph (no heading) that gives the page's main takeaways and can be read on its own: \
+it is also what a search result shows for the page. Then `##` sections by \
 sub-topic, in an order that helps a reader (`###` for sub-sections when a section grows \
 long), the statements joined into flowing paragraphs. Use a bullet list only where a list \
 is natural (documents to bring, steps of a procedure, options side by side). It is \
@@ -212,8 +214,7 @@ body or an organisation. Never put a description in place of such a name ("עו�
 website, write it with the name, exactly as the claim gives it. Never name a private person \
 (a member, a surrogate, a donor, a child), even if a claim does: say "אחד החברים", \
 "הפונדקאית". Never write a street address.
-9. {hebrew} This holds for the body, the summary, the questions and each point's \
-statement.
+9. {hebrew} This holds for the body, the questions and each point's statement.
 10. {spellings}
 11. Nothing tied to one place in one town. Do not name one branch, shop or venue in one town, \
 and do not tell a tip that is useful only there. If what happened there matters to any \
@@ -234,8 +235,6 @@ _WRITE_OUTPUT = """
 A JSON object:
 """ + _POINTS_OUTPUT + """
 - `body`: the article (markdown, rules above), one statement per point.
-- `summary`: one paragraph (2-4 sentences) of plain Hebrew saying what the page tells the \
-reader; no marks, no links.
 - `questions`: 5-10 questions in Hebrew that a reader may ask and this page answers.
 - `related`: pages of <catalogue> most closely related to this one (up to 6), each with a \
 `relation` in snake_case English, e.g. `see_also`, `prerequisite`, `next_step`, `part_of`, \
@@ -268,7 +267,7 @@ the sentence). Everything you add or change follows the writing rules.
 no longer fits.
 - If the article's text needs no change at all (for example every new claim joined a point \
 the text already says, or a count changed that the text does not quote), set `no_change` to \
-true and return the current summary, questions and related unchanged and an empty body. \
+true and return the current questions and related unchanged and an empty body. \
 `points` and `left_out` are returned in full even then: they are stored with the page.
 
 ## What you return
@@ -276,9 +275,8 @@ A JSON object:
 """ + _POINTS_OUTPUT.replace("the page's points,", "the WHOLE updated list of the page's points,") + """
 - `no_change`: true only when nothing in the article's text needs to change.
 - `body`: the WHOLE updated article (not a diff), or "" when `no_change` is true.
-- `summary`, `questions`, `related`: as in the current article, updated when the article's \
-content changed (summary: one paragraph, no marks or links; questions: 5-10 in Hebrew; \
-related: catalogue pages with a snake_case `relation`)."""
+- `questions`, `related`: as in the current article, updated when the article's content \
+changed (questions: 5-10 in Hebrew; related: catalogue pages with a snake_case `relation`)."""
 
 
 def _listing(described: Mapping[str, str]) -> str:
@@ -299,8 +297,7 @@ _RELATED = {"type": "array", "items": {
     "required": ["page_id", "relation"],
     "additionalProperties": False,
 }}
-_ANSWER = {"body": _TEXT, "summary": _TEXT, "questions": {"type": "array", "items": _TEXT},
-           "related": _RELATED}
+_ANSWER = {"body": _TEXT, "questions": {"type": "array", "items": _TEXT}, "related": _RELATED}
 
 
 def _schema(properties: dict[str, Any]) -> dict[str, Any]:
@@ -391,7 +388,7 @@ def write_prompt(context: PageContext) -> tuple[str, list[CacheSegment]]:
 
 
 def _current_block(current: Mapping[str, Any]) -> str:
-    meta = {key: current[key] for key in ("summary", "questions", "related")}
+    meta = {key: current[key] for key in ("questions", "related")}
     return "\n".join([
         "<current_article>",
         f"<meta>{json.dumps(meta, ensure_ascii=False)}</meta>",
@@ -441,8 +438,8 @@ def _changes_block(context: PageContext, new: Sequence[str], changed: Sequence[s
 def update_prompt(context: PageContext, current: Mapping[str, Any], *, new: Sequence[str],
                   changed: Sequence[str], removed: Sequence[str],
                   brief_changed: bool, request: str = "") -> tuple[str, list[CacheSegment]]:
-    """``(system, user)`` of an update. ``current``: body (marks, no definitions), summary,
-    questions, related, points and left_out of the current effective page (as
+    """``(system, user)`` of an update. ``current``: body (marks, no definitions), questions,
+    related, points and left_out of the current effective page (as
     ``writer.current_text`` gives them); the points are shown without the claims that are
     no longer main claims of the page. ``request``: a free-text correction the editor asks
     for (step 9 applies an accepted review suggestion this way); it goes into <changes> after

@@ -28,7 +28,7 @@ before that change.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -89,11 +89,24 @@ def sentences(body: str) -> list[str]:
     return [body[start:end] for start, end in sentence_spans(body)]
 
 
+def _lead_end(body: str) -> int:
+    """Where the lead of ``body`` (stripped of definitions and leading white space) ends: at
+    its first blank line or heading."""
+    ends = [match.start() for match in (_HEADING.search(body), _PARAGRAPH_END.search(body)) if match]
+    return min(ends, default=len(body))
+
+
+def lead(body: str) -> str:
+    """The body's lead: its first paragraph, the text before the first blank line or heading
+    (empty when the body opens with a heading)."""
+    body = strip_definitions(body).lstrip()
+    return body[:_lead_end(body)]
+
+
 def statements(body: str) -> list[Statement]:
     """The body's sentences that cite at least one claim (see ``points.Statement``)."""
     body = strip_definitions(body).lstrip()
-    ends = [match.start() for match in (_HEADING.search(body), _PARAGRAPH_END.search(body)) if match]
-    lead_end = min(ends, default=len(body))
+    lead_end = _lead_end(body)
     found = []
     for match in _SENTENCE.finditer(body):
         marks = tuple(dict.fromkeys(CITATION.findall(match.group(0))))
@@ -234,9 +247,10 @@ def _markup(link: WikiLink) -> str:
     return f"[[{prefix}{link.target}|{link.text}]]" if link.text else f"[[{prefix}{link.target}]]"
 
 
-def _plain(text: str) -> str:
-    """A summary or question: no marks, no links."""
-    text = _ANY_MARK.sub("", replace_wiki_links(text, lambda link: None))
+def plain(text: str, visible: Callable[[WikiLink], str | None] = lambda link: None) -> str:
+    """``text`` with no marks and no links, white space normalised (a question, the summary):
+    each link becomes ``visible(link)``, by default its own text (else its target)."""
+    text = _ANY_MARK.sub("", replace_wiki_links(text, visible))
     return " ".join(text.split())
 
 
@@ -292,8 +306,7 @@ def repair(answer: Mapping[str, Any], rules: AnswerRules) -> tuple[dict[str, Any
         "points": tidied.points,
         "left_out": tidied.left_out,
         "body": body.strip() + "\n",
-        "summary": _plain(answer.get("summary") or ""),
-        "questions": [q for q in (_plain(q) for q in answer.get("questions") or []) if q],
+        "questions": [q for q in (plain(q) for q in answer.get("questions") or []) if q],
         "related": _related(answer.get("related") or [], rules),
     }
     return fixed, repairs

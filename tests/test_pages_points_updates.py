@@ -36,7 +36,7 @@ def _add_new_claim(ws: PagesWorkspace) -> None:
 
 
 def _answer(user: Any, **fields: Any) -> dict[str, Any]:
-    return {**points_of(main_ids_in(user)), "no_change": False, "body": "", "summary": "ת",
+    return {**points_of(main_ids_in(user)), "no_change": False, "body": "",
             "questions": ["ש?"], "related": [], **fields}
 
 
@@ -66,7 +66,7 @@ def test_a_new_claim_that_repeats_a_point_joins_it_and_leaves_the_text_alone(
     _add_new_claim(ws)
 
     def join(system: Any, user: Any, task: str) -> dict[str, Any]:
-        answer = _answer(user, no_change=True, summary="", questions=[])
+        answer = _answer(user, no_change=True, questions=[])
         answer["points"] = [p for p in answer["points"] if p["claims"] != [NEW]]
         answer["points"][0]["claims"].append(NEW)
         return answer

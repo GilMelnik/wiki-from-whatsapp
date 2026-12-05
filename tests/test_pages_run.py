@@ -137,7 +137,7 @@ def test_no_change_keeps_generated_at_and_records_the_new_fingerprint(ws: PagesW
     before = ws.pages()["pages"]["agencies"]
     _bump(ws, 8)
     update = FakeWriter("fake-update", respond=lambda s, u, t: {
-        **points_of(main_ids_in(u)), "no_change": True, "body": "", "summary": "",
+        **points_of(main_ids_in(u)), "no_change": True, "body": "",
         "questions": [], "related": []})
     result = ws.run(FakeWriter(), update)
     after = ws.pages()["pages"]["agencies"]

@@ -178,7 +178,14 @@ def test_a_sentence_the_owner_typed_is_proofread_alone_on_the_next_pass(
 def test_step_7_keeps_the_proofread_text_and_an_update_sends_only_its_new_sentence(
         ws: ReviewWorkspace) -> None:
     proofread(ws, FakeProofreader(lead_edit))
+    edited = ws.pages(edited=True)["pages"]["costs"]
+    assert edited["front_matter"]["summary"] == f"{proofread_lead('costs')}."  # its lead again
     writer = FakeWriter()
+    # The proofread summary reaches step 8's own file (front matter only, no call), once.
+    first = ws.run(llm=writer)
+    assert first["written"] is True and first["kept"] == 4 and writer.calls == []
+    assert ws.pages()["pages"]["costs"]["front_matter"] == edited["front_matter"]
+    assert ws.pages()["pages"]["costs"]["body_md"].startswith(lead("costs"))  # its own body
     assert ws.run(llm=writer)["written"] is False and writer.calls == []
     assert ws.run(estimate=True, count_tokens=count_tokens)["estimate"] == []
     assert ws.pages(edited=True)["pages"]["costs"]["body_md"].startswith(proofread_lead("costs"))

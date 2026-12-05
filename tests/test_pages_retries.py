@@ -36,7 +36,7 @@ def _sha(text: str) -> str:
 
 
 def _answer(body: str, points: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"points": points, "left_out": [], "body": body, "summary": "s", "questions": ["q?"],
+    return {"points": points, "left_out": [], "body": body, "questions": ["q?"],
             "related": []}
 
 
@@ -97,7 +97,7 @@ def test_an_update_and_an_apply_leave_the_marks_of_a_new_sentence_alone(
         page: tuple[Corpus, PageContext]) -> None:
     corpus, context = page
     current = {"body": LEAD + f"Old and heavy.{_m(1, 2, 3, 4)}\nStill the rest.{_m(5, 6, 7)}\n",
-               "summary": "s", "questions": ["q?"], "related": [], "left_out": [],
+               "questions": ["q?"], "related": [], "left_out": [],
                "points": _points(("change", [1, 2, 3, 4, 6]), ("fact", [5, 7, 8, 9]))}
     body = current["body"] + f"A new sentence.{_m(9, 8, 7, 5, 1)}\n"
     for request in ("", "fix the wording"):
@@ -174,20 +174,21 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     ``pages.prompt_version`` 7 (rule 9: a mostly Hebrew sentence starts with a Hebrew word;
     rule 10, the fixed spellings, was added under the same version: no page had been written
     with it yet) and with ``pages.prompt_version`` 8 (rule 5: no relative time; rule 11:
-    nothing tied to one place in one town, reason ``local``; more fixed spellings)."""
+    nothing tied to one place in one town, reason ``local``; more fixed spellings; the model
+    writes no summary, so the update's ``<current_article>`` meta shows none)."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
     write_system, write_user = write_prompt(context)
-    current = {"body": "גוף.\n", "summary": "ס", "questions": ["ש?"], "related": [], "points": [],
+    current = {"body": "גוף.\n", "questions": ["ש?"], "related": [], "points": [],
                "left_out": []}
     update_system, update_user = update_prompt(context, current, new=(), changed=(), removed=(),
                                                brief_changed=False, request="תקן")
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry))] == [
-        "02c38ca0aba0bc392d144b621cd2b5dec7d282641e1c1cf591c5b37dedfc5763",
-        "4cee9fdf1491cd20897e1f8ae4f760fbf96eabb440cd2cfdfc297d3a3dfd148a",
+        "b030e03aab91beead40f46cee20946b5b43f6aeb308904814fb202e3619ba42e",
+        "f9ed74a09f3c6ed9d247d6d7180f1e9db380ab6bfa90129a8dd1a94769d07cc2",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
-        "f74b176a1672ddf773145f197b947957f610f21b515c260567b2887cb59bd700",
+        "cc6ef087867d862bd60cef0b6ecedada2763943e0c78578231c0b802f5282360",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548"]

@@ -77,7 +77,7 @@ def _context(ws: PagesWorkspace, page_id: str) -> tuple[Corpus, PageContext]:
 
 def _answer(body: str, points: list[dict[str, Any]],
             left_out: tuple[dict[str, str], ...] | list[dict[str, str]] = ()) -> dict[str, Any]:
-    return {"points": points, "left_out": list(left_out), "body": body, "summary": "ס",
+    return {"points": points, "left_out": list(left_out), "body": body,
             "questions": ["ש?"], "related": []}
 
 
@@ -113,10 +113,10 @@ def _rules(corpus: Corpus, context: PageContext, frozen: tuple[str, ...] = ()) -
 
 
 def test_the_answer_lists_the_points_before_the_body() -> None:
-    assert list(WRITE_SCHEMA["properties"]) == ["points", "left_out", "body", "summary",
-                                                "questions", "related"]
+    assert list(WRITE_SCHEMA["properties"]) == ["points", "left_out", "body", "questions",
+                                                "related"]
     assert list(UPDATE_SCHEMA["properties"]) == ["points", "left_out", "no_change", "body",
-                                                 "summary", "questions", "related"]
+                                                 "questions", "related"]
     point = WRITE_SCHEMA["properties"]["points"]["items"]
     assert point["required"] == ["kind", "statement", "claims"]
     assert point["properties"]["kind"]["enum"] == list(PAGES_CONFIG["points"]["kinds"]) == list(KINDS)
@@ -155,6 +155,12 @@ def test_revision_8_no_relative_time_nothing_local_and_the_pregnancy_spelling() 
         assert 'never "הריון"; its plural is "הריונות"' in system
         example = system.split("Example: nine")[1].split("## How to write")[0]
         assert "הריון" not in example and example.count("היריון") == 5
+        # the lead is the page's summary; the model writes none
+        assert ("Open with a short lead paragraph (no heading) that gives the page's main "
+                "takeaways and can be read on its own: it is also what a search result shows "
+                "for the page. Then `##`") in system
+        assert "This holds for the body, the questions and each point's statement.\n" in system
+        assert "summary" not in system
     assert account([], [{"claim": IDS[1], "reason": "local"}], [IDS[1]]).problems() == []
 
 

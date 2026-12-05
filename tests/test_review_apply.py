@@ -95,7 +95,7 @@ def test_a_mistake_is_corrected_through_step_7_and_saved_to_the_edited_pages(ws:
     untouched = [s for s in sentences(before) if IDS[4] not in s]
     assert all(s in after["body_md"] for s in untouched)
     assert result.details["pages"]["agencies"]["kept_sentence_share"] == 1.0
-    assert after["front_matter"]["summary"] == "תקציר מתוקן"
+    assert after["front_matter"]["summary"] == "פתיח קצר על הדף agencies."  # its lead
     assert [p["claims"] for p in after["points"]] == [[IDS[0]], [IDS[4]], [IDS[8]]]
     assert after["left_out"] == []
     prompt = "".join(segment.text for segment in llm.calls[0]["user"])

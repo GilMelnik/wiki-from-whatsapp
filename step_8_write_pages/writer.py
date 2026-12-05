@@ -3,8 +3,8 @@
 ``PageWriter.write(context)`` and ``PageWriter.update(context, current, delta)`` are the whole
 contract (tasks 26 and 50 build on ``update``). Both return a ``PageText``: the page's points
 and the claims left out (``step_8_write_pages.points``), the body with its ``[^g-…]`` marks
-and no footnote definitions (step 11 renders the references from the claims), the summary,
-the questions, ``related`` in the C9 form ``[{slug, relation}]``, whether the text changed,
+and no footnote definitions (step 11 renders the references from the claims), the
+questions, ``related`` in the C9 form ``[{slug, relation}]``, whether the text changed,
 and a ``report`` (calls, problems found, repairs, points by kind, claims left out and why,
 statements, marks, uncited disputed claims). Each answer is checked
 (``step_8_write_pages.checks``); a failing answer gets ONE retry that names the problems, then
@@ -67,7 +67,6 @@ class PageText:
     """A written page's model-owned parts (see the module docstring)."""
 
     body: str
-    summary: str
     questions: list[str]
     related: list[dict[str, str]]
     points: list[Point] = field(default_factory=list)
@@ -81,7 +80,6 @@ def current_text(page: Mapping[str, Any]) -> dict[str, Any]:
     front_matter = page["front_matter"]
     return {
         "body": strip_definitions(page["body_md"]),
-        "summary": front_matter.get("summary", ""),
         "questions": list(front_matter.get("questions", [])),
         "related": [{"page_id": r["slug"], "relation": r["relation"]}
                     for r in front_matter.get("related", [])],
@@ -143,7 +141,7 @@ class PageWriter:
         """The page updated from ``current`` (stage ``update``), by sync calls.
 
         ``current``: the current EFFECTIVE page as ``current_text`` returns it (body with marks
-        but no definitions, summary, questions, related as ``[{page_id, relation}]``, points,
+        but no definitions, questions, related as ``[{page_id, relation}]``, points,
         left_out), so the owner's edits are the starting text and the stored points the
         starting list. ``delta``: the new / changed / removed short ids (``context`` holds the
         page's claims now). Returns the whole updated page with the whole updated points list;
@@ -183,7 +181,7 @@ class PageWriter:
         if current is not None and answer.get("no_change"):
             answer = {**answer, "body": current["body"],
                       **{key: answer.get(key) or current[key]
-                         for key in ("summary", "questions", "related")}}
+                         for key in ("questions", "related")}}
         return answer
 
     def retry_problems(self, call: PageCall, answer: Mapping[str, Any]) -> list[str]:
@@ -222,7 +220,6 @@ class PageWriter:
                                 f"left out ({report['left_out_by_reason']}); check the points")
         return PageText(
             body=body,
-            summary=fixed["summary"],
             questions=fixed["questions"],
             related=fixed["related"],
             points=fixed["points"],
@@ -235,7 +232,7 @@ class PageWriter:
 def _text_differs(fixed: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
     """Whether a repaired "no change" answer still changed the page's text (points aside)."""
     related = [{"slug": r["page_id"], "relation": r["relation"]} for r in current["related"]]
-    return (fixed["body"] != current["body"].strip() + "\n" or fixed["summary"] != current["summary"]
+    return (fixed["body"] != current["body"].strip() + "\n"
             or fixed["questions"] != current["questions"] or fixed["related"] != related)
 
 

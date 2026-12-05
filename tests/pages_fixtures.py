@@ -124,7 +124,7 @@ class FakeWriter:
             return copy.deepcopy(self.respond(system, user, task))
         page_id = page_id_in(user)
         answer = {**points_of(main_ids_in(user)), "body": article(claim_ids_in(user), page_id),
-                  "summary": f"תקציר {page_id}", "questions": ["שאלה?"],
+                  "questions": ["שאלה?"],
                   "related": [{"page_id": "clinics", "relation": "see_also"}]}
         if task.startswith("update:"):
             answer["no_change"] = False
