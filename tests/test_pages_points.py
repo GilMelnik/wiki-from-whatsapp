@@ -121,7 +121,7 @@ def test_the_answer_lists_the_points_before_the_body() -> None:
     assert point["required"] == ["kind", "statement", "claims"]
     assert point["properties"]["kind"]["enum"] == list(PAGES_CONFIG["points"]["kinds"]) == list(KINDS)
     reason = WRITE_SCHEMA["properties"]["left_out"]["items"]["properties"]["reason"]
-    assert reason["enum"] == list(REASONS) == ["repeats", "trivial", "off_scope"]
+    assert reason["enum"] == list(REASONS) == ["repeats", "trivial", "off_scope", "local"]
 
 
 def test_the_system_prompt_carries_the_owners_rules() -> None:
@@ -131,9 +131,31 @@ def test_the_system_prompt_carries_the_owners_rules() -> None:
         assert "there is no limit on the marks of a sentence" in system
         assert "per sentence" not in system
         assert "ONLY for prices" in system and "do NOT add or contrast their counts" in system
-        assert "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להריון." in system
+        assert "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להיריון." in system
         assert "{" not in system.split("## What you return")[0]  # every placeholder filled
     assert "`points` and `left_out` are returned in full even then" in UPDATE_SYSTEM
+
+
+def test_revision_8_no_relative_time_nothing_local_and_the_pregnancy_spelling() -> None:
+    """The owner's rules of 2026-12-05 (``pages.prompt_version`` 8), in both system prompts."""
+    assert PAGES_CONFIG["prompt_version"] == 8
+    for system in (WRITE_SYSTEM, UPDATE_SYSTEM):
+        rule_5 = system.split("\n5. ")[1].split("\n6. ")[0]
+        assert rule_5.endswith(
+            'Never write a relative time ("לפני כארבע שנים", "בשנה שעברה", "לאחרונה", "בקרוב"), '
+            "also when a claim's text has one. A relative time in a claim counts from the month "
+            "the claim was said (field 6): work out the year, or the month and the year, and "
+            'write that ("ב-2021", "מאז סוף 2023"). Where the time does not matter to the '
+            "reader, leave it out.")
+        assert ("\n11. Nothing tied to one place in one town. Do not name one branch, shop or "
+                "venue in one town, and do not tell a tip that is useful only there.") in system
+        assert "goes to `left_out` with the reason `local`." in system
+        assert ("  - `local`: useful only in one place in one town (a branch, a shop, a venue or "
+                "an activity there)") in system
+        assert 'never "הריון"; its plural is "הריונות"' in system
+        example = system.split("Example: nine")[1].split("## How to write")[0]
+        assert "הריון" not in example and example.count("היריון") == 5
+    assert account([], [{"claim": IDS[1], "reason": "local"}], [IDS[1]]).problems() == []
 
 
 # ------------------------------------------------------------------ the owner's example

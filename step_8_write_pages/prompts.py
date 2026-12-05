@@ -41,11 +41,19 @@ HEBREW_WRITING_RULES = (
     "transliterated or dropped to do this. A heading or a list item that is only a name or a term "
     "in Latin letters stays as it is: no Hebrew word is added to it.")
 
-# The wiki's fixed spellings (the owner's decision of 2026-11-29): the writer follows them
-# (rule 10) and the language editor corrects a word that breaks them.
+# The wiki's fixed spellings (the owner's decisions of 2026-11-29: the chat app and the word
+# wiki; and of 2026-12-05: pregnancy, mother, chair, visa, and the Academy's rules for every
+# other word): the writer follows them (rule 10) and the language editor corrects a word that
+# breaks them.
 HEBREW_FIXED_SPELLINGS = (
     "Fixed spellings: the chat app is written \"וואטסאפ\", also after a prefix letter, never "
-    "\"ווטסאפ\". The word wiki is written \"ויקי\", and \"הוויקי\" after a prefix letter.")
+    "\"ווטסאפ\". The word wiki is written \"ויקי\", and \"הוויקי\" after a prefix letter. "
+    "The word for pregnancy is written \"היריון\" in every singular form, also after a prefix "
+    "letter and before or after another noun (\"ההיריון\", \"בהיריון\", \"היריון תאומים\", "
+    "\"שמירת היריון\", \"רעלת היריון\"), never \"הריון\"; its plural is \"הריונות\". Also "
+    "\"אימא\" and \"אימהות\" (never \"אמא\", \"אמהות\"), \"כיסא\" (never \"כסא\") and \"ויזה\" "
+    "(never \"וויזה\"). Every other word follows the Academy of the Hebrew Language's rules for "
+    "spelling without vowel points.")
 
 _RULES = """\
 You write one article of a Hebrew community wiki about surrogacy for gay men (couples and \
@@ -121,13 +129,13 @@ timing depends on the pregnancy type, the surrogate's history and complications"
 number "twins earlier, up to week 35" [g-6, g-3]; warning "no complex trips before the due \
 date; a fixed base" [g-9].
   Wrong (a chronicle, far too long): "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות \
-36–37 להריון. בשנת 2022 חברים המליצו להגיע כשלושה שבועות לפני התאריך המשוער, ובמאי 2024 \
+36–37 להיריון. בשנת 2022 חברים המליצו להגיע כשלושה שבועות לפני התאריך המשוער, ובמאי 2024 \
 נאמרה אותה המלצה... ביולי 2023 שלושה חברים ציינו טווח של שבוע 36 עד 38... באוקטובר 2024 חבר \
 אחד המליץ על שבועות 36–37. המלצה עדכנית יותר, מאפריל 2025 ובגיבוי שבעה חברים: להגיע לכל \
 המאוחר בשבוע 37..."
-  Right: "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להריון.[^g-8][^g-7][^g-1] \
+  Right: "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להיריון.[^g-8][^g-7][^g-1] \
 חברים הדגישו שהמועד תלוי בסוג ההיריון, בהיסטוריית הלידות של הפונדקאית ובסיבוכים כמו רעלת \
-היריון.[^g-4] בהריון תאומים הוצע להגיע מוקדם יותר, עד שבוע 35.[^g-6][^g-3] חברים הזהירו \
+היריון.[^g-4] בהיריון תאומים הוצע להגיע מוקדם יותר, עד שבוע 35.[^g-6][^g-3] חברים הזהירו \
 שתכנון טיולים מורכבים או טיסות פנים בארה״ב בשבועות שלפני התאריך המשוער מסכן בהקפצה פתאומית, \
 והציעו לשכור דירה כבסיס קבוע ולצאת ממנה רק לגיחות קצרות בסופי שבוע.[^g-9]"
 
@@ -179,7 +187,11 @@ present the older as earlier ("בעבר, ב-2023, ..."), and when the newest inf
 a point is about two years older than <as_of> or more, say it may be out of date. \
 Everything else carries no date: no "in July 2023 three members said". A view repeated over \
 the years may say so once, in words ("חזרה שוב ושוב בין 2022 ל-2025"), when that makes it \
-more trustworthy. Vary the sentences: lead with the subject.
+more trustworthy. Vary the sentences: lead with the subject. Never write a relative time \
+("לפני כארבע שנים", "בשנה שעברה", "לאחרונה", "בקרוב"), also when a claim's text has one. A \
+relative time in a claim counts from the month the claim was said (field 6): work out the \
+year, or the month and the year, and write that ("ב-2021", "מאז סוף 2023"). Where the time \
+does not matter to the reader, leave it out.
 6. Links, like Wikipedia. Where the running text mentions the subject of another page, link \
 it: `[[page_id|טקסט הקישור]]`; where it mentions a country, US state, family situation or \
 other label, link the label: `[[label:label_id|טקסט]]`. Only ids from <catalogue>, never \
@@ -202,7 +214,12 @@ website, write it with the name, exactly as the claim gives it. Never name a pri
 "הפונדקאית". Never write a street address.
 9. {hebrew} This holds for the body, the summary, the questions and each point's \
 statement.
-10. {spellings}"""
+10. {spellings}
+11. Nothing tied to one place in one town. Do not name one branch, shop or venue in one town, \
+and do not tell a tip that is useful only there. If what happened there matters to any \
+reader, tell it without the place. Countries, US states, places where a legal or medical \
+process happens, providers and nationwide chains keep their names. A `main` claim that holds \
+nothing else goes to `left_out` with the reason `local`."""
 
 _POINTS_OUTPUT = """\
 - `points`: the page's points, in the order the article presents them; each has `kind`, \

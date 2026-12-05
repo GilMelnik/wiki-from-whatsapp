@@ -154,7 +154,7 @@ def test_every_cap_in_play_is_named_in_its_own_problem(page: tuple[Corpus, PageC
 def test_the_cap_is_a_default_with_exceptions_per_kind() -> None:
     config = PAGES_CONFIG["max_statements_per_point"]
     assert config == {"default": 2, "by_kind": {"dispute": 4, "change": 4}}
-    assert PAGES_CONFIG["prompt_version"] == 7
+    assert PAGES_CONFIG["prompt_version"] == 8
     assert "max_marks_per_statement" not in PAGES_CONFIG
     assert [told_cap(kind) for kind in ("dispute", "change", "fact", "number", "unknown")] == [
         4, 4, 2, 2, 2]
@@ -173,7 +173,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     named, with the phone number, e-mail address or website a claim gives) and with
     ``pages.prompt_version`` 7 (rule 9: a mostly Hebrew sentence starts with a Hebrew word;
     rule 10, the fixed spellings, was added under the same version: no page had been written
-    with it yet)."""
+    with it yet) and with ``pages.prompt_version`` 8 (rule 5: no relative time; rule 11:
+    nothing tied to one place in one town, reason ``local``; more fixed spellings)."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
@@ -185,8 +186,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry))] == [
-        "6210f77a4b41a8a80aa27e2844c0c7ed961982149e761ee3431f6cc3466021bf",
-        "897e48d4a0e0a50d7857fb3aef04038883c58c8ef04580ab4723f1852c9dde0c",
+        "02c38ca0aba0bc392d144b621cd2b5dec7d282641e1c1cf591c5b37dedfc5763",
+        "4cee9fdf1491cd20897e1f8ae4f760fbf96eabb440cd2cfdfc297d3a3dfd148a",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "f74b176a1672ddf773145f197b947957f610f21b515c260567b2887cb59bd700",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548"]
