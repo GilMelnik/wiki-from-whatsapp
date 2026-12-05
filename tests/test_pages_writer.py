@@ -29,6 +29,7 @@ from tests.pages_fixtures import (
     PagesWorkspace,
     article,
     claim_ids_in,
+    edits_answer,
     main_ids_in,
     page_id_in,
     points_of,
@@ -195,8 +196,8 @@ def test_one_retry_names_the_problems_then_the_answer_is_repaired(corpus: Corpus
     context = _context(corpus, "hospital")
     answers = iter([{"body": "טקסט [^g-deadbeef].", "questions": [], "related": [],
                      "points": [], "left_out": []},
-                    {"body": f"עדיין [^g-deadbeef][^{IDS[7]}].",
-                     "questions": ["ש"], "related": [], **points_of([IDS[7]])}])
+                    edits_answer(("טקסט [^g-deadbeef].", f"עדיין [^g-deadbeef][^{IDS[7]}]."),
+                                 points=points_of([IDS[7]]))])
     llm = FakeWriter(respond=lambda system, user, task: next(answers))
     text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
     assert len(llm.calls) == 2

@@ -7,7 +7,8 @@ to page ``PAGE_IDS[i % 4]``; claim 4 also has ``costs`` as its second page; clai
 unplaced. The claim inputs on disk hold ids that would be private in real data (claim, thread
 and person ids, each with ``SECRET``) that no prompt may show. ``FakeWriter`` answers like the
 model: one point per ``main`` claim of the prompt's ``<claims>`` block, then an article with
-one sentence per claim (each citing it) and links to one other page and a label.
+one sentence per claim (each citing it) and links to one other page and a label;
+``edits_answer`` is an answer to the second ask by edits.
 ``FakeProofreader`` stands in for the Hebrew language edit of ``step_10_proofread.run`` (no
 edits unless told). Nothing here comes from real data.
 """
@@ -92,6 +93,14 @@ def article(ids: list[str], page_id: str, extra: str = "") -> str:
     told = " ".join(f"משפט על הטענה {sid}.[^{sid}]" for sid in ids)
     return (f"פתיח קצר על הדף.\n\n## חלק ראשון\n\n{told}\nטקסט עם קישור ל[[{other}|דף אחר]] "
             f"ול[[label:usa|ארה\"ב]].\n{extra}")
+
+
+def edits_answer(*pairs: tuple[str, str], points: dict[str, Any] | None = None
+                 ) -> dict[str, Any]:
+    """An answer to the second ask by edits: ``pairs`` of ``(old, new)``; ``points``: the new
+    ``points`` and ``left_out`` (``points_changed``), else none."""
+    return {"body_edits": [{"old": old, "new": new} for old, new in pairs],
+            "points_changed": points is not None, **(points or {"points": [], "left_out": []})}
 
 
 Responder = Callable[[str, Any, str], dict[str, Any]]

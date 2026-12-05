@@ -5,18 +5,20 @@ contract (tasks 26 and 50 build on ``update``). Both return a ``PageText``: the 
 and the claims left out (``step_8_write_pages.points``), the body with its ``[^g-…]`` marks
 and no footnote definitions (step 11 renders the references from the claims), the
 questions, ``related`` in the C9 form ``[{slug, relation}]``, whether the text changed,
-and a ``report`` (calls, problems found, repairs, points by kind, claims left out and why,
-statements, marks, uncited disputed claims). Each answer is checked
-(``step_8_write_pages.checks``); a failing answer gets ONE retry that names the problems, then
-whatever is still wrong is repaired and recorded. A page leaving out more than
+and a ``report`` (calls, problems found, the second ask, repairs, points by kind, claims left
+out and why, statements, marks, uncited disputed claims). Each answer is checked
+(``step_8_write_pages.checks``); a failing answer gets ONE second ask that names the problems
+and asks only for the changes (``step_8_write_pages.second_ask``: edits to the body and, when
+they change, the points; the whole answer again only when the body was empty), then whatever
+is still wrong is repaired and recorded. A page leaving out more than
 ``pages.max_left_out_share`` of its main claims is logged as a warning.
 
 A call is prepared first (``write_call`` / ``update_call``: a ``PageCall`` holding the client,
 the prompts, the schema and the rules) and then completed: one sync call after the other
 (``complete``), or with every page's call in one batch per round
 (``step_8_write_pages.batch``). Both routes check an answer with the same methods
-(``checked``, ``retry_problems``, ``finish``), so they send the same requests and treat the
-same answer the same way.
+(``checked``, ``retry_problems``, ``second_ask.second_ask``, ``finish_second``, ``finish``),
+so they send the same requests and treat the same answer the same way.
 """
 
 from __future__ import annotations
@@ -39,13 +41,8 @@ from step_8_write_pages.checks import (
 )
 from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, PageContext
 from step_8_write_pages.points import LeftOut, Point, point_report
-from step_8_write_pages.prompts import (
-    UPDATE_SCHEMA,
-    WRITE_SCHEMA,
-    retry_prompt,
-    update_prompt,
-    write_prompt,
-)
+from step_8_write_pages.prompts import UPDATE_SCHEMA, WRITE_SCHEMA, update_prompt, write_prompt
+from step_8_write_pages.second_ask import SecondAsk, second_ask
 from utils.llm_client import CacheSegment, LLMClient
 from utils.wiki_links import find_wiki_links
 
@@ -155,17 +152,19 @@ class PageWriter:
         return self.complete(self.update_call(context, current, delta, request))
 
     def complete(self, call: PageCall) -> PageText:
-        """The page of ``call`` by sync calls: the answer, ONE retry naming its problems when
-        it has any, then ``finish``. A call error or an unusable answer raises."""
-        answer = self._ask(call, call.user)
+        """The page of ``call`` by sync calls: the answer, then ONE second ask naming its
+        problems when it has any (``finish_second``), else ``finish``. A call error or an
+        unusable first answer raises (and an unusable whole second answer)."""
+        answer = self.checked(call, self._ask(call, call.user, call.schema))
         first = self.retry_problems(call, answer)
-        if first:
-            answer = self._ask(call, retry_prompt(call.user, answer, first))
-        return self.finish(call, answer, first)
+        if not first:
+            return self.finish(call, answer)
+        ask = second_ask(call.user, call.schema, answer, first)
+        return self.finish_second(call, ask, self._ask(call, ask.user, ask.schema))
 
-    def _ask(self, call: PageCall, user: list[CacheSegment]) -> dict[str, Any]:
-        return self.checked(call, call.llm.complete_json(call.system, user, task=call.task,
-                                                         response_schema=call.schema))
+    @staticmethod
+    def _ask(call: PageCall, user: list[CacheSegment], schema: dict[str, Any]) -> Any:
+        return call.llm.complete_json(call.system, user, task=call.task, response_schema=schema)
 
     @staticmethod
     def checked(call: PageCall, answer: Any) -> dict[str, Any]:
@@ -185,25 +184,42 @@ class PageWriter:
         return answer
 
     def retry_problems(self, call: PageCall, answer: Mapping[str, Any]) -> list[str]:
-        """The problems of a first answer (logged); an answer with any gets ONE retry
-        (``retry_prompt``)."""
+        """The problems of a first answer (logged); an answer with any gets ONE second ask
+        (``second_ask.second_ask``)."""
         first = problems(answer, call.rules)
         if first:
-            self.logger.info(f"{call.task}: {len(first)} problem(s), one retry: {first}")
+            self.logger.info(f"{call.task}: {len(first)} problem(s), one second ask: {first}")
         return first
 
-    def finish(self, call: PageCall, answer: Mapping[str, Any], first: list[str]) -> PageText:
-        """The page from its last checked ``answer`` (the retry's when ``first`` holds the
-        problems of a first answer): whatever is still wrong is repaired and recorded."""
+    def finish_second(self, call: PageCall, ask: SecondAsk, raw: Any) -> PageText:
+        """The page from the second answer ``raw`` to ``ask``: by edits, the first answer
+        patched (or kept, when ``raw`` is unusable); whole, the checked answer (``ValueError``
+        when it is unusable). Then ``finish``."""
+        if not ask.by_edits:
+            return self.finish(call, self.checked(call, raw), ask.problems, ask.record())
+        answer, record = ask.patched(raw)
+        if not record["usable"]:
+            self.logger.warning(f"{call.task}: the second answer is unusable ({record}); the "
+                                "first answer is kept and repaired")
+        else:
+            self.logger.info(f"{call.task}: second ask by edits: {record}")
+        return self.finish(call, answer, ask.problems, record)
+
+    def finish(self, call: PageCall, answer: Mapping[str, Any], first: list[str] | None = None,
+               second: Mapping[str, Any] | None = None) -> PageText:
+        """The page from its last checked ``answer`` (after a second ask: ``first`` holds the
+        problems of the first answer and ``second`` the ask's record, ``SecondAsk.record``):
+        whatever is still wrong is repaired and recorded."""
         rules, context, current, task = call.rules, call.context, call.current, call.task
-        calls = 2 if first else 1
+        first = first or []
         final = problems(answer, rules)
         fixed, repairs = repair(answer, rules)
         no_change = bool(current is not None and answer.get("no_change"))
         body = fixed["body"]
         report = {
-            "calls": calls,
+            "calls": 2 if first else 1,
             "first_problems": first,
+            **({"second_ask": dict(second)} if second is not None else {}),
             "final_problems": final,
             "repairs": repairs,
             **point_report(fixed["points"], fixed["left_out"], statements(body), rules.main_ids),
@@ -214,7 +230,8 @@ class PageWriter:
             "claims": len(context.records),
         }
         if final:
-            self.logger.warning(f"{task}: still wrong after the retry (repaired / recorded): {final}")
+            self.logger.warning(f"{task}: still wrong after the second ask (repaired / recorded): "
+                                f"{final}")
         if report["left_out_share"] > PAGES_CONFIG["max_left_out_share"]:
             self.logger.warning(f"{task}: {report['left_out_share']:.0%} of the main claims were "
                                 f"left out ({report['left_out_by_reason']}); check the points")

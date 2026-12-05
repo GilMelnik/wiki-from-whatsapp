@@ -9,6 +9,7 @@ the order of the work: first the page's points (each one thing the page says, wi
 claim behind it, ``step_8_write_pages.points``) and the claims left out, then the body
 written from them (one statement per point), then the questions about it. The model writes
 no summary: the page's summary is its lead, taken in code (``front_matter.lead_summary``).
+The second ask of an answer that fails its checks is in ``step_8_write_pages.second_ask``.
 
 An update starts from the stored points: the prompt shows them with the claims that left the
 page already taken out (a point that lost its last claim is listed as gone), so a new claim
@@ -300,24 +301,26 @@ _RELATED = {"type": "array", "items": {
 _ANSWER = {"body": _TEXT, "questions": {"type": "array", "items": _TEXT}, "related": _RELATED}
 
 
-def _schema(properties: dict[str, Any]) -> dict[str, Any]:
+def object_schema(properties: dict[str, Any]) -> dict[str, Any]:
+    """A JSON schema object of ``properties``, all required, nothing else allowed."""
     return {"type": "object", "properties": properties, "required": list(properties),
             "additionalProperties": False}
 
 
-_POINTS = {
-    "points": {"type": "array", "items": _schema({
+# The answer's points and the claims left out (every answer of the writer returns both).
+POINTS_PROPERTIES = {
+    "points": {"type": "array", "items": object_schema({
         "kind": {"type": "string", "enum": list(KINDS)},
         "statement": _TEXT,
         "claims": {"type": "array", "items": _TEXT},
     })},
-    "left_out": {"type": "array", "items": _schema({
+    "left_out": {"type": "array", "items": object_schema({
         "claim": _TEXT,
         "reason": {"type": "string", "enum": list(REASONS)},
     })},
 }
-WRITE_SCHEMA = _schema({**_POINTS, **_ANSWER})
-UPDATE_SCHEMA = _schema({**_POINTS, "no_change": {"type": "boolean"}, **_ANSWER})
+WRITE_SCHEMA = object_schema({**POINTS_PROPERTIES, **_ANSWER})
+UPDATE_SCHEMA = object_schema({**POINTS_PROPERTIES, "no_change": {"type": "boolean"}, **_ANSWER})
 
 
 def _when(first: str, last: str) -> str:
@@ -455,15 +458,3 @@ def update_prompt(context: PageContext, current: Mapping[str, Any], *, new: Sequ
     ])
     return UPDATE_SYSTEM, [_catalogue(context), CacheSegment(tail)]
 
-
-def retry_prompt(user: list[CacheSegment], answer: Mapping[str, Any],
-                 problems: Sequence[str]) -> list[CacheSegment]:
-    """The same request again, with the previous answer and what was wrong with it."""
-    listed = "\n".join(f"- {problem}" for problem in problems)
-    note = (
-        "\n\n<previous_answer>\n" + json.dumps(dict(answer), ensure_ascii=False)
-        + "\n</previous_answer>\n\nYour previous answer (above) broke these rules:\n" + listed
-        + "\nReturn the whole answer again with these problems fixed. Keep everything else "
-        "as it was."
-    )
-    return [*user[:-1], CacheSegment(user[-1].text + note)]

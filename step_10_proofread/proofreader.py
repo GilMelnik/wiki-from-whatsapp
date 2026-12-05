@@ -47,6 +47,7 @@ import anthropic
 from step_8_write_pages.checks import AnswerRules, problems, rules_for, sentence_spans, sentences
 from step_8_write_pages.inputs import PageContext
 from step_8_write_pages.prompts import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
+from step_8_write_pages.second_ask import find_once
 from utils.config import section
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
@@ -132,12 +133,6 @@ def _fixed(text: str) -> Counter[str]:
     return Counter(_FIXED.findall(text))
 
 
-def _once(body: str, old: str) -> int | None:
-    """Where ``old`` starts when it occurs exactly once in ``body`` (overlaps counted)."""
-    start = body.find(old)
-    return start if old and start >= 0 and body.find(old, start + 1) < 0 else None
-
-
 def _touches(start: int, end: int, span: tuple[int, int]) -> bool:
     """Whether ``[start, end)`` overlaps ``span`` (an empty span: lies strictly inside)."""
     left, right = span
@@ -158,7 +153,7 @@ def _refusal(body: str, edit: Any, applied: Sequence[tuple[int, int]],
     old, new = edit["old"], edit["new"]
     if old == new:
         return NO_CHANGE
-    start = _once(body, old)
+    start = find_once(body, old)
     if start is None:
         return NOT_UNIQUE
     end = start + len(old)

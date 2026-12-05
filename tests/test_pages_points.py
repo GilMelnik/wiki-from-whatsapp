@@ -25,7 +25,8 @@ from step_8_write_pages.prompts import (
 )
 from step_8_write_pages.writer import PageWriter
 from tests.claim_fixtures import claim_record
-from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
+from step_8_write_pages.second_ask import EDITS_SCHEMA
+from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace, edits_answer
 from utils.llm_client import _flatten
 
 LOGGER = logging.getLogger("test-points")
@@ -188,12 +189,15 @@ def test_the_owners_paragraph_fails_and_their_reduction_passes(example: tuple[Co
 def test_the_retry_names_the_retold_point_and_the_reduction_is_kept(
         example: tuple[Corpus, PageContext]) -> None:
     corpus, context = example
-    answers = iter([_answer(LONG, POINTS), _answer(SHORT, POINTS)])
+    answers = iter([_answer(LONG, POINTS), edits_answer((LONG[len(LEAD):], SHORT[len(LEAD):]))])
     llm = FakeWriter(respond=lambda system, user, task: next(answers))
     text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
     retry = _flatten(llm.calls[1]["user"]).split("broke these rules:")[1]
     assert "told in more than 2 statements" in retry and "להגיע סביב שבועות 36–37" in retry
+    assert llm.calls[1]["schema"] is EDITS_SCHEMA  # only the changes are asked for
     assert text.report["calls"] == 2 and text.report["final_problems"] == []
+    assert text.report["second_ask"] == {"by": "edits", "usable": True, "applied": 1,
+                                         "skipped": 0, "points_changed": False}
     assert text.body == SHORT and text.points == POINTS and text.left_out == []
 
 

@@ -17,7 +17,8 @@ import pytest
 from step_8_write_pages.checks import AnswerRules, problems, rules_for, statements
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
 from step_8_write_pages.points import point_report, told_cap
-from step_8_write_pages.prompts import retry_prompt, update_prompt, write_prompt
+from step_8_write_pages.prompts import update_prompt, write_prompt
+from step_8_write_pages.second_ask import edits_prompt, retry_prompt
 from step_8_write_pages.writer import ClaimDelta, PageWriter
 from tests.claim_fixtures import claim_record
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
@@ -214,7 +215,9 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     rule 10, the fixed spellings, was added under the same version: no page had been written
     with it yet) and with ``pages.prompt_version`` 8 (rule 5: no relative time; rule 11:
     nothing tied to one place in one town, reason ``local``; more fixed spellings; the model
-    writes no summary, so the update's ``<current_article>`` meta shows none)."""
+    writes no summary, so the update's ``<current_article>`` meta shows none). The sixth hash,
+    the second ask by edits (task 92), was taken with ``pages.prompt_version`` 8; the whole
+    answer's second ask (the fifth) is unchanged since 71b."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
@@ -224,10 +227,12 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     update_system, update_user = update_prompt(context, current, new=(), changed=(), removed=(),
                                                brief_changed=False, request="תקן")
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
+    edits = edits_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
-                                    _flatten(update_user), _flatten(retry))] == [
+                                    _flatten(update_user), _flatten(retry), _flatten(edits))] == [
         "b030e03aab91beead40f46cee20946b5b43f6aeb308904814fb202e3619ba42e",
         "f9ed74a09f3c6ed9d247d6d7180f1e9db380ab6bfa90129a8dd1a94769d07cc2",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "cc6ef087867d862bd60cef0b6ecedada2763943e0c78578231c0b802f5282360",
-        "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548"]
+        "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548",
+        "5d6fb83484122e00de1f386e35392297da47a10c3dceeb6d080bbaba36210e11"]

@@ -5,7 +5,7 @@
 floor: disputed or contradicted claims), the link targets (the plan's pages and labels) and,
 for an update, the sentences of the current body (kept text is not held to the statement
 rules it may predate). ``problems`` lists what is wrong in words the model can act on (the
-writer sends them back in its one retry):
+writer sends them back in its one second ask, ``step_8_write_pages.second_ask``):
 - the body: only the page's claims cited, valid links, every disputed / contradicted claim
   cited, no sentence resting on a withheld claim (``step_5_same_complaint.withhold``; an update
   of a text written before the rule);
@@ -15,7 +15,7 @@ writer sends them back in its one retry):
   a point told in at most ``pages.max_statements_per_point`` statements after the lead (that
   cap is per point kind: a dispute and a change may take more than the default; the items of
   one markdown list count as one statement for each point they tell).
-The retry is for what code cannot fix. ``repair`` fixes what code can fix: a sentence that
+The second ask is for what code cannot fix. ``repair`` fixes what code can fix: a sentence that
 cites a withheld claim is deleted whole (its statement is never kept without its mark), an
 unknown citation is removed, an unknown or malformed link becomes its plain text (``utils.wiki_links``), a front-matter block, a ``#`` heading and
 any footnote definition the model wrote are taken out, ``related`` keeps only planned pages,

@@ -1,5 +1,5 @@
 """Step 8's batch route (task 74), fake models only: the same requests and the same pages as
-the sync route, retries as a second batch round, failures per page, the route switches, a
+the sync route, second asks as a second batch round, failures per page, the route switches, a
 re-run after an interrupted batch, the shared disk cache and the estimate. Every page here is
 synthetic."""
 
@@ -17,7 +17,9 @@ from review_tool.steps import SERVED_STEPS
 from step_8_write_pages import run as pages_run
 from step_8_write_pages.inputs import PAGES_CONFIG
 from step_8_write_pages.run import UPDATE_CONFIG, WRITE_CONFIG
-from tests.pages_fixtures import FakeWriter, PagesWorkspace
+from step_8_write_pages.prompts import WRITE_SCHEMA
+from step_8_write_pages.second_ask import EDITS_SCHEMA
+from tests.pages_fixtures import FakeWriter, PagesWorkspace, edits_answer
 from update_run.estimate import Estimator
 from utils.llm_client import BatchRequest, LLMClient, _flatten
 from utils.paths import STEP_8
@@ -37,10 +39,14 @@ def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _respond(*, bad_once: Collection[str] = (), bad_always: Collection[str] = (),
              unusable_first: Collection[str] = (), unusable_retry: Collection[str] = (),
-             no_change: Collection[str] = ()) -> Callable[[Any, Any, str], dict[str, Any]]:
+             no_change: Collection[str] = (), empty_first: Collection[str] = ()
+             ) -> Callable[[Any, Any, str], dict[str, Any]]:
     """The fake model's answers by page: ``bad_once`` links a page outside the plan in its
-    first answer only, ``bad_always`` in both; ``unusable_*`` answer with no body;
-    ``no_change`` answers an update with "no change needed"."""
+    first answer and takes the link out by an edit when asked again; ``bad_always`` returns
+    an edit that matches nothing; ``unusable_*`` answer with no body (the second ask: not
+    the shape of either answer); ``no_change`` answers an update with "no change needed";
+    ``empty_first`` answers first with an empty body (and is then asked for the whole
+    answer)."""
     plain = FakeWriter()
 
     def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
@@ -48,7 +54,11 @@ def _respond(*, bad_once: Collection[str] = (), bad_always: Collection[str] = ()
         retry = "<previous_answer>" in _flatten(user)
         if page_id in (unusable_retry if retry else unusable_first):
             return {"summary": "no body"}
+        if retry and page_id not in empty_first:
+            return edits_answer(("no such text", "") if page_id in bad_always else (BAD_LINK, ""))
         answer = plain.complete_json(system, user, task)
+        if page_id in empty_first and not retry:
+            answer["body"] = ""
         if page_id in bad_always or (page_id in bad_once and not retry):
             answer["body"] += BAD_LINK
         if task.startswith("update:") and page_id in no_change:
@@ -110,24 +120,51 @@ def test_both_routes_send_the_same_requests_and_write_the_same_pages(tmp_path: P
 
 
 @pytest.mark.parametrize("batch", [False, True])
-def test_a_failing_answer_gets_one_retry_and_an_unusable_one_fails_only_its_page(
+def test_a_failing_answer_is_asked_again_by_edits_and_an_unusable_one_fails_only_its_page(
         tmp_path: Path, batch: bool) -> None:
     ws = PagesWorkspace(tmp_path)
     write, update = _models(batch, bad_once={"costs", "clinics"}, unusable_first={"hospital"},
                             unusable_retry={"clinics"})
     result = ws.run(write, update, use_batch=batch)
-    assert sorted(result["failed"]) == ["clinics", "hospital"]
-    assert all("no body" in why for why in result["failed"].values())
+    assert list(result["failed"]) == ["hospital"] and "no body" in result["failed"]["hospital"]
     payload = ws.pages()
-    assert list(payload["pages"]) == ["agencies", "costs"]
-    report = payload["metadata"]["pages"]["costs"]["report"]
-    assert report["calls"] == 2 and report["first_problems"] and report["final_problems"] == []
+    assert list(payload["pages"]) == ["agencies", "costs", "clinics"]
+    reports = {pid: payload["metadata"]["pages"][pid]["report"] for pid in payload["pages"]}
+    assert reports["costs"]["calls"] == 2 and reports["costs"]["first_problems"]
+    assert reports["costs"]["final_problems"] == [] and reports["costs"]["repairs"] == []
+    assert reports["costs"]["second_ask"] == {"by": "edits", "usable": True, "applied": 1,
+                                              "skipped": 0, "points_changed": False}
+    # an unusable second answer: the first answer is kept, and repaired
+    assert reports["clinics"]["calls"] == 2 and reports["clinics"]["final_problems"]
+    assert reports["clinics"]["second_ask"]["usable"] is False
+    assert "unlinked page no-such-page" in reports["clinics"]["repairs"]
+    assert "no-such-page" not in payload["pages"]["clinics"]["body_md"]
+    assert "second_ask" not in reports["agencies"]
     assert sorted(write.tasks()) == sorted(WRITES + ["write:costs", "write:clinics"])
-    if batch:  # the retries of one round go out together, as a second batch
+    second = [call for call in write.calls if "<previous_answer>" in _flatten(call["user"])]
+    assert all(call["schema"] is EDITS_SCHEMA for call in second) and len(second) == 2
+    if batch:  # the second asks of one round go out together, as a second batch
         assert write.batches == [WRITES, ["write:costs", "write:clinics"]]
     again = FakeWriter(batch=batch)
     ws.run(again, FakeWriter("fake-update", batch=batch), use_batch=batch)
-    assert sorted(again.tasks()) == ["write:clinics", "write:hospital"]  # asked again next run
+    assert again.tasks() == ["write:hospital"]  # asked again next run
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_an_empty_body_is_asked_for_the_whole_answer_again(tmp_path: Path, batch: bool) -> None:
+    ws = PagesWorkspace(tmp_path)
+    write, update = _models(batch, empty_first={"costs", "clinics"}, unusable_retry={"clinics"})
+    result = ws.run(write, update, use_batch=batch)
+    assert list(result["failed"]) == ["clinics"] and "no body" in result["failed"]["clinics"]
+    report = ws.pages()["metadata"]["pages"]["costs"]["report"]
+    assert report["first_problems"] == ["the body is empty: return the whole article"]
+    assert report["second_ask"] == {"by": "whole"} and report["final_problems"] == []
+    second = [call for call in write.calls if "<previous_answer>" in _flatten(call["user"])]
+    assert [call["task"] for call in second] == ["write:costs", "write:clinics"]
+    assert all(call["schema"] == WRITE_SCHEMA for call in second)
+    assert all(_flatten(call["user"]).endswith("Return the whole answer again with these "
+                                               "problems fixed. Keep everything else as it was.")
+               for call in second)
 
 
 @pytest.mark.parametrize("batch", [False, True])
