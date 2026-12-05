@@ -359,7 +359,7 @@
     "stale_after_days": 180,
     "generated_by": "wiki-from-whatsapp",
     "source_resource_prefix": "claim:",
-    "prompt_version": 7,
+    "prompt_version": 8,
     "write": {"stage": "write", "max_output_tokens": 64000},
     "update": {"stage": "update", "max_output_tokens": 64000, "rewrite_changed_share": 0.5},
     "concurrency": 4,
@@ -381,7 +381,8 @@
       "left_out_reasons": {
         "repeats": "everything it says is already said by the points (a claim that says the same as ONE point belongs in that point instead)",
         "trivial": "nothing a reader can use (thanks, a greeting, a question nobody answered, a vague remark)",
-        "off_scope": "about another page's subject and adds nothing here"
+        "off_scope": "about another page's subject and adds nothing here",
+        "local": "useful only in one place in one town (a branch, a shop, a venue or an activity there)"
       }
     },
     "consolidation_check": {

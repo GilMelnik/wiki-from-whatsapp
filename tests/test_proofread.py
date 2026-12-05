@@ -179,15 +179,17 @@ def test_the_wiki_hebrew_rules_reach_the_writer_and_the_editor() -> None:
     assert "only a name or a term in Latin letters stays as it is" in HEBREW_WRITING_RULES
     assert "or they break one of the wiki's two rules above" in SYSTEM
     assert "change only that word" in SYSTEM
+    assert 'The word for pregnancy is written "היריון" in every singular form' in SYSTEM
+    assert "Academy of the Hebrew Language's rules for spelling without vowel points" in SYSTEM
 
 
 def test_the_prompt_and_schema_are_the_tested_ones() -> None:
     """Task 57's comparison of four models ran with this schema and with this prompt less two
     lines: the owner's rules of 2026-11-28 (a mostly Hebrew sentence starts with a Hebrew word)
-    and of 2026-11-29 (the fixed spellings) were added after it and were not part of that
-    comparison."""
+    and of 2026-11-29 (the fixed spellings, extended on 2026-12-05: pregnancy, mother, chair,
+    visa and the Academy's rules) were added after it and were not part of that comparison."""
     assert hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest() == (
-        "9904678c654df18b818d064e4b77d957176245efbe39c82806033942a77065ac")
+        "9db654b4cc936d82f7343776a46d62c924764903421eff2ba0e933b50a18b8fd")
     assert hashlib.sha256(json.dumps(SCHEMA, sort_keys=True).encode("utf-8")).hexdigest() == (
         "4b85bdd8eb3c4a7273fcff25e096b8355d61c709f923781b9811288a95fe5973")
     assert user_message("גוף") == "<article>\nגוף\n</article>"

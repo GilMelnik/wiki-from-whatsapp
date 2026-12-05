@@ -3,11 +3,13 @@
 Transport: JSON through the provider's structured output (``complete_json`` with a schema).
 Long Hebrew markdown inside JSON is safe there: decoding is constrained to the schema, so
 quotes such as the one in an abbreviation are always escaped, a truncated answer is never
-cached and never parsed as a page, and the fields (points, left_out, body, summary,
-questions, related, the update's "no change") need no hand-written parser. The order of the
-schema is the order of the work: first the page's points (each one thing the page says, with
-every claim behind it, ``step_8_write_pages.points``) and the claims left out, then the body
-written from them (one statement per point), then the summary and questions about it.
+cached and never parsed as a page, and the fields (points, left_out, body, questions,
+related, the update's "no change") need no hand-written parser. The order of the schema is
+the order of the work: first the page's points (each one thing the page says, with every
+claim behind it, ``step_8_write_pages.points``) and the claims left out, then the body
+written from them (one statement per point), then the questions about it. The model writes
+no summary: the page's summary is its lead, taken in code (``front_matter.lead_summary``).
+The second ask of an answer that fails its checks is in ``step_8_write_pages.second_ask``.
 
 An update starts from the stored points: the prompt shows them with the claims that left the
 page already taken out (a point that lost its last claim is listed as gone), so a new claim
@@ -41,11 +43,19 @@ HEBREW_WRITING_RULES = (
     "transliterated or dropped to do this. A heading or a list item that is only a name or a term "
     "in Latin letters stays as it is: no Hebrew word is added to it.")
 
-# The wiki's fixed spellings (the owner's decision of 2026-11-29): the writer follows them
-# (rule 10) and the language editor corrects a word that breaks them.
+# The wiki's fixed spellings (the owner's decisions of 2026-11-29: the chat app and the word
+# wiki; and of 2026-12-05: pregnancy, mother, chair, visa, and the Academy's rules for every
+# other word): the writer follows them (rule 10) and the language editor corrects a word that
+# breaks them.
 HEBREW_FIXED_SPELLINGS = (
     "Fixed spellings: the chat app is written \"וואטסאפ\", also after a prefix letter, never "
-    "\"ווטסאפ\". The word wiki is written \"ויקי\", and \"הוויקי\" after a prefix letter.")
+    "\"ווטסאפ\". The word wiki is written \"ויקי\", and \"הוויקי\" after a prefix letter. "
+    "The word for pregnancy is written \"היריון\" in every singular form, also after a prefix "
+    "letter and before or after another noun (\"ההיריון\", \"בהיריון\", \"היריון תאומים\", "
+    "\"שמירת היריון\", \"רעלת היריון\"), never \"הריון\"; its plural is \"הריונות\". Also "
+    "\"אימא\" and \"אימהות\" (never \"אמא\", \"אמהות\"), \"כיסא\" (never \"כסא\") and \"ויזה\" "
+    "(never \"וויזה\"). Every other word follows the Academy of the Hebrew Language's rules for "
+    "spelling without vowel points.")
 
 _RULES = """\
 You write one article of a Hebrew community wiki about surrogacy for gay men (couples and \
@@ -121,19 +131,20 @@ timing depends on the pregnancy type, the surrogate's history and complications"
 number "twins earlier, up to week 35" [g-6, g-3]; warning "no complex trips before the due \
 date; a fixed base" [g-9].
   Wrong (a chronicle, far too long): "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות \
-36–37 להריון. בשנת 2022 חברים המליצו להגיע כשלושה שבועות לפני התאריך המשוער, ובמאי 2024 \
+36–37 להיריון. בשנת 2022 חברים המליצו להגיע כשלושה שבועות לפני התאריך המשוער, ובמאי 2024 \
 נאמרה אותה המלצה... ביולי 2023 שלושה חברים ציינו טווח של שבוע 36 עד 38... באוקטובר 2024 חבר \
 אחד המליץ על שבועות 36–37. המלצה עדכנית יותר, מאפריל 2025 ובגיבוי שבעה חברים: להגיע לכל \
 המאוחר בשבוע 37..."
-  Right: "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להריון.[^g-8][^g-7][^g-1] \
+  Right: "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להיריון.[^g-8][^g-7][^g-1] \
 חברים הדגישו שהמועד תלוי בסוג ההיריון, בהיסטוריית הלידות של הפונדקאית ובסיבוכים כמו רעלת \
-היריון.[^g-4] בהריון תאומים הוצע להגיע מוקדם יותר, עד שבוע 35.[^g-6][^g-3] חברים הזהירו \
+היריון.[^g-4] בהיריון תאומים הוצע להגיע מוקדם יותר, עד שבוע 35.[^g-6][^g-3] חברים הזהירו \
 שתכנון טיולים מורכבים או טיסות פנים בארה״ב בשבועות שלפני התאריך המשוער מסכן בהקפצה פתאומית, \
 והציעו לשכור דירה כבסיס קבוע ולצאת ממנה רק לגיחות קצרות בסופי שבוע.[^g-9]"
 
 ## How to write
 1. A real article, not a list of claims. Natural, clear, neutral Hebrew. Open with a short \
-lead paragraph (no heading) that gives the page's main takeaways. Then `##` sections by \
+lead paragraph (no heading) that gives the page's main takeaways and can be read on its own: \
+it is also what a search result shows for the page. Then `##` sections by \
 sub-topic, in an order that helps a reader (`###` for sub-sections when a section grows \
 long), the statements joined into flowing paragraphs. Use a bullet list only where a list \
 is natural (documents to bring, steps of a procedure, options side by side). It is \
@@ -179,7 +190,11 @@ present the older as earlier ("בעבר, ב-2023, ..."), and when the newest inf
 a point is about two years older than <as_of> or more, say it may be out of date. \
 Everything else carries no date: no "in July 2023 three members said". A view repeated over \
 the years may say so once, in words ("חזרה שוב ושוב בין 2022 ל-2025"), when that makes it \
-more trustworthy. Vary the sentences: lead with the subject.
+more trustworthy. Vary the sentences: lead with the subject. Never write a relative time \
+("לפני כארבע שנים", "בשנה שעברה", "לאחרונה", "בקרוב"), also when a claim's text has one. A \
+relative time in a claim counts from the month the claim was said (field 6): work out the \
+year, or the month and the year, and write that ("ב-2021", "מאז סוף 2023"). Where the time \
+does not matter to the reader, leave it out.
 6. Links, like Wikipedia. Where the running text mentions the subject of another page, link \
 it: `[[page_id|טקסט הקישור]]`; where it mentions a country, US state, family situation or \
 other label, link the label: `[[label:label_id|טקסט]]`. Only ids from <catalogue>, never \
@@ -200,9 +215,13 @@ body or an organisation. Never put a description in place of such a name ("עו�
 website, write it with the name, exactly as the claim gives it. Never name a private person \
 (a member, a surrogate, a donor, a child), even if a claim does: say "אחד החברים", \
 "הפונדקאית". Never write a street address.
-9. {hebrew} This holds for the body, the summary, the questions and each point's \
-statement.
-10. {spellings}"""
+9. {hebrew} This holds for the body, the questions and each point's statement.
+10. {spellings}
+11. Nothing tied to one place in one town. Do not name one branch, shop or venue in one town, \
+and do not tell a tip that is useful only there. If what happened there matters to any \
+reader, tell it without the place. Countries, US states, places where a legal or medical \
+process happens, providers and nationwide chains keep their names. A `main` claim that holds \
+nothing else goes to `left_out` with the reason `local`."""
 
 _POINTS_OUTPUT = """\
 - `points`: the page's points, in the order the article presents them; each has `kind`, \
@@ -217,8 +236,6 @@ _WRITE_OUTPUT = """
 A JSON object:
 """ + _POINTS_OUTPUT + """
 - `body`: the article (markdown, rules above), one statement per point.
-- `summary`: one paragraph (2-4 sentences) of plain Hebrew saying what the page tells the \
-reader; no marks, no links.
 - `questions`: 5-10 questions in Hebrew that a reader may ask and this page answers.
 - `related`: pages of <catalogue> most closely related to this one (up to 6), each with a \
 `relation` in snake_case English, e.g. `see_also`, `prerequisite`, `next_step`, `part_of`, \
@@ -251,7 +268,7 @@ the sentence). Everything you add or change follows the writing rules.
 no longer fits.
 - If the article's text needs no change at all (for example every new claim joined a point \
 the text already says, or a count changed that the text does not quote), set `no_change` to \
-true and return the current summary, questions and related unchanged and an empty body. \
+true and return the current questions and related unchanged and an empty body. \
 `points` and `left_out` are returned in full even then: they are stored with the page.
 
 ## What you return
@@ -259,9 +276,8 @@ A JSON object:
 """ + _POINTS_OUTPUT.replace("the page's points,", "the WHOLE updated list of the page's points,") + """
 - `no_change`: true only when nothing in the article's text needs to change.
 - `body`: the WHOLE updated article (not a diff), or "" when `no_change` is true.
-- `summary`, `questions`, `related`: as in the current article, updated when the article's \
-content changed (summary: one paragraph, no marks or links; questions: 5-10 in Hebrew; \
-related: catalogue pages with a snake_case `relation`)."""
+- `questions`, `related`: as in the current article, updated when the article's content \
+changed (questions: 5-10 in Hebrew; related: catalogue pages with a snake_case `relation`)."""
 
 
 def _listing(described: Mapping[str, str]) -> str:
@@ -282,28 +298,29 @@ _RELATED = {"type": "array", "items": {
     "required": ["page_id", "relation"],
     "additionalProperties": False,
 }}
-_ANSWER = {"body": _TEXT, "summary": _TEXT, "questions": {"type": "array", "items": _TEXT},
-           "related": _RELATED}
+_ANSWER = {"body": _TEXT, "questions": {"type": "array", "items": _TEXT}, "related": _RELATED}
 
 
-def _schema(properties: dict[str, Any]) -> dict[str, Any]:
+def object_schema(properties: dict[str, Any]) -> dict[str, Any]:
+    """A JSON schema object of ``properties``, all required, nothing else allowed."""
     return {"type": "object", "properties": properties, "required": list(properties),
             "additionalProperties": False}
 
 
-_POINTS = {
-    "points": {"type": "array", "items": _schema({
+# The answer's points and the claims left out (every answer of the writer returns both).
+POINTS_PROPERTIES = {
+    "points": {"type": "array", "items": object_schema({
         "kind": {"type": "string", "enum": list(KINDS)},
         "statement": _TEXT,
         "claims": {"type": "array", "items": _TEXT},
     })},
-    "left_out": {"type": "array", "items": _schema({
+    "left_out": {"type": "array", "items": object_schema({
         "claim": _TEXT,
         "reason": {"type": "string", "enum": list(REASONS)},
     })},
 }
-WRITE_SCHEMA = _schema({**_POINTS, **_ANSWER})
-UPDATE_SCHEMA = _schema({**_POINTS, "no_change": {"type": "boolean"}, **_ANSWER})
+WRITE_SCHEMA = object_schema({**POINTS_PROPERTIES, **_ANSWER})
+UPDATE_SCHEMA = object_schema({**POINTS_PROPERTIES, "no_change": {"type": "boolean"}, **_ANSWER})
 
 
 def _when(first: str, last: str) -> str:
@@ -374,7 +391,7 @@ def write_prompt(context: PageContext) -> tuple[str, list[CacheSegment]]:
 
 
 def _current_block(current: Mapping[str, Any]) -> str:
-    meta = {key: current[key] for key in ("summary", "questions", "related")}
+    meta = {key: current[key] for key in ("questions", "related")}
     return "\n".join([
         "<current_article>",
         f"<meta>{json.dumps(meta, ensure_ascii=False)}</meta>",
@@ -424,8 +441,8 @@ def _changes_block(context: PageContext, new: Sequence[str], changed: Sequence[s
 def update_prompt(context: PageContext, current: Mapping[str, Any], *, new: Sequence[str],
                   changed: Sequence[str], removed: Sequence[str],
                   brief_changed: bool, request: str = "") -> tuple[str, list[CacheSegment]]:
-    """``(system, user)`` of an update. ``current``: body (marks, no definitions), summary,
-    questions, related, points and left_out of the current effective page (as
+    """``(system, user)`` of an update. ``current``: body (marks, no definitions), questions,
+    related, points and left_out of the current effective page (as
     ``writer.current_text`` gives them); the points are shown without the claims that are
     no longer main claims of the page. ``request``: a free-text correction the editor asks
     for (step 9 applies an accepted review suggestion this way); it goes into <changes> after
@@ -441,15 +458,3 @@ def update_prompt(context: PageContext, current: Mapping[str, Any], *, new: Sequ
     ])
     return UPDATE_SYSTEM, [_catalogue(context), CacheSegment(tail)]
 
-
-def retry_prompt(user: list[CacheSegment], answer: Mapping[str, Any],
-                 problems: Sequence[str]) -> list[CacheSegment]:
-    """The same request again, with the previous answer and what was wrong with it."""
-    listed = "\n".join(f"- {problem}" for problem in problems)
-    note = (
-        "\n\n<previous_answer>\n" + json.dumps(dict(answer), ensure_ascii=False)
-        + "\n</previous_answer>\n\nYour previous answer (above) broke these rules:\n" + listed
-        + "\nReturn the whole answer again with these problems fixed. Keep everything else "
-        "as it was."
-    )
-    return [*user[:-1], CacheSegment(user[-1].text + note)]

@@ -50,7 +50,7 @@ def long_article(system: Any, user: Any, task: str) -> dict[str, Any]:
         lines.append(f"{sentence_a(sid)} עוד פרט על {sid} מאותה שיחה.[^{sid}]")
     lines.append(f"ראו גם [[{other}|דף אחר]] ו[[label:usa|ארה\"ב]].[^{ids[0]}]")
     answer = {**points_of(main_ids_in(user)), "body": "\n".join(lines),
-              "summary": f"תקציר {page_id}", "questions": ["שאלה?"],
+              "questions": ["שאלה?"],
               "related": [{"page_id": other, "relation": "see_also"}]}
     if task.startswith("update:"):
         answer["no_change"] = False
@@ -68,13 +68,13 @@ def corrector(old: str, new: str) -> Callable[[Any, Any, str], dict[str, Any]]:
     def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
         body = current_body(user)
         return {**points_of(main_ids_in(user)), "no_change": False, "body": body.replace(old, new),
-                "summary": "תקציר מתוקן", "questions": ["שאלה?"], "related": []}
+                "questions": ["שאלה?"], "related": []}
 
     return respond
 
 
 def no_change(system: Any, user: Any, task: str) -> dict[str, Any]:
-    return {**points_of(main_ids_in(user)), "no_change": True, "body": "", "summary": "",
+    return {**points_of(main_ids_in(user)), "no_change": True, "body": "",
             "questions": [], "related": []}
 
 

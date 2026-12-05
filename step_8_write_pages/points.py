@@ -10,7 +10,9 @@ Accounting (``account``): every main claim of the page is in exactly one point, 
 once. ``mention`` claims are outside it (a brief mention with a link, as before). The body is
 read as statements (``Statement``: a sentence that carries at least one ``[^g-…]`` mark; the
 lead is the first paragraph, before any heading): every point must be carried by a statement that
-cites one of its claims (``citing``), and ``point_report`` measures what the owner cares
+cites one of its claims (``citing``), no point may be told again and again (``retold``: the
+items of one markdown list tell a point once, so a natural list is never held against the
+page; separate sentences count one by one), and ``point_report`` measures what the owner cares
 about: how many points of which kind, what was left out and why, how many statements and
 marks, points told more than once and points no statement carries.
 """
@@ -34,12 +36,14 @@ LeftOut = dict[str, str]
 
 @dataclass(frozen=True)
 class Statement:
-    """One sentence of a body that cites claims: its text, the distinct ids it cites and
-    whether it is in the lead (the first paragraph, before any heading)."""
+    """One sentence of a body that cites claims: its text, the distinct ids it cites,
+    whether it is in the lead (the first paragraph, before any heading) and, when it is in a
+    markdown list, where that list starts in the body (``None`` outside a list)."""
 
     text: str
     marks: tuple[str, ...]
     lead: bool
+    list_start: int | None = None
 
 
 @dataclass(frozen=True)
@@ -138,16 +142,24 @@ def told_cap(kind: str) -> int:
     return TOLD_CONFIG["by_kind"].get(kind, TOLD_CONFIG["default"])
 
 
+def _times_told(statements: Sequence[Statement]) -> int:
+    """How many statements ``statements`` count as: one per sentence, and one for all the
+    items of one markdown list."""
+    lists = {s.list_start for s in statements if s.list_start is not None}
+    return len(lists) + sum(1 for s in statements if s.list_start is None)
+
+
 def retold(points: Sequence[Point], statements: Sequence[Statement],
            frozen: Collection[str] = ()) -> list[tuple[Point, int]]:
-    """Points told in more than ``told_cap`` of their kind statements after the lead, with the
-    count; a point whose statements are all in ``frozen`` (kept text of an update) is not
-    counted."""
+    """Points told in more than ``told_cap`` of their kind statements after the lead
+    (``_times_told``), with the count; a point whose statements are all in ``frozen`` (kept
+    text of an update) is not counted."""
     found = []
     for point in points:
         told = [s for s in citing(point, statements) if not s.lead]
-        if len(told) > told_cap(point["kind"]) and any(s.text not in frozen for s in told):
-            found.append((point, len(told)))
+        count = _times_told(told)
+        if count > told_cap(point["kind"]) and any(s.text not in frozen for s in told):
+            found.append((point, count))
     return found
 
 

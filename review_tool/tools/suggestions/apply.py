@@ -222,9 +222,9 @@ class Applier:
         for page_id, correction in corrections.items():
             text = correction.text
             front_matter = page_front_matter(
-                correction.context, corpus.plan, body=text.body, summary=text.summary,
-                questions=text.questions, related=text.related, labels=labels(page_id),
-                model=model, generated_at=utc_now_z())
+                correction.context, corpus.plan, body=text.body, questions=text.questions,
+                related=text.related, labels=labels(page_id), model=model,
+                generated_at=utc_now_z())
             item = {"front_matter": front_matter, "body_md": text.body, "points": text.points,
                     "left_out": corpus.accounted_left_out(page_id, text.left_out)}
             if correction.language_edits is not None:

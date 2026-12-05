@@ -6,8 +6,9 @@ the CITED claims (each footnote has its source: ``id`` = the short id, ``resourc
 ``pages.source_resource_prefix`` + the short id; ``usage_count`` = supporters + opposers,
 ``last_modified`` = the claim's last date); ``claims`` over all the page's claims;
 ``entities`` = the most frequent entity names of the cited claims (``pages.max_entities``);
-``summary`` / ``questions`` / ``related`` from the model after validation (``related`` kept
-to planned pages); ``generated`` = ``pages.generated_by`` / write-stage model, ``at`` = when
+``summary`` = the body's lead as plain text (``lead_summary``: marks removed, each link as its
+visible text; left out when the lead is empty; the model writes no summary); ``questions`` /
+``related`` from the model after validation (``related`` kept to planned pages); ``generated`` = ``pages.generated_by`` / write-stage model, ``at`` = when
 the text last changed (the caller keeps it when the text did not change).
 
 The label rule (``pages.labels``, chosen on the dev corpus): a page carries label L when at
@@ -26,9 +27,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from step_6_plan.model import find_node
-from step_8_write_pages.checks import cited_ids
+from step_8_write_pages.checks import cited_ids, lead, plain
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
 from utils.okf import build_front_matter
+from utils.wiki_links import WikiLink
 
 LABEL_RULE = PAGES_CONFIG["labels"]
 
@@ -77,7 +79,19 @@ def _entities(records: Sequence[Mapping[str, Any]]) -> list[str]:
     return [name for name, _ in counts.most_common(PAGES_CONFIG["max_entities"])]
 
 
-def page_front_matter(context: PageContext, plan: Mapping[str, Any], *, body: str, summary: str,
+def lead_summary(body: str, plan: Mapping[str, Any]) -> str:
+    """The page's summary: the lead of ``body`` (``checks.lead``) with its marks removed and
+    each link replaced by the text a reader sees (its own text, else the title of the planned
+    page or label it points to), white space normalised."""
+
+    def visible(link: WikiLink) -> str | None:
+        planned = plan["labels" if link.kind == "label" else "pages"].get(link.target)
+        return link.text or (planned["title_he"] if planned else None)
+
+    return plain(lead(body), visible)
+
+
+def page_front_matter(context: PageContext, plan: Mapping[str, Any], *, body: str,
                       questions: list[str], related: list[dict[str, str]],
                       labels: list[dict[str, str]], model: str, generated_at: str) -> dict[str, Any]:
     """The validated front matter of one page (see the module docstring)."""
@@ -108,7 +122,7 @@ def page_front_matter(context: PageContext, plan: Mapping[str, Any], *, body: st
         related=[r for r in related if r["slug"] in plan["pages"] and r["slug"] != context.page_id],
         path=[{"id": node_id, "title": find_node(plan, node_id)[0]["title_he"]}
               for node_id in page["path"]],
-        summary=summary or None,
+        summary=lead_summary(body, plan) or None,
         questions=questions or None,
         labels=labels or None,
     )

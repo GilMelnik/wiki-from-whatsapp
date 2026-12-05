@@ -11,7 +11,8 @@ other pages and labels (``prompts``). Code then enforces what must not be left t
 (``checks``): only the page's own claims are cited, only planned pages and labels are linked,
 disputed claims are cited, every main claim is accounted for in a point or left out with a
 reason, every point is said and no point is told
-again and again (one retry that names the problems, then repair); the OKF front matter is
+again and again (one second ask that names the problems and takes only the changes,
+``second_ask``, then repair); the OKF front matter is
 written in code (``front_matter``). A negative statement about a named entity that fewer
 than two members reported never reaches the writer (``withhold`` in ``config.json``): code adds
 it to its page's ``left_out`` with reason ``withheld`` and lists it in ``metadata.withheld``. The body keeps
@@ -39,12 +40,13 @@ the sentences it adds are proofread on the next pass; a page written in full dro
 text is new). Proofreading changes no fingerprint: it never makes a page due here.
 The calls go through the provider's batch API (half price; results within minutes to about
 an hour) when ``pages.batch`` is on and both stages' clients have one: every page's first
-request in one batch per stage, the retries of the answers that failed their checks in a
+request in one batch per stage, the second asks of the answers that failed their checks in a
 second round (``step_8_write_pages.batch``). ``--sync`` (``run(use_batch=False)``) keeps one
 call per page, ``pages.concurrency`` at a time, for a few pages wanted right away. Both routes
-send the same requests and check, retry and fail an answer the same way, and share the LLM disk
-cache (an answer one route got is not asked again by the other). A page whose answer is
-unusable (or whose call or batch failed) is listed in ``metadata.run.failed`` and keeps its old
+send the same requests and check, ask again and fail an answer the same way, and share the LLM disk
+cache (an answer one route got is not asked again by the other). A page whose first answer
+is unusable (or whose call or batch failed; an unusable second answer by edits keeps the first
+answer instead) is listed in ``metadata.run.failed`` and keeps its old
 text and state, so the next run asks for it again; there is no fallback from an update to a
 full write. A batch the run did not see finish stops the run before anything is written; the
 next run with the same requests picks it up (``LLMClient`` keeps its id under
@@ -243,7 +245,7 @@ class PagesRun:
             self.logger.info(f"estimate {job.mode:6} {job.page_id}: {len(job.context.records)} "
                              f"claims, {tokens} input tokens")
         total = sum(row["input_tokens"] for row in rows)
-        self.logger.info(f"estimate: {len(rows)} calls (+ retries), {total} input tokens; "
+        self.logger.info(f"estimate: {len(rows)} calls (+ second asks), {total} input tokens; "
                          f"{sum(1 for job in self.jobs if job.mode == 'keep')} pages untouched; "
                          f"route: {route(batch)}")
         return {"estimate": rows, "input_tokens": total, "written": False, "batch": batch,
@@ -251,11 +253,11 @@ class PagesRun:
 
     # ----------------------------------------------------------------- payload
 
-    def _item(self, job: Job, *, body: str, summary: str, questions: list[str],
+    def _item(self, job: Job, *, body: str, questions: list[str],
               related: list[dict[str, str]], points: list[Point], left_out: list[LeftOut],
               generated_at: str, language_edits: dict[str, Any] | None) -> dict[str, Any]:
         front_matter = page_front_matter(
-            job.context, self.corpus.plan, body=body, summary=summary, questions=questions,
+            job.context, self.corpus.plan, body=body, questions=questions,
             related=related, labels=self.labels(job.page_id), model=self.model,
             generated_at=generated_at)
         item = {"front_matter": front_matter, "body_md": body, "points": points,
@@ -268,27 +270,26 @@ class PagesRun:
         source = job.source
         same = source is not None and text.body == strip_definitions(source["body_md"]) and all(
             source["front_matter"].get(key, default) == value for key, value, default in (
-                ("summary", text.summary, ""), ("questions", text.questions, []),
-                ("related", text.related, [])))
+                ("questions", text.questions, []), ("related", text.related, [])))
         generated_at = source["front_matter"]["generated"]["at"] if same else utc_now_z()
         # An update (or an unchanged body) keeps the proofread text and its record: only the
         # sentences it added are proofread on the next pass. A page written in full is new.
         carried = source is not None and (
             job.mode == "update" or text.body == strip_definitions(source["body_md"]))
         language_edits = source.get("language_edits") if carried else None
-        return self._item(job, body=text.body, summary=text.summary, questions=text.questions,
+        return self._item(job, body=text.body, questions=text.questions,
                           related=text.related, points=text.points, left_out=text.left_out,
                           generated_at=generated_at, language_edits=language_edits)
 
     def _kept(self, job: Job) -> dict[str, Any]:
         """An unchanged page: the step's own body and points, front matter rebuilt from the
-        effective page (its citations and model-owned fields), ``generated.at`` unchanged."""
+        effective page (its citations, its lead as the summary and its model-owned fields),
+        ``generated.at`` unchanged."""
         source = current_text(job.source)
         old_page = self.old_pages[job.page_id]
         own = current_text(old_page)
         item = self._item(
-            job, body=job.source["body_md"], summary=source["summary"],
-            questions=source["questions"],
+            job, body=job.source["body_md"], questions=source["questions"],
             related=[{"slug": r["page_id"], "relation": r["relation"]} for r in source["related"]],
             points=own["points"], left_out=own["left_out"],
             generated_at=job.source["front_matter"]["generated"]["at"],

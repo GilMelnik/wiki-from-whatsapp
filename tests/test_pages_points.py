@@ -25,7 +25,8 @@ from step_8_write_pages.prompts import (
 )
 from step_8_write_pages.writer import PageWriter
 from tests.claim_fixtures import claim_record
-from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
+from step_8_write_pages.second_ask import EDITS_SCHEMA
+from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace, edits_answer
 from utils.llm_client import _flatten
 
 LOGGER = logging.getLogger("test-points")
@@ -77,7 +78,7 @@ def _context(ws: PagesWorkspace, page_id: str) -> tuple[Corpus, PageContext]:
 
 def _answer(body: str, points: list[dict[str, Any]],
             left_out: tuple[dict[str, str], ...] | list[dict[str, str]] = ()) -> dict[str, Any]:
-    return {"points": points, "left_out": list(left_out), "body": body, "summary": "ס",
+    return {"points": points, "left_out": list(left_out), "body": body,
             "questions": ["ש?"], "related": []}
 
 
@@ -113,15 +114,15 @@ def _rules(corpus: Corpus, context: PageContext, frozen: tuple[str, ...] = ()) -
 
 
 def test_the_answer_lists_the_points_before_the_body() -> None:
-    assert list(WRITE_SCHEMA["properties"]) == ["points", "left_out", "body", "summary",
-                                                "questions", "related"]
+    assert list(WRITE_SCHEMA["properties"]) == ["points", "left_out", "body", "questions",
+                                                "related"]
     assert list(UPDATE_SCHEMA["properties"]) == ["points", "left_out", "no_change", "body",
-                                                 "summary", "questions", "related"]
+                                                 "questions", "related"]
     point = WRITE_SCHEMA["properties"]["points"]["items"]
     assert point["required"] == ["kind", "statement", "claims"]
     assert point["properties"]["kind"]["enum"] == list(PAGES_CONFIG["points"]["kinds"]) == list(KINDS)
     reason = WRITE_SCHEMA["properties"]["left_out"]["items"]["properties"]["reason"]
-    assert reason["enum"] == list(REASONS) == ["repeats", "trivial", "off_scope"]
+    assert reason["enum"] == list(REASONS) == ["repeats", "trivial", "off_scope", "local"]
 
 
 def test_the_system_prompt_carries_the_owners_rules() -> None:
@@ -131,9 +132,37 @@ def test_the_system_prompt_carries_the_owners_rules() -> None:
         assert "there is no limit on the marks of a sentence" in system
         assert "per sentence" not in system
         assert "ONLY for prices" in system and "do NOT add or contrast their counts" in system
-        assert "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להריון." in system
+        assert "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להיריון." in system
         assert "{" not in system.split("## What you return")[0]  # every placeholder filled
     assert "`points` and `left_out` are returned in full even then" in UPDATE_SYSTEM
+
+
+def test_revision_8_no_relative_time_nothing_local_and_the_pregnancy_spelling() -> None:
+    """The owner's rules of 2026-12-05 (``pages.prompt_version`` 8), in both system prompts."""
+    assert PAGES_CONFIG["prompt_version"] == 8
+    for system in (WRITE_SYSTEM, UPDATE_SYSTEM):
+        rule_5 = system.split("\n5. ")[1].split("\n6. ")[0]
+        assert rule_5.endswith(
+            'Never write a relative time ("לפני כארבע שנים", "בשנה שעברה", "לאחרונה", "בקרוב"), '
+            "also when a claim's text has one. A relative time in a claim counts from the month "
+            "the claim was said (field 6): work out the year, or the month and the year, and "
+            'write that ("ב-2021", "מאז סוף 2023"). Where the time does not matter to the '
+            "reader, leave it out.")
+        assert ("\n11. Nothing tied to one place in one town. Do not name one branch, shop or "
+                "venue in one town, and do not tell a tip that is useful only there.") in system
+        assert "goes to `left_out` with the reason `local`." in system
+        assert ("  - `local`: useful only in one place in one town (a branch, a shop, a venue or "
+                "an activity there)") in system
+        assert 'never "הריון"; its plural is "הריונות"' in system
+        example = system.split("Example: nine")[1].split("## How to write")[0]
+        assert "הריון" not in example and example.count("היריון") == 5
+        # the lead is the page's summary; the model writes none
+        assert ("Open with a short lead paragraph (no heading) that gives the page's main "
+                "takeaways and can be read on its own: it is also what a search result shows "
+                "for the page. Then `##`") in system
+        assert "This holds for the body, the questions and each point's statement.\n" in system
+        assert "summary" not in system
+    assert account([], [{"claim": IDS[1], "reason": "local"}], [IDS[1]]).problems() == []
 
 
 # ------------------------------------------------------------------ the owner's example
@@ -160,12 +189,15 @@ def test_the_owners_paragraph_fails_and_their_reduction_passes(example: tuple[Co
 def test_the_retry_names_the_retold_point_and_the_reduction_is_kept(
         example: tuple[Corpus, PageContext]) -> None:
     corpus, context = example
-    answers = iter([_answer(LONG, POINTS), _answer(SHORT, POINTS)])
+    answers = iter([_answer(LONG, POINTS), edits_answer((LONG[len(LEAD):], SHORT[len(LEAD):]))])
     llm = FakeWriter(respond=lambda system, user, task: next(answers))
     text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
     retry = _flatten(llm.calls[1]["user"]).split("broke these rules:")[1]
     assert "told in more than 2 statements" in retry and "להגיע סביב שבועות 36–37" in retry
+    assert llm.calls[1]["schema"] is EDITS_SCHEMA  # only the changes are asked for
     assert text.report["calls"] == 2 and text.report["final_problems"] == []
+    assert text.report["second_ask"] == {"by": "edits", "usable": True, "applied": 1,
+                                         "skipped": 0, "points_changed": False}
     assert text.body == SHORT and text.points == POINTS and text.left_out == []
 
 

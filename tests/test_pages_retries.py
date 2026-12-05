@@ -16,8 +16,9 @@ import pytest
 
 from step_8_write_pages.checks import AnswerRules, problems, rules_for, statements
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.points import told_cap
-from step_8_write_pages.prompts import retry_prompt, update_prompt, write_prompt
+from step_8_write_pages.points import point_report, told_cap
+from step_8_write_pages.prompts import update_prompt, write_prompt
+from step_8_write_pages.second_ask import edits_prompt, retry_prompt
 from step_8_write_pages.writer import ClaimDelta, PageWriter
 from tests.claim_fixtures import claim_record
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
@@ -36,7 +37,7 @@ def _sha(text: str) -> str:
 
 
 def _answer(body: str, points: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"points": points, "left_out": [], "body": body, "summary": "s", "questions": ["q?"],
+    return {"points": points, "left_out": [], "body": body, "questions": ["q?"],
             "related": []}
 
 
@@ -97,7 +98,7 @@ def test_an_update_and_an_apply_leave_the_marks_of_a_new_sentence_alone(
         page: tuple[Corpus, PageContext]) -> None:
     corpus, context = page
     current = {"body": LEAD + f"Old and heavy.{_m(1, 2, 3, 4)}\nStill the rest.{_m(5, 6, 7)}\n",
-               "summary": "s", "questions": ["q?"], "related": [], "left_out": [],
+               "questions": ["q?"], "related": [], "left_out": [],
                "points": _points(("change", [1, 2, 3, 4, 6]), ("fact", [5, 7, 8, 9]))}
     body = current["body"] + f"A new sentence.{_m(9, 8, 7, 5, 1)}\n"
     for request in ("", "fix the wording"):
@@ -154,10 +155,49 @@ def test_every_cap_in_play_is_named_in_its_own_problem(page: tuple[Corpus, PageC
 def test_the_cap_is_a_default_with_exceptions_per_kind() -> None:
     config = PAGES_CONFIG["max_statements_per_point"]
     assert config == {"default": 2, "by_kind": {"dispute": 4, "change": 4}}
-    assert PAGES_CONFIG["prompt_version"] == 7
+    assert PAGES_CONFIG["prompt_version"] == 8
     assert "max_marks_per_statement" not in PAGES_CONFIG
     assert [told_cap(kind) for kind in ("dispute", "change", "fact", "number", "unknown")] == [
         4, 4, 2, 2, 2]
+
+
+# ------------------------------------------------------------------ a list tells a point once
+
+LIST_POINTS = _points(("fact", [1, 2, 3, 4, 5, 6]), ("fact", [7, 8, 9]))
+REST = f"The rest.{_m(7, 8, 9)}\n"
+
+
+@pytest.mark.parametrize("items", [
+    "\n".join(f"- Document {n}.{_m(n)}" for n in range(1, 7)),
+    # numbered, loose (blank lines between the items), each item two sentences on two lines
+    "\n\n".join(f"{n}. Step {n}.{_m(n)}\n   Its detail.{_m(n)}" for n in range(1, 7)),
+])
+def test_a_list_of_six_items_tells_its_point_once(page: tuple[Corpus, PageContext],
+                                                  items: str) -> None:
+    corpus, context = page
+    rules = _rules(corpus, context)
+    body = f"{LEAD}What to bring:\n\n{items}\n\n{REST}"
+    assert problems(_answer(body, LIST_POINTS), rules) == []
+    stated = statements(body)
+    assert len({s.list_start for s in stated if IDS[7] not in s.marks}) == 1
+    assert [s.list_start for s in stated if IDS[7] in s.marks] == [None]
+    report = point_report(LIST_POINTS, [], stated, rules.main_ids)
+    assert report["retold"] == 0 and report["statements"] == len(stated) > 6  # sentences
+
+
+def test_four_sentences_or_a_list_and_two_sentences_still_tell_a_point_too_often(
+        page: tuple[Corpus, PageContext]) -> None:
+    corpus, context = page
+    rules = _rules(corpus, context)
+    chronicle = f"In 2022.{_m(1)} In 2023.{_m(2)} In 2024.{_m(3, 4)} In 2025.{_m(5, 6)}\n"
+    found = problems(_answer(f"{LEAD}{chronicle}{REST}", LIST_POINTS), rules)
+    assert len(found) == 1 and found[0].endswith("«point 0» (4 statements)")
+    items = "\n".join(f"- Document {n}.{_m(n)}" for n in range(1, 5))
+    two_lists = f"{LEAD}{items}\n\nBetween the lists.\n\n- More.{_m(5)}\n- Last.{_m(6)}\n\n{REST}"
+    assert problems(_answer(two_lists, LIST_POINTS), rules) == []  # two lists: two statements
+    more = f"{LEAD}{items}\n\nAgain.{_m(5)} And again.{_m(6)}\n{REST}"
+    found = problems(_answer(more, LIST_POINTS), rules)
+    assert len(found) == 1 and found[0].endswith("«point 0» (3 statements)")
 
 
 # ------------------------------------------------------------------ the prompts are pinned
@@ -173,20 +213,26 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     named, with the phone number, e-mail address or website a claim gives) and with
     ``pages.prompt_version`` 7 (rule 9: a mostly Hebrew sentence starts with a Hebrew word;
     rule 10, the fixed spellings, was added under the same version: no page had been written
-    with it yet)."""
+    with it yet) and with ``pages.prompt_version`` 8 (rule 5: no relative time; rule 11:
+    nothing tied to one place in one town, reason ``local``; more fixed spellings; the model
+    writes no summary, so the update's ``<current_article>`` meta shows none). The sixth hash,
+    the second ask by edits (task 92), was taken with ``pages.prompt_version`` 8; the whole
+    answer's second ask (the fifth) is unchanged since 71b."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
     write_system, write_user = write_prompt(context)
-    current = {"body": "גוף.\n", "summary": "ס", "questions": ["ש?"], "related": [], "points": [],
+    current = {"body": "גוף.\n", "questions": ["ש?"], "related": [], "points": [],
                "left_out": []}
     update_system, update_user = update_prompt(context, current, new=(), changed=(), removed=(),
                                                brief_changed=False, request="תקן")
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
+    edits = edits_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
-                                    _flatten(update_user), _flatten(retry))] == [
-        "6210f77a4b41a8a80aa27e2844c0c7ed961982149e761ee3431f6cc3466021bf",
-        "897e48d4a0e0a50d7857fb3aef04038883c58c8ef04580ab4723f1852c9dde0c",
+                                    _flatten(update_user), _flatten(retry), _flatten(edits))] == [
+        "b030e03aab91beead40f46cee20946b5b43f6aeb308904814fb202e3619ba42e",
+        "f9ed74a09f3c6ed9d247d6d7180f1e9db380ab6bfa90129a8dd1a94769d07cc2",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
-        "f74b176a1672ddf773145f197b947957f610f21b515c260567b2887cb59bd700",
-        "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548"]
+        "cc6ef087867d862bd60cef0b6ecedada2763943e0c78578231c0b802f5282360",
+        "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548",
+        "5d6fb83484122e00de1f386e35392297da47a10c3dceeb6d080bbaba36210e11"]

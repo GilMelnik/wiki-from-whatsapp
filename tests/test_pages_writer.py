@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from step_6_plan import operations
 from step_8_write_pages.checks import AnswerRules, cited_ids, problems, repair, rules_for
-from step_8_write_pages.front_matter import LabelRule, page_front_matter
+from step_8_write_pages.front_matter import LabelRule, lead_summary, page_front_matter
 from step_8_write_pages.inputs import (
     PAGES_CONFIG,
     Corpus,
@@ -27,7 +29,9 @@ from tests.pages_fixtures import (
     PagesWorkspace,
     article,
     claim_ids_in,
+    edits_answer,
     main_ids_in,
+    page_id_in,
     points_of,
 )
 from utils.llm_client import _flatten
@@ -146,8 +150,7 @@ def test_repair_removes_what_code_can_fix(corpus: Corpus) -> None:
     body = (f"---\ntitle: x\n---\n# כותרת\n\nטקסט [^{IDS[0]}][^g-deadbeef] [[nowhere|שם]] "
             f"[[costs|עלויות]] [[costs#x|עוגן]] [[label:mars|מאדים]].\n\n[^{IDS[0]}]: הגדרה\n")
     fixed, repairs = repair({"body": body, **points_of([IDS[0]]),
-                             "summary": f"תקציר [^{IDS[0]}] [[costs|עם קישור]]",
-                             "questions": ["ש?", ""],
+                             "questions": [f"ש [^{IDS[0]}] [[costs|עם קישור]]?", ""],
                              "related": [{"page_id": "costs", "relation": "See Also"},
                                          {"page_id": "agencies", "relation": "self"},
                                          {"page_id": "ghost", "relation": "x"}]}, rules)
@@ -157,8 +160,7 @@ def test_repair_removes_what_code_can_fix(corpus: Corpus) -> None:
     assert " שם " in fixed["body"] and "עוגן" in fixed["body"] and "[[costs#x" not in fixed["body"]
     assert "מאדים" in fixed["body"] and "label:mars" not in fixed["body"]
     assert "]:" not in fixed["body"]
-    assert fixed["summary"] == "תקציר עם קישור"
-    assert fixed["questions"] == ["ש?"]
+    assert fixed["questions"] == ["ש עם קישור?"] and "summary" not in fixed
     assert fixed["related"] == [{"slug": "costs", "relation": "see_also"}]
     assert len(repairs) >= 6
 
@@ -166,7 +168,7 @@ def test_repair_removes_what_code_can_fix(corpus: Corpus) -> None:
 def test_the_written_body_keeps_its_marks_and_no_definitions(corpus: Corpus) -> None:
     context = _context(corpus)
     answer = {"body": f"א [^{IDS[4]}]. ב [^{IDS[0]}][^{IDS[4]}].\n\n[^{IDS[0]}]: ישן\n",
-              "summary": "", "questions": [], "related": [], **points_of([IDS[0], IDS[4]])}
+              "questions": [], "related": [], **points_of([IDS[0], IDS[4]])}
     text = PageWriter(FakeWriter(respond=lambda s, u, t: answer), FakeWriter(), corpus.plan,
                       LOGGER).write(context)
     assert "]:" not in text.body and cited_ids(text.body) == [IDS[4], IDS[0]]
@@ -192,10 +194,10 @@ def test_the_participant_count_never_reaches_the_prompt(tmp_path: Path) -> None:
 
 def test_one_retry_names_the_problems_then_the_answer_is_repaired(corpus: Corpus) -> None:
     context = _context(corpus, "hospital")
-    answers = iter([{"body": "טקסט [^g-deadbeef].", "summary": "", "questions": [], "related": [],
+    answers = iter([{"body": "טקסט [^g-deadbeef].", "questions": [], "related": [],
                      "points": [], "left_out": []},
-                    {"body": f"עדיין [^g-deadbeef][^{IDS[7]}].", "summary": "ס",
-                     "questions": ["ש"], "related": [], **points_of([IDS[7]])}])
+                    edits_answer(("טקסט [^g-deadbeef].", f"עדיין [^g-deadbeef][^{IDS[7]}]."),
+                                 points=points_of([IDS[7]]))])
     llm = FakeWriter(respond=lambda system, user, task: next(answers))
     text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
     assert len(llm.calls) == 2
@@ -221,11 +223,10 @@ def test_a_good_answer_takes_one_call(corpus: Corpus) -> None:
 def test_update_sends_the_current_page_and_the_changes(corpus: Corpus) -> None:
     context = _context(corpus)
     update = FakeWriter("fake-update", respond=lambda s, u, t: {
-        **points_of(main_ids_in(u)), "no_change": True, "body": "", "summary": "",
+        **points_of(main_ids_in(u)), "no_change": True, "body": "",
         "questions": [], "related": []})
     current = {"body": article(sorted(context.ids), "agencies", "עריכה ידנית של הבעלים."),
-               "summary": "תקציר", "questions": ["ש?"], "related": [],
-               **points_of(context.main_ids)}
+               "questions": ["ש?"], "related": [], **points_of(context.main_ids)}
     text = PageWriter(FakeWriter(), update, corpus.plan, LOGGER).update(
         context, current, ClaimDelta(changed=(IDS[0],), removed=("g-000000ff",)))
     user = _flatten(update.calls[0]["user"])
@@ -233,12 +234,13 @@ def test_update_sends_the_current_page_and_the_changes(corpus: Corpus) -> None:
     assert f"changed: {IDS[0]} |" in user and "removed: g-000000ff" in user
     assert set(claim_ids_in(update.calls[0]["user"])) == context.ids
     assert not text.changed and "עריכה ידנית של הבעלים." in text.body
-    assert text.summary == "תקציר"
+    assert text.questions == ["ש?"]
+    assert "summary" not in user
 
 
 def test_an_editor_request_goes_into_the_changes_and_leaves_other_updates_alone(corpus: Corpus) -> None:
     context = _context(corpus)
-    current = {"body": article(sorted(context.ids), "agencies"), "summary": "תקציר",
+    current = {"body": article(sorted(context.ids), "agencies"),
                "questions": [], "related": [], **points_of(context.main_ids)}
     kwargs = {"new": (), "changed": (IDS[0],), "removed": (), "brief_changed": False}
     plain = update_prompt(context, current, **kwargs)
@@ -261,7 +263,7 @@ def test_front_matter_is_valid_and_sources_cover_every_footnote(corpus: Corpus) 
     context = _context(corpus)
     body = article([IDS[0], IDS[4]], "agencies")
     front_matter = page_front_matter(
-        context, corpus.plan, body=body, summary="ת", questions=["ש?"],
+        context, corpus.plan, body=body, questions=["ש?"],
         related=[{"slug": "costs", "relation": "see_also"}, {"slug": "gone", "relation": "x"}],
         labels=[{"id": "usa", "kind": "country"}], model="m", generated_at="2026-01-01T00:00:00Z")
     validate_front_matter(front_matter)
@@ -270,7 +272,60 @@ def test_front_matter_is_valid_and_sources_cover_every_footnote(corpus: Corpus) 
     assert front_matter["generated"] == {"by": "wiki-from-whatsapp/m", "at": "2026-01-01T00:00:00Z"}
     assert front_matter["related"] == [{"slug": "costs", "relation": "see_also"}]
     assert front_matter["claims"]["total"] == len(context.records)
+    assert front_matter["summary"] == "פתיח קצר על הדף."  # the lead
     assert front_matter["path"] == [{"id": "before", "title": "לפני"}, {"id": "choosing", "title": "בחירה"}]
+
+
+# ------------------------------------------------------------------- the summary is the lead
+
+
+def test_the_summary_is_the_lead_without_marks_with_what_a_reader_sees_of_each_link(
+        corpus: Corpus) -> None:
+    body = (f"פתיח עם סימון.[^{IDS[0]}] ראו [[costs|את העלויות]], [[clinics]] ו[[label:usa]]\n"
+            f"בשורה   שנייה.[^{IDS[4]}]\n\n## חלק\n\nטקסט.[^{IDS[8]}]\n\n[^{IDS[8]}]: הגדרה\n")
+    assert lead_summary(body, corpus.plan) == (
+        "פתיח עם סימון. ראו את העלויות, כותרת clinics וארצות הברית בשורה שנייה.")
+    assert lead_summary(f"רק פסקה אחת.[^{IDS[0]}]\n", corpus.plan) == "רק פסקה אחת."
+    opens_with_a_heading = f"## חלק\n\nטקסט.[^{IDS[0]}]\n"
+    assert lead_summary(opens_with_a_heading, corpus.plan) == ""
+    front_matter = page_front_matter(
+        _context(corpus), corpus.plan, body=opens_with_a_heading, questions=[], related=[],
+        labels=[], model="m", generated_at="2026-01-01T00:00:00Z")
+    assert "summary" not in front_matter  # an empty lead: no summary
+
+
+def _with_lead(words: str, **extra: Any) -> Callable[[Any, Any, str], dict[str, Any]]:
+    """The fake model's answer with a lead that carries a mark and a link."""
+
+    def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
+        answer = FakeWriter().complete_json(system, user, task)
+        lead = f'{words} {page_id_in(user)} [[label:usa|בארה"ב]].[^{claim_ids_in(user)[0]}]'
+        return {**answer, "body": f"{lead}\n\n{answer['body']}", **extra}
+
+    return respond
+
+
+def test_write_and_update_store_the_lead_as_the_summary_and_never_ask_for_one(
+        tmp_path: Path) -> None:
+    ws = PagesWorkspace(tmp_path)
+    write = FakeWriter(respond=_with_lead("פתיח"))
+    ws.run(write)
+    pages = ws.pages()["pages"]
+    assert {pid: page["front_matter"]["summary"] for pid, page in pages.items()} == {
+        pid: f'פתיח {pid} בארה"ב.' for pid in ("agencies", "costs", "clinics", "hospital")}
+    for agencies in range(2):  # an update that changes the lead, then one with no change
+        claims = ws.claims()
+        claims[8]["supporter_count"] += 1  # a claim of agencies
+        ws.write_claims(claims)
+        update = FakeWriter("fake-update", respond=_with_lead(
+            "פתיח מעודכן", **({"no_change": True} if agencies else {})))
+        result = ws.run(FakeWriter(), update)
+        assert result["no_change" if agencies else "update"] == 1
+        summary = ws.pages()["pages"]["agencies"]["front_matter"]["summary"]
+        assert summary == 'פתיח מעודכן agencies בארה"ב.'
+    for call in write.calls + update.calls:
+        assert "summary" not in call["system"] and "summary" not in call["schema"]["properties"]
+        assert "summary" not in _flatten(call["user"])
 
 
 def test_label_rule_needs_concentration_and_gives_every_label_a_home(corpus: Corpus) -> None:

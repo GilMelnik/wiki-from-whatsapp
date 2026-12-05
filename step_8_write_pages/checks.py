@@ -5,7 +5,7 @@
 floor: disputed or contradicted claims), the link targets (the plan's pages and labels) and,
 for an update, the sentences of the current body (kept text is not held to the statement
 rules it may predate). ``problems`` lists what is wrong in words the model can act on (the
-writer sends them back in its one retry):
+writer sends them back in its one second ask, ``step_8_write_pages.second_ask``):
 - the body: only the page's claims cited, valid links, every disputed / contradicted claim
   cited, no sentence resting on a withheld claim (``step_5_same_complaint.withhold``; an update
   of a text written before the rule);
@@ -13,8 +13,9 @@ writer sends them back in its one retry):
   out with a reason; no mark on a claim that was left out; every point carried by a statement
   that cites one of its claims (a statement may carry any number of marks);
   a point told in at most ``pages.max_statements_per_point`` statements after the lead (that
-  cap is per point kind: a dispute and a change may take more than the default).
-The retry is for what code cannot fix. ``repair`` fixes what code can fix: a sentence that
+  cap is per point kind: a dispute and a change may take more than the default; the items of
+  one markdown list count as one statement for each point they tell).
+The second ask is for what code cannot fix. ``repair`` fixes what code can fix: a sentence that
 cites a withheld claim is deleted whole (its statement is never kept without its mark), an
 unknown citation is removed, an unknown or malformed link becomes its plain text (``utils.wiki_links``), a front-matter block, a ``#`` heading and
 any footnote definition the model wrote are taken out, ``related`` keeps only planned pages,
@@ -28,7 +29,7 @@ before that change.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,6 +59,8 @@ _PLACEHOLDER = "\x00{}\x00"
 # A sentence: up to its end mark (not a decimal point) and the citation marks right after it,
 # or up to the end of its line.
 _SENTENCE = re.compile(r"(?:[^.!?\n]|[.!?](?=\d))+(?:[.!?]+(?:\[\^[^\]\s]+\])*)?")
+# A markdown list item: a bullet (-, *, +) or a number (1. or 1)) and a space, at a line's start.
+_LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
 _QUOTED = 80  # characters of a statement quoted in a problem
 
 
@@ -89,16 +92,51 @@ def sentences(body: str) -> list[str]:
     return [body[start:end] for start, end in sentence_spans(body)]
 
 
-def statements(body: str) -> list[Statement]:
-    """The body's sentences that cite at least one claim (see ``points.Statement``)."""
-    body = strip_definitions(body).lstrip()
+def _lead_end(body: str) -> int:
+    """Where the lead of ``body`` (stripped of definitions and leading white space) ends: at
+    its first blank line or heading."""
     ends = [match.start() for match in (_HEADING.search(body), _PARAGRAPH_END.search(body)) if match]
-    lead_end = min(ends, default=len(body))
+    return min(ends, default=len(body))
+
+
+def lead(body: str) -> str:
+    """The body's lead: its first paragraph, the text before the first blank line or heading
+    (empty when the body opens with a heading)."""
+    body = strip_definitions(body).lstrip()
+    return body[:_lead_end(body)]
+
+
+def _list_spans(body: str) -> list[tuple[int, int]]:
+    """Where each markdown list of ``body`` starts and ends: a run of list items with their
+    indented continuation lines and the blank lines between them."""
+    spans: list[tuple[int, int]] = []
+    start, end, offset = None, 0, 0
+    for line in body.splitlines(keepends=True):
+        if _LIST_ITEM.match(line) or (start is not None and line.strip() and line[0] in " \t"):
+            start = offset if start is None else start
+            end = offset + len(line)
+        elif start is not None and line.strip():
+            spans.append((start, end))
+            start = None
+        offset += len(line)
+    if start is not None:
+        spans.append((start, end))
+    return spans
+
+
+def statements(body: str) -> list[Statement]:
+    """The body's sentences that cite at least one claim (see ``points.Statement``), each with
+    the start of the markdown list it is an item of, if any."""
+    body = strip_definitions(body).lstrip()
+    lead_end = _lead_end(body)
+    lists = _list_spans(body)
     found = []
     for match in _SENTENCE.finditer(body):
         marks = tuple(dict.fromkeys(CITATION.findall(match.group(0))))
         if marks:
-            found.append(Statement(match.group(0).strip(), marks, match.start() < lead_end))
+            within = next((start for start, end in lists if start <= match.start() < end), None)
+            found.append(Statement(match.group(0).strip(), marks, match.start() < lead_end,
+                                   within))
     return found
 
 
@@ -234,9 +272,10 @@ def _markup(link: WikiLink) -> str:
     return f"[[{prefix}{link.target}|{link.text}]]" if link.text else f"[[{prefix}{link.target}]]"
 
 
-def _plain(text: str) -> str:
-    """A summary or question: no marks, no links."""
-    text = _ANY_MARK.sub("", replace_wiki_links(text, lambda link: None))
+def plain(text: str, visible: Callable[[WikiLink], str | None] = lambda link: None) -> str:
+    """``text`` with no marks and no links, white space normalised (a question, the summary):
+    each link becomes ``visible(link)``, by default its own text (else its target)."""
+    text = _ANY_MARK.sub("", replace_wiki_links(text, visible))
     return " ".join(text.split())
 
 
@@ -292,8 +331,7 @@ def repair(answer: Mapping[str, Any], rules: AnswerRules) -> tuple[dict[str, Any
         "points": tidied.points,
         "left_out": tidied.left_out,
         "body": body.strip() + "\n",
-        "summary": _plain(answer.get("summary") or ""),
-        "questions": [q for q in (_plain(q) for q in answer.get("questions") or []) if q],
+        "questions": [q for q in (plain(q) for q in answer.get("questions") or []) if q],
         "related": _related(answer.get("related") or [], rules),
     }
     return fixed, repairs
