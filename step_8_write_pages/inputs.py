@@ -3,9 +3,10 @@
 The step reads the claim records (C6, ``step_5_same_complaint.claim_records.load_claim_records``: one
 record per claim, joined on read from the effective claims and entities, step 3's private
 audit and the owner's contradiction pairs), the plan (C7) and the assignment of claims to
-pages (C8), each in its effective (edited-if-present) form. Only the record fields listed in
-``record`` reach the model: never a claim or thread id (WhatsApp message ids), an identity or
-the participant count. A record already counts the distinct people per claim and per month,
+pages (C8), each in its effective (edited-if-present) form, and every entity's names
+(``load_entity_names``: canonical name and aliases, for the front matter's ``entities``).
+Only the record fields listed in ``record`` reach the model: never a claim or thread id
+(WhatsApp message ids), an identity or the participant count. A record already counts the distinct people per claim and per month,
 with neutral reactions (a heart, praying hands) left out. A claim is referred to by its
 ``short_id`` only.
 
@@ -46,7 +47,8 @@ from step_6_plan.model import find_node, validation_errors, PlanError
 from step_5_same_complaint.release import withheld_ids
 from step_5_same_complaint.withhold import REASON as WITHHELD
 from utils.config import section
-from utils.paths import ASSIGNMENTS, PLAN, resolve
+from utils.json_io import read_json_file
+from utils.paths import ASSIGNMENTS, PLAN, resolve, resolve_entities_path
 from utils.reconcile import fingerprint
 
 PAGES_CONFIG = section("pages")
@@ -77,6 +79,22 @@ def _read(path: Path, what: str) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path} is not valid JSON: {exc}") from exc
+
+
+def entity_names(entities: Mapping[str, Any]) -> dict[str, list[str]]:
+    """``{entity_id: [canonical name, *aliases]}`` of a step-4 entities payload."""
+    names = {}
+    for entity in entities.get("entities") or []:
+        canonical = entity.get("canonical_name") or entity["entity_id"]
+        names[entity["entity_id"]] = list(dict.fromkeys([canonical, *(entity.get("aliases") or [])]))
+    return names
+
+
+def load_entity_names(sources: ClaimSources) -> dict[str, list[str]]:
+    """``entity_names`` of the entities file the claim records are joined from (``{}`` when
+    there is none)."""
+    path = sources.entities or resolve_entities_path()
+    return entity_names(read_json_file(path)) if path.is_file() else {}
 
 
 @dataclass(frozen=True)
@@ -110,9 +128,10 @@ class PageContext:
 @dataclass
 class Corpus:
     """The C6 claim records (by short id), the effective C7 plan and C8 assignments of one
-    run, the claims withheld from the wiki now, and the files they were read from (by role:
-    ``claims``, ``entities``, ``audit``, ``contradictions`` when it exists, ``plan``,
-    ``assignments``)."""
+    run, the claims withheld from the wiki now, the names of every entity (``entity_names``:
+    canonical name and aliases, ``load_entity_names``), and the files they were
+    read from (by role: ``claims``, ``entities``, ``audit``, ``contradictions`` when it exists,
+    ``plan``, ``assignments``)."""
 
     claims: dict[str, Record]
     plan: dict[str, Any]
@@ -120,6 +139,7 @@ class Corpus:
     sources: dict[str, Path]
     skipped: list[str] = field(default_factory=list)
     withheld: frozenset[str] = frozenset()
+    entity_names: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, sources: ClaimSources = ClaimSources(), plan_path: Path | None = None,
@@ -134,7 +154,8 @@ class Corpus:
         assignments = _read(assignments_path, "assignments (step 7)")["assignments"]
         files = {**sources.files(), "plan": plan_path, "assignments": assignments_path}
         corpus = cls({claim["short_id"]: claim for claim in claims}, plan, assignments, files,
-                     withheld=withheld_ids(claims, sources))
+                     withheld=withheld_ids(claims, sources),
+                     entity_names=load_entity_names(sources))
         corpus.skipped = [sid for sid in corpus.claims if sid not in assignments]
         return corpus
 

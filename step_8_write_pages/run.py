@@ -257,7 +257,7 @@ class PagesRun:
               related: list[dict[str, str]], points: list[Point], left_out: list[LeftOut],
               generated_at: str, language_edits: dict[str, Any] | None) -> dict[str, Any]:
         front_matter = page_front_matter(
-            job.context, self.corpus.plan, body=body, questions=questions,
+            job.context, self.corpus, body=body, questions=questions,
             related=related, labels=self.labels(job.page_id), model=self.model,
             generated_at=generated_at)
         item = {"front_matter": front_matter, "body_md": body, "points": points,
