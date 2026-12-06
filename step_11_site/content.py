@@ -8,8 +8,15 @@ for merged ids) and collects the problems found on the way in ``issues``. Nothin
 the disk. The about page's numbers (``numbers``, ``step_11_site.process_numbers``) are counted
 from the pipeline's files, plus the entity tag pages counted here.
 
-Entity tags (``step_11_site.entity_tags``, the owner's rule over the claims each page cites) are
-labels of kind ``site.entity_tags.kind`` that only the site has: ``catalog`` holds the plan's
+A page's ``entities`` (front matter, and so the MCP index) are published as true for the body
+that is published: a listed name stays only when the page's text holds it or one of its
+entity's aliases (``step_8_write_pages.names_in_text``, the rule step 8 and step 10 list them
+by). Steps 8 and 10 store the list by that rule already; filtering here again covers a body
+that reached the site without passing through either (a hand edit of the pages file, a page
+stored before the rule). Filtering never adds a name: step 8's next run does.
+
+Entity tags (``step_11_site.entity_tags``, the owner's rule over the claims each page cites and
+names in its text) are labels of kind ``site.entity_tags.kind`` that only the site has: ``catalog`` holds the plan's
 labels and the tags alike, so a tag gets a page next to the label pages (its title, then the
 pages, nothing else), a place in the labels' navigation and its id in ``page_labels``.
 Entities the owner still has to decide on (``waiting``) get no tag.
@@ -33,11 +40,12 @@ from typing import Any
 import yaml
 
 from step_6_plan.model import check_plan, iter_nodes
-from step_11_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_tags
+from step_11_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_tags, page_texts
 from step_11_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
 from step_11_site.process_numbers import ProcessNumbers
 from step_8_write_pages.checks import cited_ids
 from step_8_write_pages.inputs import hebrew_month
+from step_8_write_pages.names_in_text import TextNames
 from step_11_site.references import References
 from utils.config import section
 from utils.okf import render_page, validate_front_matter
@@ -84,6 +92,22 @@ def with_front_matter(meta: dict[str, Any], body: str) -> str:
     return f"---\n{block}---\n\n{body.strip()}\n"
 
 
+def _with_held_entities(pages: Mapping[str, dict[str, Any]], texts: Mapping[str, TextNames],
+                        entity_names: Mapping[str, Sequence[str]]) -> dict[str, dict[str, Any]]:
+    """``pages`` with each front matter's ``entities`` kept to the names the page's text
+    holds: a listed (canonical) name by any name of the entities that carry it."""
+    names_of: dict[str, list[str]] = {}
+    for names in entity_names.values():
+        names_of.setdefault(names[0], []).extend(names)
+    published = {}
+    for page_id, page in pages.items():
+        front_matter = page["front_matter"]
+        held = [name for name in front_matter["entities"]
+                if texts[page_id].holds(names_of.get(name, [name]))]
+        published[page_id] = {**page, "front_matter": {**front_matter, "entities": held}}
+    return published
+
+
 def _redirects(items: dict[str, dict[str, Any]]) -> dict[str, str]:
     """``{merged-away id: survivor id}`` from the ``merged_from`` lists of plan items."""
     return {old: item_id for item_id, item in items.items() for old in item.get("merged_from") or []}
@@ -112,7 +136,8 @@ class Site:
                 "output follows the current plan"
             )
         self._check_pages(pages)
-        self.pages = pages
+        texts = page_texts(pages, plan)
+        self.pages = _with_held_entities(pages, texts, entity_names or {})
         self.issues: list[Issue] = []
         tree_ids = [node["id"] for node, _ in iter_nodes(plan["tree"])]
         self.order = [node_id for node_id in tree_ids if node_id in pages]
@@ -129,7 +154,7 @@ class Site:
                 self._issue("label_not_carried", "", label_id)
         self.withheld = frozenset(withheld)
         tags = entity_tags(claims, entity_names or {}, plan, cited_claims(pages), tag_decisions or {},
-                           self.withheld)
+                           self.withheld, texts)
         self.entity_tags: dict[str, Candidate] = {tag.tag_id: tag for tag in tags.tags}
         self.waiting = tags.waiting
         self._add_entity_tags()

@@ -25,8 +25,9 @@ text, and step 11 publishes it. How it works, in plain words:
   (``step_9_review.inputs.page_fingerprint``), so proofreading makes no review pass due and
   marks no suggestion's page as changed. Step 8 decides by its inputs, which proofreading never
   touches; an update starts from the proofread text and keeps the record. A page's summary is
-  always its lead (``step_8_write_pages.front_matter.lead_summary``): an edited page gets it
-  again here, and step 8's next run copies it into the step's own file (no call).
+  always its lead (``step_8_write_pages.front_matter.lead_summary``) and its ``entities`` the
+  names its text holds (``page_entities``): an edited page gets both again here, and step 8's
+  next run copies them into the step's own file (no call).
 - ``proofread.enabled: false``: the command does nothing.
 
     python -m step_10_proofread.run [--estimate] [--only PAGE_ID ...] [--sync]
@@ -51,7 +52,7 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources
 from step_8_write_pages.checks import strip_definitions
-from step_8_write_pages.front_matter import lead_summary
+from step_8_write_pages.front_matter import lead_summary, page_entities
 from step_8_write_pages.inputs import Corpus, PageContext
 from step_9_review.inputs import REVIEW_FINGERPRINT, effective_pages, page_fingerprint
 from step_9_review.parts import batch_available
@@ -96,16 +97,18 @@ class DuePage:
         return proofread_job(self.context, plan, text, self.done)
 
 
-def proofread_page(page: Mapping[str, Any], outcome: Proofread,
-                   plan: Mapping[str, Any]) -> dict[str, Any]:
-    """``page`` after a successful pass: the edited body (when an edit was applied, with the
-    front matter's summary taken again from its lead, ``step_8_write_pages.front_matter``) and
-    the pass's ``language_edits`` record, with the fingerprint step 9 keeps counting."""
+def proofread_page(due: DuePage, outcome: Proofread, corpus: Corpus) -> dict[str, Any]:
+    """The page ``due`` read after a successful pass: the edited body (when an edit was
+    applied, with the front matter's summary and entities taken again from it,
+    ``step_8_write_pages.front_matter``) and the pass's ``language_edits`` record, with the
+    fingerprint step 9 keeps counting."""
+    page = due.page
     out = {key: value for key, value in page.items()
            if key not in ("language_edits", "input_fingerprint")}
     if outcome.language_edits["applied"]:
         out["body_md"] = outcome.body
-        front_matter = {**page["front_matter"], "summary": lead_summary(outcome.body, plan)}
+        front_matter = {**page["front_matter"], "summary": lead_summary(outcome.body, corpus.plan),
+                        "entities": page_entities(due.context, corpus, outcome.body)}
         out["front_matter"] = {key: value for key, value in front_matter.items()
                                if key != "summary" or value}
     after = page_fingerprint(out)  # the page as it reads now (no record yet: nothing carried)
@@ -162,7 +165,7 @@ class ProofreadPass:
     def save(self, outcomes: Mapping[str, Proofread]) -> tuple[list[str], list[str], Path | None]:
         """Write the proofread pages into the edited file; returns the pages saved, those that
         changed meanwhile (left for the next pass) and the backup of the edited file."""
-        read = {due.page_id: due.page for due in self.due}
+        read = {due.page_id: due for due in self.due}
         good = {pid: outcome for pid, outcome in outcomes.items() if not outcome.failed}
         if not good:
             return [], [], None
@@ -171,12 +174,11 @@ class ProofreadPass:
             payload = read_json_if_present(artifact.edited) or read_json_if_present(artifact.original)
             saved, moved = [], []
             for page_id, outcome in good.items():
-                if payload["pages"].get(page_id) != read[page_id]:
+                if payload["pages"].get(page_id) != read[page_id].page:
                     self.logger.warning(f"{page_id}: {MOVED}")
                     moved.append(page_id)
                     continue
-                payload["pages"][page_id] = proofread_page(read[page_id], outcome,
-                                                           self.corpus.plan)
+                payload["pages"][page_id] = proofread_page(read[page_id], outcome, self.corpus)
                 saved.append(page_id)
             backup = backup_file(artifact.edited) if saved else None
             if saved:

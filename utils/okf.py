@@ -246,7 +246,10 @@ def build_front_matter(
       stale_after (default: ``generated.at`` + ``pages.stale_after_days``).
     Extension keys (our own, no personal data; day values are ``YYYY-MM-DD``):
       aliases {he, en}: other names for retrieval (C7 ``pages[id].aliases``);
-      entities: canonical entity names (union of C6 ``entity_names``; never people);
+      entities: canonical names (C6 ``entity_names``) of the entities of the cited claims
+      that the body names by one of the entity's names
+      (``step_8_write_pages.names_in_text``), most cited first, at most
+      ``pages.max_entities``;
       claims {total: number of claims, supporting / opposing: sums of C6
       supporter_count / opposer_count, first_claim_at / last_claim_at: min first_date /
       max last_date} - time coverage and disagreement level (opposing share);

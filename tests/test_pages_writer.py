@@ -263,7 +263,7 @@ def test_front_matter_is_valid_and_sources_cover_every_footnote(corpus: Corpus) 
     context = _context(corpus)
     body = article([IDS[0], IDS[4]], "agencies")
     front_matter = page_front_matter(
-        context, corpus.plan, body=body, questions=["ש?"],
+        context, corpus, body=body, questions=["ש?"],
         related=[{"slug": "costs", "relation": "see_also"}, {"slug": "gone", "relation": "x"}],
         labels=[{"id": "usa", "kind": "country"}], model="m", generated_at="2026-01-01T00:00:00Z")
     validate_front_matter(front_matter)
@@ -289,7 +289,7 @@ def test_the_summary_is_the_lead_without_marks_with_what_a_reader_sees_of_each_l
     opens_with_a_heading = f"## חלק\n\nטקסט.[^{IDS[0]}]\n"
     assert lead_summary(opens_with_a_heading, corpus.plan) == ""
     front_matter = page_front_matter(
-        _context(corpus), corpus.plan, body=opens_with_a_heading, questions=[], related=[],
+        _context(corpus), corpus, body=opens_with_a_heading, questions=[], related=[],
         labels=[], model="m", generated_at="2026-01-01T00:00:00Z")
     assert "summary" not in front_matter  # an empty lead: no summary
 

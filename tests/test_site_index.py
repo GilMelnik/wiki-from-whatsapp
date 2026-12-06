@@ -38,7 +38,7 @@ def _build(tmp_path: Path) -> dict[str, Any]:
             summary="סיכום קצר.",
             questions=["מה?"],
         ),
-        "clinics": make_page(plan, "clinics", "טקסט.\n", status="stable"),
+        "clinics": make_page(plan, "clinics", "טקסט על ENTITY1.\n", status="stable"),
     }
     run_site(tmp_path, plan, pages)
     return json.loads((tmp_path / "docs" / INDEX_FILE).read_text(encoding="utf-8"))
@@ -66,7 +66,7 @@ def test_index_fields_follow_the_contract_table(tmp_path: Path) -> None:
     assert agencies["labels"] == ["usa"]  # deduplicated, unknown label left out
     assert agencies["path"] == [{"id": "before", "title": "לפני"}, {"id": "choosing", "title": "בחירה"}]
     assert agencies["aliases"] == plan["pages"]["agencies"]["aliases"]
-    assert agencies["entities"] == ["Entity1"]
+    assert agencies["entities"] == []  # listed in the front matter, not named by the body
     assert agencies["related"] == [{"id": "clinics", "relation": "see_also"}]  # published only
     assert agencies["out_links"] == ["clinics", "costs"]  # distinct, in order, no self, no code
     assert agencies["claims"]["total"] == 1
@@ -76,6 +76,7 @@ def test_index_fields_follow_the_contract_table(tmp_path: Path) -> None:
     costs, clinics = index["pages"][1:]
     assert costs["status"] == "draft" and costs["questions"] == [] and "summary" not in costs
     assert "status" not in clinics  # "stable" is the default and never written
+    assert clinics["entities"] == ["Entity1"]  # the body names it (in another case)
 
 
 def test_index_matches_the_worker_schema(tmp_path: Path) -> None:

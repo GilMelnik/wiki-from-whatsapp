@@ -36,7 +36,8 @@ def _named(entity_id: str, name: str, start: int) -> list[Record]:
 
 def _inputs() -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[Record]]:
     """Entity e0001 ("Clinica Sol") and e0002 (its name holds the plan's label "גאורגיה", so it
-    waits for the owner), each named by enough claims cited on agencies and clinics."""
+    waits for the owner), each named by enough claims cited on agencies and clinics, whose texts
+    name both (the second with the prefix letter "ו"); each page lists the names it holds."""
     plan = make_site_plan()
     sol, geo = _named("e0001", "Clinica Sol", 0), _named("e0002", "מרפאה בגאורגיה", 10)
     half = MIN_CLAIMS // 2
@@ -44,7 +45,10 @@ def _inputs() -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[Record]]:
     pages = {}
     for page_id, records in cited.items():
         marks = "".join(f"[^{record['short_id']}]" for record in records)
-        page = make_page(plan, page_id, f"## רקע\n\nטענה.{marks}\n", labels=("usa",))
+        names = list(dict.fromkeys(record["entity_names"][0] for record in records))
+        about = f" על {' ו'.join(names)}" if names else ""
+        page = make_page(plan, page_id, f"## רקע\n\nטענה{about}.{marks}\n", labels=("usa",))
+        page["front_matter"]["entities"] = names
         page["points"] = [{"kind": "k", "statement": "s", "claims": [r["short_id"] for r in records]}]
         pages[page_id] = page
     return plan, pages, [*sol, *geo]
@@ -105,6 +109,20 @@ def test_the_index_and_the_agents_pages_carry_the_tags_like_labels(tmp_path: Pat
     llms = (docs / agent["llms_file"]).read_text(encoding="utf-8")
     assert f"### {SITE['label_kind_titles'][TAG_KIND]}" in llms
     assert f"- [Clinica Sol]({SITE['url']}labels/{SOL}/{agent['twin_file']})\n" in llms
+
+
+def test_a_page_that_cites_but_does_not_name_the_entity_does_not_count(tmp_path: Path) -> None:
+    """clinics cites Clinica Sol's claims but its text (and the link's target id) does not name
+    it: the entity is left on one page, under ``min_pages``, and gets no tag; the published
+    ``entities`` of the page drop the name."""
+    plan, pages, claims = _inputs()
+    marks = "".join(f"[^{sid}]" for sid in pages["clinics"]["points"][0]["claims"])
+    pages["clinics"]["body_md"] = f"## רקע\n\nטענה על [[agencies|מרפאה בגאורגיה]] ו[[clinica-sol]].{marks}\n"
+    result = run_site(tmp_path, plan, pages, claims)
+    assert result["entity_tags"] == 0
+    assert not (tmp_path / "docs" / "labels" / f"{SOL}.md").exists()
+    front_matter, _ = parse_page((tmp_path / "docs" / "clinics.md").read_text(encoding="utf-8"))
+    assert front_matter["entities"] == ["מרפאה בגאורגיה"]
 
 
 def test_the_page_front_matter_is_untouched(tmp_path: Path) -> None:

@@ -4,7 +4,8 @@ The shape is the Worker's (``worker/wiki_index.schema.json``; field sources in
 ``tasks/41-wiki-mcp/report.md``): the site's disclaimer line (the one the markdown twins open
 with, which ``get_page`` puts before every page body), every plan label and every entity tag (a
 label of kind ``site.entity_tags.kind``, ``step_11_site.entity_tags``), then every published page
-in navigation order with its front-matter metadata, its resolved labels and entity tags / related
+in navigation order with its front-matter metadata (``entities`` as ``content.Site`` publishes
+them: only the names the page's text holds), its resolved labels and entity tags / related
 pages / out-links (only published pages) and its body as written, wiki links and ``[^g-…]`` marks kept, without
 references (a definition stored by an older step 8 is left out, and so is a mark of a claim
 that exists nowhere).

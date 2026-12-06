@@ -5,9 +5,11 @@ Where each value comes from: ``title`` / ``description`` / ``aliases`` from the 
 the CITED claims (each footnote has its source: ``id`` = the short id, ``resource`` =
 ``pages.source_resource_prefix`` + the short id; ``usage_count`` = supporters + opposers,
 ``last_modified`` = the claim's last date); ``claims`` over all the page's claims;
-``entities`` = the most frequent entity names of the cited claims (``pages.max_entities``);
-``summary`` = the body's lead as plain text (``lead_summary``: marks removed, each link as its
-visible text; left out when the lead is empty; the model writes no summary); ``questions`` /
+``entities`` = ``page_entities``: the canonical names of the entities of the cited claims that
+the body names (by one of the entity's names, ``step_8_write_pages.names_in_text``), the most
+frequent first, at most ``pages.max_entities`` after that filter; ``summary`` = the body's lead
+as plain text (``lead_summary``: marks removed, each link as its visible text; left out when
+the lead is empty; the model writes no summary); ``questions`` /
 ``related`` from the model after validation (``related`` kept to planned pages); ``generated`` = ``pages.generated_by`` / write-stage model, ``at`` = when
 the text last changed (the caller keeps it when the text did not change).
 
@@ -29,8 +31,8 @@ from typing import Any
 from step_6_plan.model import find_node
 from step_8_write_pages.checks import cited_ids, lead, plain
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
+from step_8_write_pages.names_in_text import TextNames, link_text
 from utils.okf import build_front_matter
-from utils.wiki_links import WikiLink
 
 LABEL_RULE = PAGES_CONFIG["labels"]
 
@@ -74,30 +76,41 @@ class LabelRule:
                 for lab in self.labels.get(page_id, [])]
 
 
-def _entities(records: Sequence[Mapping[str, Any]]) -> list[str]:
-    counts = Counter(name for record in records for name in dict.fromkeys(record["entities"]))
+def _cited(context: PageContext, body: str) -> list[str]:
+    """The short ids ``body`` cites that are claims of the page, in the order of the marks."""
+    own = context.ids
+    return [sid for sid in cited_ids(body) if sid in own]
+
+
+def page_entities(context: PageContext, corpus: Corpus, body: str) -> list[str]:
+    """The page's ``entities``: the canonical name of every entity of a cited claim whose
+    names (``corpus.entity_names``) ``body`` holds (``TextNames``), by the number of cited
+    claims naming it, at most ``pages.max_entities``."""
+    text = TextNames(body, corpus.plan)
+    counts: Counter[str] = Counter()
+    for short_id in _cited(context, body):
+        claim = corpus.claims[short_id]
+        counts.update(list(dict.fromkeys(
+            name for entity_id, name in zip(claim["entity_ids"], claim["entity_names"])
+            if text.holds(corpus.entity_names.get(entity_id, [name])))))
     return [name for name, _ in counts.most_common(PAGES_CONFIG["max_entities"])]
 
 
 def lead_summary(body: str, plan: Mapping[str, Any]) -> str:
     """The page's summary: the lead of ``body`` (``checks.lead``) with its marks removed and
-    each link replaced by the text a reader sees (its own text, else the title of the planned
-    page or label it points to), white space normalised."""
-
-    def visible(link: WikiLink) -> str | None:
-        planned = plan["labels" if link.kind == "label" else "pages"].get(link.target)
-        return link.text or (planned["title_he"] if planned else None)
-
-    return plain(lead(body), visible)
+    each link replaced by the text a reader sees (``names_in_text.link_text``: its own text,
+    else the title of the planned page or label it points to), white space normalised."""
+    return plain(lead(body), lambda link: link_text(link, plan))
 
 
-def page_front_matter(context: PageContext, plan: Mapping[str, Any], *, body: str,
+def page_front_matter(context: PageContext, corpus: Corpus, *, body: str,
                       questions: list[str], related: list[dict[str, str]],
                       labels: list[dict[str, str]], model: str, generated_at: str) -> dict[str, Any]:
     """The validated front matter of one page (see the module docstring)."""
+    plan = corpus.plan
     page = plan["pages"][context.page_id]
     records = {record["id"]: record for record in context.records}
-    cited = [records[sid] for sid in cited_ids(body) if sid in records]
+    cited = [records[sid] for sid in _cited(context, body)]
     all_records = list(context.records)
     prefix = PAGES_CONFIG["source_resource_prefix"]
     return build_front_matter(
@@ -111,7 +124,7 @@ def page_front_matter(context: PageContext, plan: Mapping[str, Any], *, body: st
                  for r in cited],
         aliases={"he": list(page.get("aliases", {}).get("he", [])),
                  "en": list(page.get("aliases", {}).get("en", []))},
-        entities=_entities(cited),
+        entities=page_entities(context, corpus, body),
         claims={
             "total": len(all_records),
             "supporting": sum(r["supporters"] for r in all_records),
