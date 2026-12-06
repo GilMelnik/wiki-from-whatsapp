@@ -15,6 +15,7 @@ from step_5_same_complaint.claim_records import Record
 from step_5_same_complaint.release import withheld_ids
 from step_6_plan import operations
 from step_6_plan.model import slug_error
+from step_8_write_pages.inputs import entity_names
 from step_11_site.entity_tags import (
     COVERED,
     FEW_PAGES,
@@ -28,7 +29,6 @@ from step_11_site.entity_tags import (
     TagInputs,
     assigned_claims,
     cited_claims,
-    entity_names,
     entity_tags,
     load_decisions,
     report_lines,
@@ -200,9 +200,14 @@ def test_the_report_estimates_from_the_assignments_before_pages_exist(tmp_path: 
 
 def test_the_report_reads_the_written_pages_when_there_are_some(tmp_path: Path) -> None:
     records = named("e0001", "Clinica Sol", 0)
-    pages = {"clinics": {"points": [{"kind": "k", "statement": "s", "claims": ids(records)}]}}
+    points = [{"kind": "k", "statement": "s", "claims": ids(records)}]
+    pages = {"clinics": {"body_md": "על Clinica Sol.\n", "points": points},
+             "costs": {"body_md": "על Clinica Sol.\n", "points": points}}
     data = _inputs(tmp_path, records, pages).load()
-    assert (data.source, data.result().counts()[FEW_PAGES]) == (FROM_PAGES, 1)
+    assert (data.source, data.result().counts()[TAGGED]) == (FROM_PAGES, 1)
+    pages["costs"]["body_md"] = "על מרפאה אחרת.\n"  # cites the claims, does not name the entity
+    data = _inputs(tmp_path, records, pages).load()
+    assert [(c.status, c.pages) for c in data.result().candidates] == [(FEW_PAGES, ("clinics",))]
 
 
 def test_main_logs_the_report(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,

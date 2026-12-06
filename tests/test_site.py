@@ -113,7 +113,8 @@ def test_front_matter_round_trips_unchanged(built: tuple[Path, dict[str, Any]]) 
     plan = make_site_plan()
     for page_id, page in _pages(plan).items():
         front_matter, _ = _read(docs, f"{page_id}.md")
-        assert front_matter == page["front_matter"]
+        # unchanged but for the listed name Entity1, which no body names
+        assert front_matter == {**page["front_matter"], "entities": []}
 
 
 def test_label_page_lists_the_pages_that_carry_it(built: tuple[Path, dict[str, Any]]) -> None:

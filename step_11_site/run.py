@@ -65,12 +65,13 @@ import yaml
 
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import withheld_ids
+from step_8_write_pages.inputs import load_entity_names
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, sentence_split
 from step_11_site import agent_hook, heading_hook, hebrew_search
 from step_11_site.agent_pages import AgentPages
 from step_11_site.anchor_writer import AnchorWriter
 from step_11_site.content import INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site
-from step_11_site.entity_tags import TagInputs, load_decisions
+from step_11_site.entity_tags import load_decisions
 from step_11_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
 from step_11_site.info_pages import STATEMENT_CONFIG
 from step_11_site.index import index_text
@@ -266,7 +267,7 @@ def run(
     pages = _load(pages_path, "written pages (step 8)")["pages"]
     claims = load_claim_records(sources)
     period = messages_period(_load(threads_path, "conversations (step 1)"))
-    names = TagInputs(sources).names()
+    names = load_entity_names(sources)
     counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
                 load_decisions(decisions_path), ProcessNumbers(counted, strict=True))

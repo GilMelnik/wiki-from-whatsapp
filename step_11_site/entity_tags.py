@@ -3,10 +3,13 @@
 An entity (step 4; any review status, people included) gets a tag when ALL hold:
 
 1. at least ``site.entity_tags.min_claims`` claim records name it (``entity_ids``);
-2. at least ``min_pages`` published pages cite a claim that names it. A page cites the claims of
-   its points (C9 ``points[].claims``); a withheld claim never counts, and a left-out claim is
-   not in the points, so a tag never lists a page that does not mention the entity and never
-   shows that a claim was withheld;
+2. at least ``min_pages`` published pages cite a claim that names it AND name it in their text.
+   A page cites the claims of its points (C9 ``points[].claims``); a withheld claim never
+   counts, and a left-out claim is not in the points, so a tag never shows that a claim was
+   withheld. The text must hold the entity's canonical name or one of its aliases
+   (``step_8_write_pages.names_in_text``, the rule a page's ``entities`` list follows too), so
+   a tag never lists a page whose text does not name the entity, even when the writer left the
+   name out on purpose;
 3. the plan does not cover it already. Every name of the entity (its canonical name and its
    aliases) is compared with every name of the plan's pages (title and aliases) and labels
    (title), all normalised by step 4's ``normalize_name``:
@@ -14,16 +17,19 @@ An entity (step 4; any review status, people included) gets a tag when ALL hold:
    - equal names: covered, no tag;
    - a partial match: the words of the shorter name appear, in order and next to each other,
      among the words of the longer one, where a word may carry a Hebrew prefix letter
-     (``mcp.search.hebrew_prefixes``, keeping ``min_stem_length`` letters), and the shorter
-     name has at least ``min_stem_length`` characters. Such an entity is uncertain: the owner
+     (``mcp.search.hebrew_prefixes``, keeping ``min_stem_length`` letters,
+     ``names_in_text.prefix_stems``), and the shorter name has at least ``min_stem_length``
+     characters. Such an entity is uncertain: the owner
      decides on the Plan page (``covered`` or ``tag``, ``ENTITY_TAG_DECISIONS_PATH``); until
      then it gets no tag;
    - no match: not covered.
 
 ``entity_tags(...)`` is the rule as one pure function. Its pages come from what each page
-cites: the written pages (``cited_claims``), or, before step 8 has run, an estimate from the
-assignments (``assigned_claims``). The tag's id is ``id_prefix`` + the entity id: the prefix
-holds a character a plan slug may not hold, so a tag id never equals a label id. A tag page
+cites: the written pages (``cited_claims``, with their texts, ``page_texts``), or, before step 8
+has run, an estimate from the assignments (``assigned_claims``; no text, so condition 2 is
+then only the citing part). The thresholds apply after the text check. The tag's id is
+``id_prefix`` + the entity id: the prefix holds a character a plan slug may not hold, so a tag
+id never equals a label id. A tag page
 shows the entity's canonical name and the list of pages; nothing from the claims.
 
 ``python -m step_11_site.entity_tags --report`` logs the numbers: entities with at least N
@@ -45,6 +51,8 @@ from step_4_entities.normalize import normalize_name
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
 from step_5_same_complaint.release import withheld_ids
 from step_6_plan.model import iter_nodes
+from step_8_write_pages.inputs import load_entity_names
+from step_8_write_pages.names_in_text import TextNames, prefix_stems
 from utils.config import section
 from utils.json_io import read_json_file, read_json_if_present, write_json_file
 from utils.logging_setup import setup_step_logging
@@ -53,7 +61,6 @@ from utils.paths import (
     ENTITY_TAG_DECISIONS_PATH,
     STEP_11,
     resolve,
-    resolve_entities_path,
     resolve_plan_path,
     resolve_wiki_pages_path,
 )
@@ -82,21 +89,17 @@ def tag_id(entity_id: str) -> str:
 # ------------------------------------------------------------------------------- inputs
 
 
-def entity_names(entities: Mapping[str, Any]) -> dict[str, list[str]]:
-    """``{entity_id: [canonical name, *aliases]}`` of a step-4 entities payload."""
-    names = {}
-    for entity in entities.get("entities") or []:
-        canonical = entity.get("canonical_name") or entity["entity_id"]
-        names[entity["entity_id"]] = list(dict.fromkeys([canonical, *(entity.get("aliases") or [])]))
-    return names
-
-
 def cited_claims(pages: Mapping[str, Mapping[str, Any]]) -> dict[str, set[str]]:
     """``{page_id: short ids}`` the written pages (C9) cite in their points."""
     return {
         page_id: {short_id for point in page.get("points") or [] for short_id in point["claims"]}
         for page_id, page in pages.items()
     }
+
+
+def page_texts(pages: Mapping[str, Mapping[str, Any]], plan: Mapping[str, Any]) -> dict[str, TextNames]:
+    """``{page_id: the names its text holds}`` of the written pages (C9)."""
+    return {page_id: TextNames(page["body_md"], plan) for page_id, page in pages.items()}
 
 
 def assigned_claims(assignments: Mapping[str, Any]) -> dict[str, set[str]]:
@@ -135,13 +138,6 @@ def write_decisions(decisions: Mapping[str, str], path: Path = ENTITY_TAG_DECISI
 # ----------------------------------------------------------------------------- matching
 
 
-def _variants(word: str) -> set[str]:
-    """The word and its stems without one Hebrew prefix (keeping ``min_stem_length`` letters)."""
-    stem = SEARCH_CONFIG["min_stem_length"]
-    return {word, *(word[len(prefix):] for prefix in SEARCH_CONFIG["hebrew_prefixes"]
-                    if word.startswith(prefix) and len(word) - len(prefix) >= stem)}
-
-
 @dataclass(frozen=True)
 class _Name:
     text: str
@@ -151,7 +147,7 @@ class _Name:
     @classmethod
     def of(cls, text: str) -> _Name:
         norm = normalize_name(text)
-        return cls(text, norm, tuple(frozenset(_variants(word)) for word in norm.split()))
+        return cls(text, norm, tuple(frozenset(prefix_stems(word)) for word in norm.split()))
 
 
 def _inside(short: _Name, long: _Name) -> bool:
@@ -279,11 +275,14 @@ def entity_tags(
     page_claims: Mapping[str, Collection[str]],
     decisions: Mapping[str, str],
     withheld: Collection[str],
+    texts: Mapping[str, TextNames] | None = None,
 ) -> EntityTags:
     """The owner's rule (module docstring) over the claim records (C6), the entities' names
-    (``entity_names``), the plan (C7), the claims each published page cites (``cited_claims``
-    or ``assigned_claims``; pages not in the plan are left out), the owner's decisions and the
-    short ids of the withheld claims (``withheld_ids``)."""
+    (``step_8_write_pages.inputs.entity_names``), the plan (C7), the claims each published page
+    cites (``cited_claims`` or ``assigned_claims``; pages not in the plan are left out), the owner's
+    decisions, the short ids of the withheld claims (``withheld_ids``) and, for written pages,
+    the names each page's text holds (``page_texts``; ``None`` for the assignments' estimate,
+    which has no text)."""
     claim_counts: Counter[str] = Counter(e for record in records for e in record["entity_ids"])
     titles = {e: name for record in records for e, name in zip(record["entity_ids"], record["entity_names"])}
     entities_of = {record["short_id"]: record["entity_ids"] for record in records}
@@ -291,6 +290,8 @@ def entity_tags(
     pages_of: dict[str, list[str]] = {}
     for page_id in order:
         cited = {e for sid in page_claims.get(page_id, ()) if sid not in withheld for e in entities_of.get(sid, ())}
+        if texts is not None and cited:
+            cited = {e for e in cited if texts[page_id].holds(names.get(e) or [titles[e]])}
         for entity_id in cited:
             pages_of.setdefault(entity_id, []).append(page_id)
     plan_names = PlanNames(plan)
@@ -321,34 +322,33 @@ class TagInputs:
     assignments: Path | None = None
     decisions: Path = ENTITY_TAG_DECISIONS_PATH
 
-    def names(self) -> dict[str, list[str]]:
-        path = self.sources.entities or resolve_entities_path()
-        return entity_names(read_json_file(path)) if path.is_file() else {}
-
-    def page_claims(self) -> tuple[str, dict[str, set[str]]]:
-        """Where the pages come from and what each cites: the written pages when there are
-        some, else the assignments' estimate, else nothing."""
+    def page_claims(self, plan: Mapping[str, Any]
+                    ) -> tuple[str, dict[str, set[str]], dict[str, TextNames] | None]:
+        """Where the pages come from, what each cites and the names each page's text holds:
+        the written pages when there are some, else the assignments' estimate (no text), else
+        nothing."""
         pages = read_json_if_present(self.pages or resolve_wiki_pages_path())
         if pages and pages.get("pages"):
-            return FROM_PAGES, cited_claims(pages["pages"])
+            return FROM_PAGES, cited_claims(pages["pages"]), page_texts(pages["pages"], plan)
         assignments = read_json_if_present(self.assignments or resolve(ASSIGNMENTS))
         if assignments:
-            return FROM_ASSIGNMENTS, assigned_claims(assignments)
-        return NO_PAGES, {}
+            return FROM_ASSIGNMENTS, assigned_claims(assignments), None
+        return NO_PAGES, {}, None
 
     def load(self) -> TagData:
         """Everything the rule reads, from the files on disk."""
         records = load_claim_records(self.sources)
-        source, page_claims = self.page_claims()
-        return TagData(records, self.names(), read_json_file(self.plan or resolve_plan_path()), source,
-                       page_claims, load_decisions(self.decisions),
-                       withheld_ids(records, self.sources))
+        plan = read_json_file(self.plan or resolve_plan_path())
+        source, page_claims, texts = self.page_claims(plan)
+        return TagData(records, load_entity_names(self.sources), plan, source, page_claims,
+                       load_decisions(self.decisions), withheld_ids(records, self.sources), texts)
 
 
 @dataclass
 class TagData:
-    """The rule's inputs in memory; ``source`` says where ``page_claims`` come from. Only the
-    owner's ``decisions`` change while the Plan page holds it."""
+    """The rule's inputs in memory; ``source`` says where ``page_claims`` (and ``texts``, for
+    written pages) come from. Only the owner's ``decisions`` change while the Plan page holds
+    it."""
 
     records: list[Record]
     names: dict[str, list[str]]
@@ -357,14 +357,15 @@ class TagData:
     page_claims: dict[str, set[str]]
     decisions: dict[str, str]
     withheld: frozenset[str]
+    texts: dict[str, TextNames] | None
 
     def result(self) -> EntityTags:
         return entity_tags(self.records, self.names, self.plan, self.page_claims, self.decisions,
-                           self.withheld)
+                           self.withheld, self.texts)
 
 
 SOURCE_NOTES = {
-    FROM_PAGES: "pages = the written pages (step 8) that cite the entity",
+    FROM_PAGES: "pages = the written pages (step 8) that cite the entity and name it in their text",
     FROM_ASSIGNMENTS: "pages ESTIMATED from the assignments (step 7): step 8 has not written pages yet",
     NO_PAGES: "no pages and no assignments yet: every entity is on 0 pages",
 }
