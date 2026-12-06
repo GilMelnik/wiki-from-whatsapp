@@ -1,6 +1,6 @@
 """A page lists a name only when its text holds it (``step_8_write_pages.names_in_text``): the
-matcher, the front matter of step 8 (a written page, a kept page with no model call) and an
-applied suggestion. Synthetic names only."""
+matcher, the front matter of step 8 (a written page, a kept page with no model call), step 10's
+language edit and an applied suggestion. Synthetic names only."""
 
 from __future__ import annotations
 
@@ -12,10 +12,12 @@ import pytest
 from step_8_write_pages.front_matter import page_entities
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus
 from step_8_write_pages.names_in_text import TextNames
-from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
+from step_10_proofread.run import run as proofread_run
+from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import make_plan
 from tests.review_fixtures import FakeReviewer, ReviewWorkspace, corrector, sentence_a, valid_answers
 from utils.json_io import write_json_file
+from utils.paths import resolve
 
 PLAN = make_plan()  # page "agencies" is titled "כותרת agencies"
 
@@ -122,6 +124,22 @@ def rename_entity(ws: PagesWorkspace, entity_id: str, name: str) -> None:
         if entity["entity_id"] == entity_id:
             entity["canonical_name"] = name
     write_json_file(payload, ws.sources.entities)
+
+
+def test_a_language_edit_that_changes_the_names_changes_the_list(tmp_path: Path) -> None:
+    ws = ReviewWorkspace(tmp_path)
+    rename_entity(ws, "e0001", "Clinica Sol")  # cited on costs (claims 1, 5, 9)
+    assert ws.pages()["pages"]["costs"]["front_matter"]["entities"] == []
+    lead = "פתיח קצר על הדף costs"
+    edits = {"costs": [{"old": lead, "new": f"{lead} ועל Clinica Sol", "kind": "grammar",
+                        "why": "reads better"}]}
+    proofread_run(pages_artifact=ws.artifact, record_path=tmp_path / "proofread.json",
+                  sources=ws.sources, plan_path=resolve(ws.plan_artifact),
+                  assignments_path=ws.assignments_path,
+                  llm=FakeProofreader(lambda page_id, body: edits.get(page_id, [])))
+    costs = ws.pages(edited=True)["pages"]["costs"]
+    assert "ועל Clinica Sol" in costs["body_md"]
+    assert costs["front_matter"]["entities"] == ["Clinica Sol"]
 
 
 def test_an_applied_correction_lists_the_names_of_its_new_text(tmp_path: Path) -> None:
