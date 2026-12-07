@@ -247,6 +247,12 @@ def test_no_stylesheet_lets_a_block_s_first_letter_choose_its_direction() -> Non
         assert "plaintext" not in (PROJECT_ROOT / sheet).read_text(encoding="utf-8"), sheet
 
 
+def test_a_reference_mark_is_isolated_from_the_direction_of_the_text() -> None:
+    """After a Latin word or a number, the period stays with its sentence and the mark follows."""
+    sheet = (PROJECT_ROOT / "overrides/assets/wiki/wiki.css").read_text(encoding="utf-8")
+    assert '.md-typeset sup[id^="fnref"] {\n  unicode-bidi: isolate;\n}' in sheet
+
+
 def test_about_page_states_its_principles_before_the_steps() -> None:
     about = SITE["about"]
     body = about_body()

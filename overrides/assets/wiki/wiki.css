@@ -19,6 +19,13 @@ html:not(.wiki-refs-on) .md-typeset .footnote {
   display: none;
 }
 
+/* A reference mark is its own island for the direction of the text. Without this, a sentence
+   that ends with a Latin word or a number ("... ORM.[83]", "... 2023.[98]") shows the mark on
+   the wrong side of that word, with the period between them. */
+.md-typeset sup[id^="fnref"] {
+  unicode-bidi: isolate;
+}
+
 /* The toolbar always takes its height, so switching the toggle never moves the page. */
 .wiki-tools {
   display: flex;
