@@ -20,7 +20,7 @@ html:not(.wiki-refs-on) .md-typeset .footnote {
 }
 
 /* A reference mark is its own island for the direction of the text. Without this, a sentence
-   that ends with a Latin word or a number ("... ORM.[83]", "... 2023.[98]") shows the mark on
+   that ends with a Latin word or a number ("... IVF.[83]", "... 2023.[98]") shows the mark on
    the wrong side of that word, with the period between them. */
 .md-typeset sup[id^="fnref"] {
   unicode-bidi: isolate;
