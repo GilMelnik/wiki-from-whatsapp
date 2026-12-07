@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import markdown
 import pytest
 
 from step_6_plan import operations
@@ -143,6 +144,23 @@ def test_problems_name_unknown_ids_links_and_uncited_claims(corpus: Corpus) -> N
     assert any("in no point and not in left_out" in p and IDS[3] in p for p in found)
     full = article(sorted(context.ids), "hospital")
     assert problems({"body": full, **points_of(context.main_ids)}, rules) == []
+
+
+def test_repair_puts_an_empty_line_around_a_list(corpus: Corpus) -> None:
+    """Without it the site's markdown shows each item as a sentence that opens with "-"."""
+    _, rules = _rules(corpus)
+    body = (f"פתיח.\n\nמה להביא:\n- דרכון.[^{IDS[0]}]\n- תעודה.\nאחר כך ממשיכים.\n\n"
+            "רשימה תקינה:\n\n1. אחד.\n2. שניים.\n\nסוף.\n")
+    answer = {"body": body, **points_of([IDS[0]]), "questions": [], "related": []}
+    fixed, repairs = repair(answer, rules)
+    assert fixed["body"] == (
+        f"פתיח.\n\nמה להביא:\n\n- דרכון.[^{IDS[0]}]\n- תעודה.\n\nאחר כך ממשיכים.\n\n"
+        "רשימה תקינה:\n\n1. אחד.\n2. שניים.\n\nסוף.\n")
+    assert repairs == ["put an empty line around a list"]
+    assert markdown.markdown(body).count("<li>") == 2  # the first list is read as a paragraph
+    assert markdown.markdown(fixed["body"]).count("<li>") == 4
+    assert "ממשיכים" not in markdown.markdown(fixed["body"]).split("</ul>")[0]
+    assert repair({**answer, "body": fixed["body"]}, rules) == (fixed, [])
 
 
 def test_repair_removes_what_code_can_fix(corpus: Corpus) -> None:

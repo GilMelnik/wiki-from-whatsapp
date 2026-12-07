@@ -52,6 +52,13 @@ def test_unknown_marks_and_stored_definitions_are_dropped() -> None:
     assert refs.with_references("טקסט בלי הפניות.\n") == "טקסט בלי הפניות.\n"
 
 
+def test_a_stored_list_without_an_empty_line_before_it_is_still_a_list() -> None:
+    refs = References([_claim()])
+    body = f"מה להביא:\n- דרכון.[^{IDS[1]}]\n- תעודה.\nאחר כך ממשיכים.\n"
+    assert refs.resolve(body).body == (
+        f"מה להביא:\n\n- דרכון.[^{IDS[1]}]\n- תעודה.\n\nאחר כך ממשיכים.\n")
+
+
 def test_the_site_renders_references_without_claim_text(tmp_path: Path) -> None:
     plan = make_site_plan()
     claims = claim_records(4)

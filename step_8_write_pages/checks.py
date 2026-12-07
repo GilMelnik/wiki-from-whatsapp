@@ -18,7 +18,8 @@ writer sends them back in its one second ask, ``step_8_write_pages.second_ask``)
 The second ask is for what code cannot fix. ``repair`` fixes what code can fix: a sentence that
 cites a withheld claim is deleted whole (its statement is never kept without its mark), an
 unknown citation is removed, an unknown or malformed link becomes its plain text (``utils.wiki_links``), a front-matter block, a ``#`` heading and
-any footnote definition the model wrote are taken out, ``related`` keeps only planned pages,
+any footnote definition the model wrote are taken out, each list gets an empty line before
+and after it (``spaced_lists``), ``related`` keeps only planned pages,
 the points keep only the page's main claims, each once. A missing citation or an unaccounted
 claim cannot be repaired; it is recorded. A page body holds the marks only: step 11 renders the
 references from the claims. A mark is ``[^<short id>]``, the short id's prefix from the
@@ -122,6 +123,19 @@ def _list_spans(body: str) -> list[tuple[int, int]]:
     if start is not None:
         spans.append((start, end))
     return spans
+
+
+def spaced_lists(body: str) -> str:
+    """``body`` with an empty line before and after each markdown list. Without the one before,
+    the site's markdown reads the items as more text of the paragraph above (every item shown
+    as a sentence that opens with its "-"); without the one after, it reads the next line as
+    more of the last item."""
+    for start, end in reversed(_list_spans(body)):
+        if body[end:].strip() and not body[end:].startswith("\n"):
+            body = f"{body[:end]}\n{body[end:]}"
+        if body[:start].strip() and not body[:start].endswith("\n\n"):
+            body = f"{body[:start]}\n{body[start:]}"
+    return body
 
 
 def statements(body: str) -> list[Statement]:
@@ -323,6 +337,9 @@ def repair(answer: Mapping[str, Any], rules: AnswerRules) -> tuple[dict[str, Any
     body = _SENTENCE.sub(drop_withheld, body)
     body = _ANY_MARK.sub(keep_mark, body)
     body = _clean_links(body, rules, repairs)
+    if spaced_lists(body) != body:
+        body = spaced_lists(body)
+        repairs.append("put an empty line around a list")
     tidied = tidy(answer["points"], answer["left_out"], rules.main_ids)
     if tidied.dropped:
         repairs.append(f"took out of the points ids that are not main claims or were listed "

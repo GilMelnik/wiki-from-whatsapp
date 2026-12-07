@@ -23,7 +23,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from step_8_write_pages.checks import CITATION, cited_ids, strip_definitions
+from step_8_write_pages.checks import CITATION, cited_ids, spaced_lists, strip_definitions
 from step_8_write_pages.inputs import hebrew_month
 from utils.config import section
 
@@ -74,7 +74,9 @@ class References:
         self.claims = {claim["short_id"]: claim for claim in claims}
 
     def resolve(self, body: str) -> ResolvedBody:
-        """``body`` without stored definitions; marks of unknown claims are dropped."""
+        """``body`` without stored definitions and with an empty line around each list (a
+        body stored before step 8 saw to that, or edited since); marks of unknown claims are
+        dropped."""
         problems: list[tuple[str, str]] = []
 
         def mark(match: re.Match[str]) -> str:
@@ -84,7 +86,7 @@ class References:
             problems.append((UNKNOWN, short_id))
             return ""
 
-        return ResolvedBody(CITATION.sub(mark, strip_definitions(body)), tuple(problems))
+        return ResolvedBody(CITATION.sub(mark, spaced_lists(strip_definitions(body))), tuple(problems))
 
     def with_references(self, body: str) -> str:
         """A resolved ``body`` + one definition per cited claim, in order of first citation."""
