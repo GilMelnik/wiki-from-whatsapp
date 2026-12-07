@@ -108,7 +108,7 @@ ANSWER = {"body": "פתיח.\n\nאחד.[^g-00000001][^g-00000002] שניים.[^g
 
 
 def test_edits_that_break_a_check_send_the_body_back() -> None:
-    told = {"body": "פתיח.\n\nאחד.[^g-00000001] שניים[^g-00000002] וגם שלושה[^g-00000001]. "
+    told = {"body": "פתיח.\n\nאפס.[^g-00000002] אחד.[^g-00000001] שניים[^g-00000002] וגם שלושה[^g-00000001]. "
                     "ארבע.[^g-00000003] חמש.[^g-00000004]\n",
             "points": [{"kind": "fact", "statement": "נקודה", "claims": IDS[:2]},
                        {"kind": "fact", "statement": "עוד", "claims": IDS[2:3]},
@@ -121,7 +121,7 @@ def test_edits_that_break_a_check_send_the_body_back() -> None:
     assert outcome.body == told["body"] and not outcome.failed
     assert outcome.language_edits["applied"] == [] and outcome.language_edits["dropped"] == {
         "reverted": 2}
-    assert "told in more than 2 statements" in outcome.language_edits["reverted"][0]
+    assert "told in more than 3 statements" in outcome.language_edits["reverted"][0]
     # recorded as proofread with nothing applied: none of its sentences is sent again
     assert sentence_split({"body_md": told["body"], "language_edits": outcome.language_edits}) == (
         sentences(told["body"]), [])

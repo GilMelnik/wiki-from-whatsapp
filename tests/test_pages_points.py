@@ -174,7 +174,7 @@ def test_the_owners_paragraph_fails_and_their_reduction_passes(example: tuple[Co
     rules = _rules(corpus, context)
     assert context.main_ids == [IDS[n] for n in range(1, 10)]
     found = problems(_answer(LONG, POINTS), rules)
-    assert len(found) == 1 and "told in more than 2 statements" in found[0]
+    assert len(found) == 1 and "told in more than 3 statements" in found[0]
     assert "«להגיע סביב שבועות 36–37» (4 statements)" in found[0]
     assert problems(_answer(SHORT, POINTS), rules) == []
     report = point_report(POINTS, [], statements(SHORT), rules.main_ids)
@@ -193,7 +193,7 @@ def test_the_retry_names_the_retold_point_and_the_reduction_is_kept(
     llm = FakeWriter(respond=lambda system, user, task: next(answers))
     text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
     retry = _flatten(llm.calls[1]["user"]).split("broke these rules:")[1]
-    assert "told in more than 2 statements" in retry and "להגיע סביב שבועות 36–37" in retry
+    assert "told in more than 3 statements" in retry and "להגיע סביב שבועות 36–37" in retry
     assert llm.calls[1]["schema"] is EDITS_SCHEMA  # only the changes are asked for
     assert text.report["calls"] == 2 and text.report["final_problems"] == []
     assert text.report["second_ask"] == {"by": "edits", "usable": True, "applied": 1,
@@ -235,13 +235,13 @@ def test_a_point_the_body_never_says_and_a_statement_with_many_marks(
 def test_kept_sentences_of_an_update_are_not_held_to_the_new_rules(
         example: tuple[Corpus, PageContext]) -> None:
     corpus, context = example
-    old = SHORT.replace(f"להריון.{_m(8, 7, 1)}", f"להריון.{_m(8, 7, 1)} עוד פעם.{_m(2)} ועוד.{_m(5)}")
+    old = SHORT.replace(f"להריון.{_m(8, 7, 1)}", f"להריון.{_m(8, 7, 1)} עוד פעם.{_m(2)} ועוד.{_m(5)} ושוב.{_m(7)}")
     assert problems(_answer(old, POINTS), _rules(corpus, context))
     frozen = tuple(s.text for s in statements(old))
     assert problems(_answer(old, POINTS), _rules(corpus, context, frozen)) == []
     added = f"{old.rstrip()} עוד משפט חדש.{_m(8)}\n"
     found = problems(_answer(added, POINTS), _rules(corpus, context, frozen))
-    assert len(found) == 1 and "«להגיע סביב שבועות 36–37» (4 statements)" in found[0]
+    assert len(found) == 1 and "«להגיע סביב שבועות 36–37» (5 statements)" in found[0]
 
 
 def test_left_out_claims_are_reported_and_a_large_share_is_warned_about(

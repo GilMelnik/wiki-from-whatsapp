@@ -123,7 +123,7 @@ def _told(kind: str, times: int, page_context: PageContext) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("kind, passes, fails", [("dispute", 4, 5), ("change", 4, 5),
-                                                 ("fact", 2, 3), ("condition", 2, 3)])
+                                                 ("fact", 3, 4), ("condition", 3, 4)])
 def test_a_dispute_and_a_change_may_be_told_in_four_statements(
         page: tuple[Corpus, PageContext], kind: str, passes: int, fails: int) -> None:
     corpus, context = page
@@ -141,24 +141,24 @@ def test_every_cap_in_play_is_named_in_its_own_problem(page: tuple[Corpus, PageC
     corpus, context = page
     rules = _rules(corpus, context)
     told = " ".join(f"Said again {n}.{_m(1)}" for n in range(5))
-    more = " ".join(f"Said once more {n}.{_m(2)}" for n in range(3))
+    more = " ".join(f"Said once more {n}.{_m(2)}" for n in range(4))
     points = [{"kind": "dispute", "statement": "sides", "claims": [IDS[1]]},
               {"kind": "number", "statement": "prices", "claims": [IDS[2]]},
               {"kind": "fact", "statement": "rest", "claims": [IDS[n] for n in range(3, 10)]}]
     found = problems(_answer(f"{LEAD}{told} {more}\nThe rest.{_m(3, 6)}\n", points), rules)
     assert [p.split(" statements")[0] for p in found] == [
-        "these points are told in more than 4", "these points are told in more than 2"]
-    assert "«sides» (5 statements)" in found[0] and "«prices» (3 statements)" in found[1]
+        "these points are told in more than 4", "these points are told in more than 3"]
+    assert "«sides» (5 statements)" in found[0] and "«prices» (4 statements)" in found[1]
     assert statements(_answer(f"{LEAD}{told}\n", points)["body"])
 
 
 def test_the_cap_is_a_default_with_exceptions_per_kind() -> None:
     config = PAGES_CONFIG["max_statements_per_point"]
-    assert config == {"default": 2, "by_kind": {"dispute": 4, "change": 4}}
+    assert config == {"default": 3, "by_kind": {"dispute": 4, "change": 4}}
     assert PAGES_CONFIG["prompt_version"] == 8
     assert "max_marks_per_statement" not in PAGES_CONFIG
     assert [told_cap(kind) for kind in ("dispute", "change", "fact", "number", "unknown")] == [
-        4, 4, 2, 2, 2]
+        4, 4, 3, 3, 3]
 
 
 # ------------------------------------------------------------------ a list tells a point once
@@ -185,7 +185,7 @@ def test_a_list_of_six_items_tells_its_point_once(page: tuple[Corpus, PageContex
     assert report["retold"] == 0 and report["statements"] == len(stated) > 6  # sentences
 
 
-def test_four_sentences_or_a_list_and_two_sentences_still_tell_a_point_too_often(
+def test_four_sentences_or_a_list_and_three_sentences_still_tell_a_point_too_often(
         page: tuple[Corpus, PageContext]) -> None:
     corpus, context = page
     rules = _rules(corpus, context)
@@ -195,9 +195,11 @@ def test_four_sentences_or_a_list_and_two_sentences_still_tell_a_point_too_often
     items = "\n".join(f"- Document {n}.{_m(n)}" for n in range(1, 5))
     two_lists = f"{LEAD}{items}\n\nBetween the lists.\n\n- More.{_m(5)}\n- Last.{_m(6)}\n\n{REST}"
     assert problems(_answer(two_lists, LIST_POINTS), rules) == []  # two lists: two statements
-    more = f"{LEAD}{items}\n\nAgain.{_m(5)} And again.{_m(6)}\n{REST}"
+    fine = f"{LEAD}{items}\n\nAgain.{_m(5)} And again.{_m(6)}\n{REST}"
+    assert problems(_answer(fine, LIST_POINTS), rules) == []  # a list and two sentences: three
+    more = f"{LEAD}{items}\n\nAgain.{_m(5)} And again.{_m(6)} And once more.{_m(5)}\n{REST}"
     found = problems(_answer(more, LIST_POINTS), rules)
-    assert len(found) == 1 and found[0].endswith("«point 0» (3 statements)")
+    assert len(found) == 1 and found[0].endswith("«point 0» (4 statements)")
 
 
 # ------------------------------------------------------------------ the prompts are pinned
