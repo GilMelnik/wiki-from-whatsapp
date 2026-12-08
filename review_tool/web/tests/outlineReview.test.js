@@ -13,6 +13,7 @@ import {
   paragraphRows,
   paragraphRun,
   placeOptions,
+  readsByParagraph,
   previewLines,
   sentenceLabel,
   shownPages,
@@ -111,6 +112,12 @@ test("a section's paragraphs carry the suggestion whose run holds them", () => {
     ]
   );
   assert.deepEqual(paragraphRows(undefined, [run]), []);
+  // a section whose one paragraph is all its text moves only whole
+  assert.equal(readsByParagraph({ paragraphs: [{ id: "p-1" }], after: "" }), false);
+  assert.equal(readsByParagraph({ paragraphs: [{ id: "p-1" }], after: "### תת\n" }), true);
+  assert.equal(readsByParagraph({ paragraphs: [{ id: "p-1" }, { id: "p-2" }], after: "" }), true);
+  assert.equal(readsByParagraph({ paragraphs: [], after: "" }), false);
+  assert.equal(readsByParagraph(undefined), false);
 });
 
 test("the preview says what moves and what changes outside the section", () => {

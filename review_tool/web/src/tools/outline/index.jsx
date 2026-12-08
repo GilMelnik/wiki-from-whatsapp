@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Bidi, countText, createApi, formatCount, Layout, PanelState, useResource, useStoredState, useToast } from "@shell";
 import { Markdown } from "./Markdown.jsx";
 import { ChooseDialog, PreviewDialog, UndoDialog } from "./MoveDialogs.jsx";
-import { countsText, isMarked, LEAD, outlineRows, paragraphRows, shownPages, splitMarks, TOOL_ID, unitKey } from "./outline.js";
+import { countsText, isMarked, LEAD, outlineRows, paragraphRows, readsByParagraph, shownPages, splitMarks, TOOL_ID, unitKey } from "./outline.js";
 import { SuggestionsPanel } from "./Suggestions.jsx";
 
 // Outline: the written wiki as every page's headings, in the plan's order under its
@@ -21,13 +21,16 @@ const api = createApi(TOOL_ID);
 function MarkBadges({ marks }) {
   return marks.map((mark) => (
     <span key={mark.group_id + mark.target_page_id + (mark.blocks ?? []).join()} className="badge badge-amber whitespace-normal text-start">
-      {mark.blocks ? "Suggested: move a paragraph to" : "Suggested: move to"}&nbsp;<Bidi>{mark.target_title ?? mark.target_page_id}</Bidi>
-      {mark.blocks && (
-        <span>
-          &nbsp;as&nbsp;<Bidi>{mark.new_heading}</Bidi>
-        </span>
-      )}
-      {mark.note && <span>&nbsp;· {mark.note}</span>}
+      <span>
+        {mark.blocks ? "Suggested: move a paragraph to " : "Suggested: move to "}
+        <Bidi>{mark.target_title ?? mark.target_page_id}</Bidi>
+        {mark.blocks && (
+          <>
+            {" "}as <Bidi>{mark.new_heading}</Bidi>
+          </>
+        )}
+        {mark.note && <> · {mark.note}</>}
+      </span>
     </span>
   ));
 }
@@ -70,7 +73,7 @@ function Reader({ page, unit, section, titles, marksShown, onMove, onMoveParagra
     [page.id, unit.heading, unit.parent]
   );
   const marks = splitMarks(section?.marks);
-  const byParagraph = section && text.data?.paragraphs.length > 0;
+  const byParagraph = Boolean(section) && readsByParagraph(text.data);
   return (
     <div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
       <PanelState loading={text.loading} error={text.error} hasData={Boolean(text.data)} onRetry={text.reload}>

@@ -14,7 +14,7 @@ export function SuggestionsPanel({ suggestions, onRestore, onShow }) {
   if (suggestions.problem) return <p className="note note-danger" dir="auto">{suggestions.problem}</p>;
   return (
     <details className="card">
-      <summary className="cursor-pointer text-sm font-medium">Suggested section moves · {suggestionCounts(suggestions.counts)}</summary>
+      <summary className="cursor-pointer text-sm font-medium">Suggested moves · {suggestionCounts(suggestions.counts)}</summary>
       <div className="mt-2 space-y-3">
         {suggestions.groups.map((group) => (
           <section key={group.id} className="space-y-2">

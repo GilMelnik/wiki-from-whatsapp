@@ -25,6 +25,12 @@ export function splitMarks(marks = []) {
   return { unit: marks.filter((mark) => !mark.blocks), paragraph: marks.filter((mark) => mark.blocks) };
 }
 
+/** Whether a section (the /unit answer) is shown paragraph by paragraph, each movable alone:
+ *  not when its one paragraph is all its text (moving it is moving the section). */
+export function readsByParagraph(unit) {
+  return Boolean(unit?.paragraphs?.length > 1 || (unit?.paragraphs?.length === 1 && unit.after));
+}
+
 /** The paragraphs of a section as rows to show: {paragraph, index, mark, last}; `mark` is the
  *  waiting paragraph suggestion whose run of blocks holds it (null: none), `last` whether it
  *  ends that run (where the suggestion and its buttons go). */
