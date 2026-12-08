@@ -13,6 +13,7 @@ from review_tool.registry import ToolSpec
 from review_tool.steps import SERVED_STEPS
 from review_tool.tools.claims.tool import ClaimsTool
 from review_tool.tools.entities.tool import EntitiesTool
+from review_tool.tools.outline.tool import OutlineTool
 from review_tool.tools.pii.tool import PiiTool
 from review_tool.tools.plan.tool import PlanTool
 from review_tool.tools.status.tool import StatusTool
@@ -22,7 +23,14 @@ from review_tool.tools.tagged.tool import TaggedTool
 from review_tool.tools.threads.tool import ThreadsTool
 from review_tool.tools.withheld.tool import WithheldTool
 from utils.config import DATA_DIR
-from utils.paths import UPDATE_LEASE_PATH, UPDATE_STATE_PATH
+from utils.paths import (
+    AUDIT_PATH,
+    MANUAL_CONTRADICTIONS_PATH,
+    SECTION_MOVES_PATH,
+    SECTION_SUGGESTIONS_PATH,
+    UPDATE_LEASE_PATH,
+    UPDATE_STATE_PATH,
+)
 
 # One conversations store for the server: the Conversations tool's, also read by the Plan and
 # the Claims tools; one plan store: the Plan tool's, also read by the Claims tool.
@@ -39,5 +47,10 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     PLAN_TOOL.spec,
     WithheldTool(GRAPH).spec,
     SuggestionsTool(GRAPH).spec,
+    OutlineTool(
+        (*GRAPH.files(*OutlineTool.READS, "same_complaint", "withheld_vetoes"), AUDIT_PATH,
+         MANUAL_CONTRADICTIONS_PATH),
+        SECTION_SUGGESTIONS_PATH, SECTION_MOVES_PATH,
+    ).spec,
     ClaimsTool(PLAN_TOOL.store_handle, THREADS_TOOL.store_handle).spec,
 )
