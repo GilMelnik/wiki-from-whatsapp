@@ -22,11 +22,11 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
   (``MovePlan.summary``, with its ``digest``), nothing stored
 - ``POST /move``         a ``MoveBody`` with the preview's ``digest`` and ``accept_problems``
   → the stored move (the plan with ``id``, ``at`` and ``backups``); refused when the plan made under
-  the locks is not the previewed one; the suggested item naming that unit (or exactly that
-  paragraph), if any, is marked ``moved``
+  the locks is not the previewed one; every suggested item whose text the move took off its
+  page is marked ``moved`` (``suggestions.carried``)
 - ``POST /undo``         ``{id}`` → the move's log entry: the files of the last move put back
-  exactly as they were before it (``SectionStore.undo``); its suggestion, if the move marked
-  one ``moved``, waits again
+  exactly as they were before it (``SectionStore.undo``); the suggestions that move marked
+  ``moved`` wait again
 - ``POST /suggestions/dismiss`` | ``/suggestions/restore``  ``{page_id, heading, parent,
   blocks}`` (``blocks``: a paragraph item's, ``null`` for a unit's) → the listing of
   ``GET /outline``
@@ -169,7 +169,7 @@ class OutlineTool:
 
     # ------------------------------------------------------------------ reads
 
-    def _suggestions(self, view: OutlineView) -> dict[str, Any]:
+    def _suggestions(self, view: OutlineView, moves: list[dict[str, Any]]) -> dict[str, Any]:
         answer = {"file": str(self.suggestions.path), "exists": self.suggestions.path.is_file(),
                   "problem": None, "counts": dict.fromkeys(STATES, 0), "groups": []}
         try:
@@ -178,11 +178,17 @@ class OutlineTool:
             return {**answer, "problem": exc.args[0]}
         bodies = {page_id: view.body(page_id) for page_id in view.plan["pages"]}
         titles = {pid: page["title_he"] for pid, page in view.plan["pages"].items()}
+        moved_blocks: dict[tuple[str, str, str | None], set[str]] = {}
+        for entry in moves:
+            request = entry["request"]
+            if not entry.get("undone") and request.get("paragraph"):
+                unit = (request["source"], request["unit"]["heading"], request["unit"]["parent"])
+                moved_blocks.setdefault(unit, set()).update(request["paragraph"]["blocks"])
         shown = []
         for group in groups:
             items = []
             for item in group.items:
-                state, reason = item_state(item, view.plan, bodies)
+                state, reason = item_state(item, view.plan, bodies, moved_blocks)
                 answer["counts"][state] += 1
                 items.append({**item.model_dump(), "state": state, "reason": reason,
                               "title": titles.get(item.page_id),
@@ -193,7 +199,8 @@ class OutlineTool:
 
     def outline(self) -> dict[str, Any]:
         view = self._get()
-        suggestions = self._suggestions(view)
+        moves = (read_json_if_present(self.moves) or {}).get("moves") or []
+        suggestions = self._suggestions(view, moves)
         marks: dict[tuple[str, str, str | None], list[dict[str, Any]]] = {}
         for group in suggestions["groups"]:
             for item in group["items"]:
@@ -203,7 +210,6 @@ class OutlineTool:
         pages = [{**page, "sections": [
             {**section, "marks": marks.get((page["id"], section["heading"], section["parent"]), [])}
             for section in page["sections"]]} for page in view.pages()]
-        moves = (read_json_if_present(self.moves) or {}).get("moves") or []
         last = next((entry for entry in reversed(moves) if not entry.get("undone")), None)
         titles = {pid: page["title_he"] for pid, page in view.plan["pages"].items()}
         last_move = None if last is None else {
@@ -238,10 +244,9 @@ class OutlineTool:
             stored = SectionStore(self.mover(), self.moves).store(
                 body.request(), body.digest, accept_problems=body.accept_problems)
         try:
-            if self.suggestions.find(body.key) is not None:
-                self.suggestions.set_status(body.key, "moved", moved_to=body.target)
+            self.suggestions.mark_moved(body.request(), stored["id"])
         except (SuggestionsError, TimeoutError) as exc:
-            logger.warning(f"The move is stored; its suggestion could not be marked: {exc}")
+            logger.warning(f"The move is stored; its suggestions could not be marked: {exc}")
         return stored
 
     def undo(self, body: UndoBody) -> dict[str, Any]:
@@ -252,9 +257,9 @@ class OutlineTool:
         key = _key(request["source"], unit["heading"], unit["parent"],
                    None if paragraph is None else paragraph["blocks"])
         try:
-            self.suggestions.unmark_moved(key, request["target"])
+            self.suggestions.unmark_moved(entry["id"], key, request["target"])
         except (SuggestionsError, TimeoutError) as exc:
-            logger.warning(f"The move is undone; its suggestion could not be set back: {exc}")
+            logger.warning(f"The move is undone; its suggestions could not be set back: {exc}")
         return entry
 
     def _decide(self, body: UnitBody, dismiss: bool) -> dict[str, Any]:

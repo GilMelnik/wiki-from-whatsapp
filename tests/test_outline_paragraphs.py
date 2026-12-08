@@ -133,3 +133,81 @@ def test_a_paragraph_item_that_cannot_be_is_refused(tmp_path: Path, items: list[
     write_json_file({"groups": [{"id": "g", "title": "t", "why": "w", "items": items}]}, path)
     with pytest.raises(SuggestionsError, match=why):
         SuggestionsFile(path).groups()
+
+
+@pytest.mark.parametrize(("new_heading", "why"), [
+    ("​‏﻿", "at least one letter or digit"), ("א ב", "a line break"),
+])
+def test_a_suggested_heading_with_nothing_to_read_or_two_lines_is_refused(
+        tmp_path: Path, new_heading: str, why: str) -> None:
+    path = tmp_path / "suggestions.json"
+    write_json_file({"groups": [{"id": "g", "title": "t", "why": "w", "items": [
+        {**_item(RUN), "new_heading": new_heading}]}]}, path)
+    with pytest.raises(SuggestionsError, match=why):
+        SuggestionsFile(path).groups()
+
+
+def _store(setup: Setup, body: dict[str, Any]) -> dict[str, Any]:
+    digest = setup.post("/preview", body)["digest"]
+    return setup.post("/move", {**body, "digest": digest})
+
+
+def _items(setup: Setup) -> list[dict[str, Any]]:
+    return setup.get("/outline")["suggestions"]["groups"][0]["items"]
+
+
+def test_a_sibling_that_loses_a_mark_to_a_move_keeps_its_suggestion(setup: Setup) -> None:
+    # both paragraphs cite claim 9; moving the first takes 9's mark out of the second
+    setup.ws.edit_page("costs", "סוף המחירים.", f"סוף המחירים.[^{IDS[9]}]")
+    last = [block_id(f"סוף המחירים.[^{IDS[9]}]")]
+    assert last == [block_id("סוף המחירים.")]
+    _write(setup, _item(RUN), _item(last, target_page_id="hospital"))
+    _store(setup, _move(RUN))
+    assert [item["state"] for item in _items(setup)] == ["moved", "waiting"]
+    stored = _store(setup, _move(last, heading="סוף", target="hospital"))
+    assert stored["unit"] == "## סוף\n\nסוף המחירים.\n"
+    assert [item["state"] for item in _items(setup)] == ["moved", "moved"]
+
+
+def test_a_larger_move_marks_every_suggestion_it_carried_and_its_undo_only_those(
+        setup: Setup) -> None:
+    setup.ws.edit_page("costs", "סוף המחירים.", "סוף המחירים.\n\nפסקה אחרונה.")
+    opening = [block_id(OLD.strip())]
+    _write(setup, _item(RUN), _item(opening, target_page_id="hospital"))
+    first = _store(setup, _move(opening, heading="פתיחה", target="hospital"))
+    # the suggested run and the paragraph after it, to another page
+    second = _store(setup, _move([*RUN, block_id("סוף המחירים.")], target="agencies"))
+    stored = read_json_file(setup.suggestions)["groups"][0]["items"]
+    assert [(i["status"], i["moved_to"], i["moved_by"]) for i in stored] == [
+        ("moved", "agencies", second["id"]), ("moved", "hospital", first["id"])]
+    setup.post("/undo", {"id": second["id"]})
+    assert [item["state"] for item in _items(setup)] == ["waiting", "moved"]
+    # the whole section carries its paragraph items
+    whole = _store(setup, {"source": "costs", "heading": PRICES, "parent": None,
+                           "target": "clinics", "place": {"at": "last"}})
+    assert [item["moved_by"] for item in _items(setup)] == [whole["id"], first["id"]]
+    setup.post("/undo", {"id": whole["id"]})
+    assert [item["state"] for item in _items(setup)] == ["waiting", "moved"]
+
+
+def test_a_section_moved_whole_carries_the_items_of_its_sub_sections(setup: Setup) -> None:
+    _write(setup, {"page_id": "agencies", "heading": "שאלות לסוכנות", "parent": CHOICE,
+                   "target_page_id": "hospital"})
+    _store(setup, {"source": "agencies", "heading": CHOICE, "parent": None, "target": "costs",
+                   "place": {"at": "last"}})
+    assert (_items(setup)[0]["state"], _items(setup)[0]["moved_to"]) == ("moved", "costs")
+
+
+def test_a_suggestion_part_of_which_was_moved_says_so(setup: Setup) -> None:
+    _write(setup, _item(RUN))
+    _store(setup, _move(RUN[:1]))
+    item = _items(setup)[0]
+    assert item["state"] == "unusable" and item["reason"].startswith("Part of it was moved: 1 of its 2")
+
+
+def test_an_item_marked_moved_before_moved_by_is_set_back_by_its_undo(setup: Setup) -> None:
+    stored = _store(setup, _move(RUN))
+    _write(setup, _item(RUN, status="moved", moved_to="clinics"),
+           _item([block_id("סוף המחירים.")], status="moved", moved_to="clinics"))
+    setup.post("/undo", {"id": stored["id"]})
+    assert [item["state"] for item in _items(setup)] == ["waiting", "moved"]
