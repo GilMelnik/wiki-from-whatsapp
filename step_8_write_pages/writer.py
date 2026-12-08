@@ -222,12 +222,7 @@ class PageWriter:
             **({"second_ask": dict(second)} if second is not None else {}),
             "final_problems": final,
             "repairs": repairs,
-            **point_report(fixed["points"], fixed["left_out"], statements(body), rules.main_ids),
-            "uncited_required": uncited_required(body, rules),
-            "links": len(find_wiki_links(body)),
-            "words": prose_words(body),
-            "main_claims": sum(1 for r in context.records if r["role"] == MAIN),
-            "claims": len(context.records),
+            **text_report(fixed, rules, context),
         }
         if final:
             self.logger.warning(f"{task}: still wrong after the second ask (repaired / recorded): "
@@ -244,6 +239,22 @@ class PageWriter:
             changed=not no_change or _text_differs(fixed, current),
             report=report,
         )
+
+
+def text_report(answer: Mapping[str, Any], rules: AnswerRules, context: PageContext
+                ) -> dict[str, Any]:
+    """The numbers of a page's stored text (``body``, ``points``, ``left_out`` of
+    ``answer``) in its run report: points by kind, claims left out, statements, marks,
+    uncited disputed claims, links, words and the page's claims."""
+    body = answer["body"]
+    return {
+        **point_report(answer["points"], answer["left_out"], statements(body), rules.main_ids),
+        "uncited_required": uncited_required(body, rules),
+        "links": len(find_wiki_links(body)),
+        "words": prose_words(body),
+        "main_claims": sum(1 for r in context.records if r["role"] == MAIN),
+        "claims": len(context.records),
+    }
 
 
 def _text_differs(fixed: Mapping[str, Any], current: Mapping[str, Any]) -> bool:

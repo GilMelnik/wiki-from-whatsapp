@@ -5,6 +5,7 @@
 
 import claims from "./claims/index.jsx";
 import entities from "./entities/index.jsx";
+import outline from "./outline/index.jsx";
 import pii from "./pii/index.jsx";
 import plan from "./plan/index.jsx";
 import status from "./status/index.jsx";
@@ -13,4 +14,4 @@ import tagged from "./tagged/index.jsx";
 import threads from "./threads/index.jsx";
 import withheld from "./withheld/index.jsx";
 
-export const TOOLS = [status, threads, tagged, pii, entities, plan, withheld, suggestions, claims];
+export const TOOLS = [status, threads, tagged, pii, entities, plan, withheld, suggestions, outline, claims];

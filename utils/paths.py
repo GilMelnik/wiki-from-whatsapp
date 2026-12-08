@@ -125,6 +125,14 @@ PLAN_CHANGE_SETS_PATH = step_path(STEP_6, section("plan")["change_sets_file"])
 # move_suggestions``); optional, private (short ids and page ids only).
 PLAN_MOVE_SUGGESTIONS_PATH = step_path(STEP_7, section("plan")["review"]["move_suggestions_file"])
 
+# --------------------------------------------------------- step 8 write pages
+# Every section the owner moved or cut between written pages (``step_8_write_pages.
+# section_store``): ids, headings and the backups of each stored move, no text of the pages.
+SECTION_MOVES_PATH = step_path(STEP_8, section("pages")["sections"]["moves_file"])
+# Suggested section moves, written by hand from the placement check for the Outline page of
+# the review site (``review_tool.tools.outline.suggestions``); optional, private.
+SECTION_SUGGESTIONS_PATH = step_path(STEP_8, section("pages")["sections"]["suggestions_file"])
+
 # --------------------------------------------------------------- step 11 site
 # The published site lives in the repository, not under data_dir: step 11 owns ``docs/`` and
 # writes ``mkdocs.yml``; ``docs/wiki_index.json`` is the MCP index (contract C11).

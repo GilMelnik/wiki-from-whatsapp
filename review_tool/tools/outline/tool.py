@@ -1,0 +1,249 @@
+"""The Outline page of the review server: ``python -m review_tool --tool outline``.
+
+The owner scans the written wiki as an outline (every page in the plan's order, under its
+categories, with its lead and its ``##`` / ``###`` sections and the words and claims of each),
+reads a section, and moves it to another page with a click: code does the move
+(``step_8_write_pages.section_move``), no model is called and no page is rewritten. The
+sections the placement check suggests moving carry a mark (``suggestions``). Endpoints, under
+``/api/outline``:
+
+- ``GET  /outline``      ``{pages: [view.OutlineView page + marks per section], suggestions:
+  {file, exists, problem, counts, groups: [{id, title, why, items: [item + state, reason,
+  target_title]}]}, moves, last_move}``; a section's ``marks`` are the waiting items naming
+  it; ``moves`` how many moves are stored (not undone); ``last_move`` the last one not undone
+  (``{id, at, request, cut, claims, title, target_title}``, ``null``: none), the one ``/undo`` can undo
+- ``GET  /unit?page_id=&heading=&parent=``  one section's markdown with its counts (no
+  ``heading``: the page's lead)
+- ``POST /preview``      a ``MoveBody`` → the move's plan (``MovePlan.summary``, with its
+  ``digest``), nothing stored
+- ``POST /move``         a ``MoveBody`` with the preview's ``digest`` and ``accept_problems``
+  → the stored move (the plan with ``id``, ``at`` and ``backups``); refused when the plan made under
+  the locks is not the previewed one; the suggested item naming that unit, if any, is marked
+  ``moved``
+- ``POST /undo``         ``{id}`` → the move's log entry: the files of the last move put back
+  exactly as they were before it (``SectionStore.undo``); its suggestion, if the move marked
+  one ``moved``, waits again
+- ``POST /suggestions/dismiss`` | ``/suggestions/restore``  ``{page_id, heading, parent}`` →
+  the listing of ``GET /outline``
+
+A move that cannot be made (``MoveRefused``: a section that is not there, a page that is due for
+step 8, a heading the target has already, new problems not accepted, pages changed since the
+preview, an undo of a move that is not the last or whose files changed since) → 409 with the reason in
+English; a page or unit the outline does not have → 404; the files locked by another writer →
+423; while a step rewrites the pages or the assignments the frame answers 423 to every write.
+The move takes the file locks itself (``SectionStore``), so no ``StoreHandle.mutate`` is held
+here; the outline reloads when any file it reads changed.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from review_tool.registry import ToolSpec
+from review_tool.stores import StoreHandle
+from review_tool.tools.outline.suggestions import (
+    DISMISSED,
+    STATES,
+    WAITING,
+    PlaceModel,
+    SuggestionsError,
+    SuggestionsFile,
+    item_state,
+)
+from review_tool.tools.outline.view import OutlineView
+from step_6_plan.model import PlanError
+from step_8_write_pages.section_move import MoveRefused, MoveRequest, SectionMover
+from step_8_write_pages.section_store import SectionStore
+from step_8_write_pages.sections import Place, SectionError, UnitRef
+from utils.json_io import read_json_if_present
+
+logger = logging.getLogger(__name__)
+
+
+class UndoBody(BaseModel):
+    id: int
+
+
+class UnitBody(BaseModel):
+    page_id: str
+    heading: str
+    parent: str | None = None
+
+
+class MoveBody(BaseModel):
+    source: str
+    heading: str
+    parent: str | None = None
+    target: str
+    place: PlaceModel | None = None
+    digest: str | None = None
+    accept_problems: bool = False
+
+    def request(self) -> MoveRequest:
+        place = None if self.place is None else Place(**self.place.model_dump())
+        return MoveRequest(self.source, UnitRef(self.heading, self.parent), self.target, place)
+
+
+@contextmanager
+def _as_http_errors() -> Iterator[None]:
+    try:
+        yield
+    except (MoveRefused, SectionError, PlanError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc.args[0])) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=423, detail=f"The pages are being written by another "
+                                                    f"process; try again in a moment ({exc}).") from exc
+
+
+class OutlineTool:
+    NAME = "outline"
+    TITLE = "Outline"
+    READS = ("claims", "entities", "plan", "assignments", "pages")
+    WRITES = ("assignments", "pages")
+
+    def __init__(self, watched: Iterable[Path], suggestions: Path, moves: Path, *,
+                 mover: Callable[[], SectionMover] = SectionMover) -> None:
+        self.mover = mover
+        self.suggestions = SuggestionsFile(suggestions)
+        self.moves = moves
+        self._view: StoreHandle[OutlineView] = StoreHandle(
+            self._load, (*watched, moves), lock_paths=())
+        router = APIRouter()
+        router.add_api_route("/outline", self.outline, methods=["GET"])
+        router.add_api_route("/unit", self.unit, methods=["GET"])
+        router.add_api_route("/preview", self.preview, methods=["POST"])
+        router.add_api_route("/move", self.move, methods=["POST"])
+        router.add_api_route("/undo", self.undo, methods=["POST"])
+        router.add_api_route("/suggestions/dismiss", self.dismiss, methods=["POST"])
+        router.add_api_route("/suggestions/restore", self.restore, methods=["POST"])
+        self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
+                             reads=self.READS, writes=self.WRITES)
+
+    def _load(self) -> OutlineView:
+        mover = self.mover()
+        wiki = mover.load()
+        return OutlineView(wiki, mover.runner(wiki, wiki.corpus)[1])
+
+    def _get(self) -> OutlineView:
+        with _as_http_errors():
+            return self._view.get()
+
+    # ------------------------------------------------------------------ reads
+
+    def _suggestions(self, view: OutlineView) -> dict[str, Any]:
+        answer = {"file": str(self.suggestions.path), "exists": self.suggestions.path.is_file(),
+                  "problem": None, "counts": dict.fromkeys(STATES, 0), "groups": []}
+        try:
+            groups = self.suggestions.groups()
+        except SuggestionsError as exc:
+            return {**answer, "problem": exc.args[0]}
+        bodies = {page_id: view.body(page_id) for page_id in view.plan["pages"]}
+        titles = {pid: page["title_he"] for pid, page in view.plan["pages"].items()}
+        shown = []
+        for group in groups:
+            items = []
+            for item in group.items:
+                state, reason = item_state(item, view.plan, bodies)
+                answer["counts"][state] += 1
+                items.append({**item.model_dump(), "state": state, "reason": reason,
+                              "title": titles.get(item.page_id),
+                              "target_title": titles.get(item.target_page_id)})
+            shown.append({"id": group.id, "title": group.title, "why": group.why,
+                          "items": items})
+        return {**answer, "groups": shown}
+
+    def outline(self) -> dict[str, Any]:
+        view = self._get()
+        suggestions = self._suggestions(view)
+        marks: dict[tuple[str, str, str | None], list[dict[str, Any]]] = {}
+        for group in suggestions["groups"]:
+            for item in group["items"]:
+                if item["state"] == WAITING:
+                    marks.setdefault((item["page_id"], item["heading"], item["parent"]), []).append(
+                        {**item, "group_id": group["id"]})
+        pages = [{**page, "sections": [
+            {**section, "marks": marks.get((page["id"], section["heading"], section["parent"]), [])}
+            for section in page["sections"]]} for page in view.pages()]
+        moves = (read_json_if_present(self.moves) or {}).get("moves") or []
+        last = next((entry for entry in reversed(moves) if not entry.get("undone")), None)
+        titles = {pid: page["title_he"] for pid, page in view.plan["pages"].items()}
+        last_move = None if last is None else {
+            key: last.get(key) for key in ("id", "at", "request", "cut", "claims")} | {
+            "title": titles.get(last["request"]["source"]),
+            "target_title": titles.get(last["request"]["target"])}
+        return {"pages": pages, "suggestions": suggestions,
+                "moves": sum(1 for entry in moves if not entry.get("undone")),
+                "last_move": last_move}
+
+    def unit(self, page_id: str, heading: str | None = None,
+             parent: str | None = None) -> dict[str, Any]:
+        view = self._get()
+        try:
+            return view.unit(page_id, heading, parent)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"The page {page_id} has no text.") from exc
+        except SectionError as exc:
+            raise HTTPException(status_code=404, detail=exc.args[0]) from exc
+
+    def preview(self, body: MoveBody) -> dict[str, Any]:
+        with _as_http_errors():
+            return self.mover().plan(body.request()).summary()
+
+    # ------------------------------------------------------------------ writes
+
+    def move(self, body: MoveBody) -> dict[str, Any]:
+        if body.digest is None:
+            raise HTTPException(status_code=422, detail="Preview the move first: a move is stored "
+                                                        "only with its preview's digest.")
+        with _as_http_errors():
+            stored = SectionStore(self.mover(), self.moves).store(
+                body.request(), body.digest, accept_problems=body.accept_problems)
+        try:
+            if self.suggestions.find(body.source, body.heading, body.parent) is not None:
+                self.suggestions.set_status(body.source, body.heading, body.parent, "moved",
+                                            moved_to=body.target)
+        except (SuggestionsError, TimeoutError) as exc:
+            logger.warning(f"The move is stored; its suggestion could not be marked: {exc}")
+        return stored
+
+    def undo(self, body: UndoBody) -> dict[str, Any]:
+        with _as_http_errors():
+            entry = SectionStore(self.mover(), self.moves).undo(body.id)
+        request = entry["request"]
+        unit = request["unit"]
+        try:
+            self.suggestions.unmark_moved(request["source"], unit["heading"], unit["parent"],
+                                          request["target"])
+        except (SuggestionsError, TimeoutError) as exc:
+            logger.warning(f"The move is undone; its suggestion could not be set back: {exc}")
+        return entry
+
+    def _decide(self, body: UnitBody, dismiss: bool) -> dict[str, Any]:
+        try:
+            item = self.suggestions.find(body.page_id, body.heading, body.parent)
+        except SuggestionsError as exc:
+            raise HTTPException(status_code=409, detail=exc.args[0]) from exc
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"No suggestion names the section "
+                                                        f"«{body.heading}» of {body.page_id}.")
+        if dismiss and item.status is not None:
+            raise HTTPException(status_code=409, detail=f"That suggestion is already {item.status}.")
+        if not dismiss and item.status != DISMISSED:
+            raise HTTPException(status_code=409, detail="That suggestion is not dismissed.")
+        with _as_http_errors():
+            self.suggestions.set_status(body.page_id, body.heading, body.parent,
+                                        DISMISSED if dismiss else None)
+        return self.outline()
+
+    def dismiss(self, body: UnitBody) -> dict[str, Any]:
+        return self._decide(body, True)
+
+    def restore(self, body: UnitBody) -> dict[str, Any]:
+        return self._decide(body, False)

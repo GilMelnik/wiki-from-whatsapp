@@ -316,6 +316,15 @@ def backup_file(path: Path) -> Path | None:
     return target
 
 
+def restore_backup(path: Path, backup: Path | None) -> None:
+    """Put ``path`` back as ``backup`` (from ``backup_file``) holds it; ``None``: the file did
+    not exist, so it is removed."""
+    if backup is None:
+        path.unlink(missing_ok=True)
+    else:
+        shutil.copy2(backup, path)
+
+
 @contextmanager
 def _locked(paths: tuple[Path, ...], timeout: float | None) -> Iterator[None]:
     """Hold ``file_lock`` on every path, taken in the given order."""
