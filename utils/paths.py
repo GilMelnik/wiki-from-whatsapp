@@ -128,8 +128,8 @@ PLAN_MOVE_SUGGESTIONS_PATH = step_path(STEP_7, section("plan")["review"]["move_s
 # Every section the owner moved or cut between written pages (``step_8_write_pages.
 # section_store``): ids, headings and the backups of each stored move, no text of the pages.
 SECTION_MOVES_PATH = step_path(STEP_8, section("pages")["sections"]["moves_file"])
-# Suggested section moves, written by hand from the placement check for the Outline page of
-# the review site (``review_tool.tools.outline.suggestions``); optional, private.
+# Suggested section moves for the Outline page of the review site, written by hand and by step 9's
+# placement check (``step_9_review.suggestions_file``); optional, private.
 SECTION_SUGGESTIONS_PATH = step_path(STEP_8, section("pages")["sections"]["suggestions_file"])
 
 # --------------------------------------------------------------- step 11 site

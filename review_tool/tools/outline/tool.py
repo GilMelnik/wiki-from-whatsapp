@@ -25,7 +25,7 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
 - ``POST /move``         a ``MoveBody`` with the preview's ``digest`` and ``accept_problems``
   → the stored move (the plan with ``id``, ``at`` and ``backups``); refused when the plan made under
   the locks is not the previewed one; every suggested item whose text the move took off its
-  page is marked ``moved`` (``suggestions.carried``)
+  page is marked ``moved`` (``step_9_review.suggestions_file.carried``)
 - ``POST /undo``         ``{id}`` → the move's log entry: the files of the last move put back
   exactly as they were before it (``SectionStore.undo``); the suggestions that move marked
   ``moved`` wait again
@@ -62,22 +62,20 @@ from pydantic import BaseModel
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.outline.highlights import highlights
-from review_tool.tools.outline.suggestions import (
-    DISMISSED,
-    STATES,
-    WAITING,
-    Key,
-    PlaceModel,
-    SuggestionsError,
-    SuggestionsFile,
-    item_state,
-)
+from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_6_plan.model import PlanError
 from step_8_write_pages.paragraphs import Paragraph
 from step_8_write_pages.section_move import MoveRefused, MoveRequest, SectionMover
 from step_8_write_pages.section_store import SectionStore
 from step_8_write_pages.sections import Place, SectionError, UnitRef
+from step_9_review.suggestions_file import (
+    DISMISSED,
+    Key,
+    PlaceModel,
+    SuggestionsError,
+    SuggestionsFile,
+)
 from utils.json_io import read_json_if_present
 
 logger = logging.getLogger(__name__)
