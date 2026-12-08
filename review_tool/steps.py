@@ -13,7 +13,11 @@ behind ``python -m <module>`` (``None`` while the step has no command line), and
   confirmation dialog; the update driver runs it only when allowed, or when its estimate says
   it would make no paid call).
 - ``review_tool``: the review tool where a person looks at the step's output before the
-  pipeline goes on (``python -m review_tool --tool <name>``); the update driver stops there.
+  pipeline goes on (``python -m review_tool --tool <name>``); the update driver stops there
+  when the step changed what the tool shows.
+- ``review_artifact``: what the tool shows, when it is not the artifact the step produces
+  (step 9 produces its record; the Outline tool shows the suggested moves the step writes
+  there): the update driver stops only when that artifact changed.
 - ``review_before``: the review tool where a person decides what the step reads, before it
   runs (step 3: the Tagged members page); the update driver says how many decisions wait
   (``update.waiting_hints``) and goes on.
@@ -45,6 +49,7 @@ class StepSpec:
     paid: bool = False
     review_tool: str | None = None
     review_before: str | None = None
+    review_artifact: str | None = None
 
 
 STEP_SPECS: tuple[StepSpec, ...] = (
@@ -77,6 +82,7 @@ STEP_SPECS: tuple[StepSpec, ...] = (
     StepSpec(
         "placement", "Step 9 · Check where sections belong", "step_9_review.run",
         incremental_safe=True, paid=True, review_tool="outline",
+        review_artifact="section_suggestions",
     ),
     StepSpec(
         "proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run",
@@ -146,6 +152,8 @@ class StepRegistry:
                 f"step registry row {spec.title!r}: artifact {spec.produces!r} has no producing "
                 "step in the artifact graph"
             )
+        if spec.review_artifact is not None:
+            graph.node(spec.review_artifact)  # an unknown key raises
         if spec.incremental_safe and spec.module is None:
             raise ValueError(
                 f"step {node.step!r} is marked incremental_safe but has no module to run"

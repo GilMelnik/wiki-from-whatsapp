@@ -246,6 +246,13 @@ def test_the_stop_after_step_9_names_the_outline_tool(world: World) -> None:
     assert UPDATE_CONFIG["review_hints"]["outline"] in outcome.message
 
 
+def test_a_step_9_run_that_writes_no_suggestion_does_not_stop(world: World) -> None:
+    world.shows_nothing_new = {STEP_9}  # its record changed, the suggested moves did not
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_8)
+    assert world.run(pay=PAID_STEPS).status == COMPLETED
+    assert world.calls == UPDATE_ORDER
+
+
 def test_after_moves_at_the_outline_only_proofreading_and_the_site_run(world: World) -> None:
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
     # A move writes the assignments' edited file, then the pages (``SectionStore``).

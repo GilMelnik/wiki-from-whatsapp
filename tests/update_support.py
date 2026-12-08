@@ -87,6 +87,8 @@ class World:
         self.calls: list[str] = []
         self.runs = 0
         self.unchanged: set[str] = set()
+        # steps whose run leaves what their review tool shows as it was (``review_artifact``)
+        self.shows_nothing_new: set[str] = set()
         self.failing: set[str] = set()
         self.paid_calls = 2
         self.busy: str | None = None
@@ -115,6 +117,9 @@ class World:
             items = ["same"] if step.key in self.unchanged else [f"item {self.runs}"]
             self.write_json(self.node(step.spec.produces).original,
                             {"items": items, "metadata": {"run": self.runs}})
+            if step.spec.review_artifact and step.key not in self.shows_nothing_new:
+                self.write_json(self.node(step.spec.review_artifact).original,
+                                {"items": items, "metadata": {"run": self.runs}})
             return {"written": True, "items": len(items)}
 
         return run
