@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import shutil
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -53,7 +52,7 @@ from utils.config import LLM_CONFIG
 from utils.json_io import read_json_if_present
 from utils.llm_client import LLMClient
 from utils.paths import PLAN, WIKI_PAGES, Artifact, resolve
-from utils.reconcile import backup_file, guarded_write
+from utils.reconcile import backup_file, guarded_write, restore_backup
 from utils.timestamps import utc_now_z
 
 APPLY_CONFIG = REVIEW_CONFIG["apply"]
@@ -110,14 +109,6 @@ def kept_share(before: str, after: str, touched: Collection[str], quoted: str = 
 
 def _pct(share: float) -> str:
     return f"{share:.0%}"
-
-
-def _restore(path: Path, backup: Path | None) -> None:
-    """Put ``path`` back as ``backup`` holds it (``None``: the file did not exist)."""
-    if backup is None:
-        path.unlink(missing_ok=True)
-    else:
-        shutil.copy2(backup, path)
 
 
 class Applier:
@@ -285,12 +276,12 @@ class Applier:
             for a, b in pairs:
                 add_manual_contradiction(a, b, links)
         except (OSError, ValueError) as exc:
-            _restore(links, links_backup)
+            restore_backup(links, links_backup)
             raise ApplyRefused(MESSAGES["link_refused"].format(error=exc)) from exc
         try:
             backup = self._save_pages(items) if items else None
         except OSError:
-            _restore(links, links_backup)
+            restore_backup(links, links_backup)
             raise
         self.logger.info(f"Linked {pairs} as contradictions in {links}; corrected "
                          f"{list(corrected)}")

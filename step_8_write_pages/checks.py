@@ -63,6 +63,9 @@ _SENTENCE = re.compile(r"(?:[^.!?\n]|[.!?](?=\d))+(?:[.!?]+(?:\[\^[^\]\s]+\])*)?
 # A markdown list item: a bullet (-, *, +) or a number (1. or 1)) and a space, at a line's start.
 _LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
 _QUOTED = 80  # characters of a statement quoted in a problem
+# The key of a page's ``language_edits`` record (``step_10_proofread.proofreader``) that holds
+# the fingerprints of the sentences that have been through the language editor.
+SENTENCES = "sentences"
 
 
 def cited_ids(body: str) -> list[str]:

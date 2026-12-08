@@ -44,7 +44,14 @@ from typing import Any
 
 import anthropic
 
-from step_8_write_pages.checks import AnswerRules, problems, rules_for, sentence_spans, sentences
+from step_8_write_pages.checks import (
+    SENTENCES,
+    AnswerRules,
+    problems,
+    rules_for,
+    sentence_spans,
+    sentences,
+)
 from step_8_write_pages.inputs import PageContext
 from step_8_write_pages.prompts import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
 from step_8_write_pages.second_ask import find_once
@@ -107,7 +114,6 @@ MALFORMED, NO_CHANGE, NOT_UNIQUE = "malformed", "no_change", "not_unique"
 FIXED_CHANGED, OVERLAP, FROZEN, REVERTED = "fixed_changed", "overlap", "frozen", "reverted"
 _EDIT_KEYS = ("old", "new", "kind", "why")
 _FIXED = re.compile(r"\[\^[^\]]+\]|\[\[[^|\]]+(?:\||\]\])|\d+")
-SENTENCES = "sentences"
 NO_ANSWER = "no usable answer (the call failed, was refused or was cut off; see the LLM log)"
 
 

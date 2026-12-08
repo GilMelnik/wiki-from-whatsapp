@@ -253,9 +253,11 @@ class PagesRun:
 
     # ----------------------------------------------------------------- payload
 
-    def _item(self, job: Job, *, body: str, questions: list[str],
-              related: list[dict[str, str]], points: list[Point], left_out: list[LeftOut],
-              generated_at: str, language_edits: dict[str, Any] | None) -> dict[str, Any]:
+    def item(self, job: Job, *, body: str, questions: list[str],
+             related: list[dict[str, str]], points: list[Point], left_out: list[LeftOut],
+             generated_at: str, language_edits: dict[str, Any] | None) -> dict[str, Any]:
+        """The C9 item of ``job``'s page with this text (front matter built in code, the
+        withheld claims accounted for in ``left_out``, the fingerprint of ``job.state``)."""
         front_matter = page_front_matter(
             job.context, self.corpus, body=body, questions=questions,
             related=related, labels=self.labels(job.page_id), model=self.model,
@@ -277,18 +279,18 @@ class PagesRun:
         carried = source is not None and (
             job.mode == "update" or text.body == strip_definitions(source["body_md"]))
         language_edits = source.get("language_edits") if carried else None
-        return self._item(job, body=text.body, questions=text.questions,
+        return self.item(job, body=text.body, questions=text.questions,
                           related=text.related, points=text.points, left_out=text.left_out,
                           generated_at=generated_at, language_edits=language_edits)
 
-    def _kept(self, job: Job) -> dict[str, Any]:
+    def kept(self, job: Job) -> dict[str, Any]:
         """An unchanged page: the step's own body and points, front matter rebuilt from the
         effective page (its citations, its lead as the summary and its model-owned fields),
         ``generated.at`` unchanged."""
         source = current_text(job.source)
         old_page = self.old_pages[job.page_id]
         own = current_text(old_page)
-        item = self._item(
+        item = self.item(
             job, body=job.source["body_md"], questions=source["questions"],
             related=[{"slug": r["page_id"], "relation": r["relation"]} for r in source["related"]],
             points=own["points"], left_out=own["left_out"],
@@ -302,7 +304,7 @@ class PagesRun:
         states = {pid: self.old_states[pid] for pid in self.carried if pid in self.old_states}
         for job in self.jobs:
             if job.mode == "keep":
-                pages[job.page_id] = self._kept(job)
+                pages[job.page_id] = self.kept(job)
                 states[job.page_id] = job.state
             elif job.page_id in texts:
                 text = texts[job.page_id]
