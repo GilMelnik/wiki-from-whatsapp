@@ -2,32 +2,38 @@
 
 The owner scans the written wiki as an outline (every page in the plan's order, under its
 categories, with its lead and its ``##`` / ``###`` sections and the words and claims of each),
-reads a section, and moves it to another page with a click: code does the move
-(``step_8_write_pages.section_move``), no model is called and no page is rewritten. The
-sections the placement check suggests moving carry a mark (``suggestions``). Endpoints, under
-``/api/outline``:
+reads a section, and moves it, or one paragraph of its own text under a heading the owner
+types, to another page with a click: code does the move (``step_8_write_pages.section_move``),
+no model is called and no page is rewritten. The sections and paragraphs the placement check
+suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline``:
 
 - ``GET  /outline``      ``{pages: [view.OutlineView page + marks per section], suggestions:
   {file, exists, problem, counts, groups: [{id, title, why, items: [item + state, reason,
   target_title]}]}, moves, last_move}``; a section's ``marks`` are the waiting items naming
-  it; ``moves`` how many moves are stored (not undone); ``last_move`` the last one not undone
-  (``{id, at, request, cut, claims, title, target_title}``, ``null``: none), the one ``/undo`` can undo
-- ``GET  /unit?page_id=&heading=&parent=``  one section's markdown with its counts (no
-  ``heading``: the page's lead)
-- ``POST /preview``      a ``MoveBody`` → the move's plan (``MovePlan.summary``, with its
-  ``digest``), nothing stored
+  it or a paragraph of it (``blocks`` set); ``moves`` how many moves are stored (not undone);
+  ``last_move`` the last one not undone (``{id, at, request, cut, claims, title,
+  target_title}``, ``request.paragraph`` set for a paragraph; ``null``: none), the one
+  ``/undo`` can undo
+- ``GET  /unit?page_id=&heading=&parent=``  one section's markdown with its counts and
+  ``paragraphs`` (the blocks of its own text: ``{id, text, words, claims}``) and ``after``
+  (its text after them: its sub-sections); no ``heading``: the page's lead (no paragraphs)
+- ``POST /preview``      a ``MoveBody`` (``paragraph: {blocks, heading}`` to move a paragraph
+  of the section as a new section with that heading) → the move's plan
+  (``MovePlan.summary``, with its ``digest``), nothing stored
 - ``POST /move``         a ``MoveBody`` with the preview's ``digest`` and ``accept_problems``
   → the stored move (the plan with ``id``, ``at`` and ``backups``); refused when the plan made under
-  the locks is not the previewed one; the suggested item naming that unit, if any, is marked
-  ``moved``
+  the locks is not the previewed one; the suggested item naming that unit (or exactly that
+  paragraph), if any, is marked ``moved``
 - ``POST /undo``         ``{id}`` → the move's log entry: the files of the last move put back
   exactly as they were before it (``SectionStore.undo``); its suggestion, if the move marked
   one ``moved``, waits again
-- ``POST /suggestions/dismiss`` | ``/suggestions/restore``  ``{page_id, heading, parent}`` →
-  the listing of ``GET /outline``
+- ``POST /suggestions/dismiss`` | ``/suggestions/restore``  ``{page_id, heading, parent,
+  blocks}`` (``blocks``: a paragraph item's, ``null`` for a unit's) → the listing of
+  ``GET /outline``
 
-A move that cannot be made (``MoveRefused``: a section that is not there, a page that is due for
-step 8, a heading the target has already, new problems not accepted, pages changed since the
+A move that cannot be made (``MoveRefused``: a section or paragraph that is not there (or no
+longer the text named), a page that is due for step 8, a heading the target has already or
+that is not one line of plain text, new problems not accepted, pages changed since the
 preview, an undo of a move that is not the last or whose files changed since) → 409 with the reason in
 English; a page or unit the outline does not have → 404; the files locked by another writer →
 423; while a step rewrites the pages or the assignments the frame answers 423 to every write.
@@ -52,6 +58,7 @@ from review_tool.tools.outline.suggestions import (
     DISMISSED,
     STATES,
     WAITING,
+    Key,
     PlaceModel,
     SuggestionsError,
     SuggestionsFile,
@@ -59,6 +66,7 @@ from review_tool.tools.outline.suggestions import (
 )
 from review_tool.tools.outline.view import OutlineView
 from step_6_plan.model import PlanError
+from step_8_write_pages.paragraphs import Paragraph
 from step_8_write_pages.section_move import MoveRefused, MoveRequest, SectionMover
 from step_8_write_pages.section_store import SectionStore
 from step_8_write_pages.sections import Place, SectionError, UnitRef
@@ -71,10 +79,24 @@ class UndoBody(BaseModel):
     id: int
 
 
+def _key(page_id: str, heading: str, parent: str | None, blocks: list[str] | None) -> Key:
+    return page_id, heading, parent, None if blocks is None else tuple(blocks)
+
+
 class UnitBody(BaseModel):
     page_id: str
     heading: str
     parent: str | None = None
+    blocks: list[str] | None = None
+
+    @property
+    def key(self) -> Key:
+        return _key(self.page_id, self.heading, self.parent, self.blocks)
+
+
+class ParagraphBody(BaseModel):
+    blocks: list[str]
+    heading: str
 
 
 class MoveBody(BaseModel):
@@ -83,12 +105,22 @@ class MoveBody(BaseModel):
     parent: str | None = None
     target: str
     place: PlaceModel | None = None
+    paragraph: ParagraphBody | None = None
     digest: str | None = None
     accept_problems: bool = False
 
+    @property
+    def key(self) -> Key:
+        """The key of the suggestion this move carries out, if one names it."""
+        return _key(self.source, self.heading, self.parent,
+                    None if self.paragraph is None else self.paragraph.blocks)
+
     def request(self) -> MoveRequest:
         place = None if self.place is None else Place(**self.place.model_dump())
-        return MoveRequest(self.source, UnitRef(self.heading, self.parent), self.target, place)
+        paragraph = (None if self.paragraph is None
+                     else Paragraph(tuple(self.paragraph.blocks), self.paragraph.heading))
+        return MoveRequest(self.source, UnitRef(self.heading, self.parent), self.target, place,
+                           paragraph)
 
 
 @contextmanager
@@ -206,9 +238,8 @@ class OutlineTool:
             stored = SectionStore(self.mover(), self.moves).store(
                 body.request(), body.digest, accept_problems=body.accept_problems)
         try:
-            if self.suggestions.find(body.source, body.heading, body.parent) is not None:
-                self.suggestions.set_status(body.source, body.heading, body.parent, "moved",
-                                            moved_to=body.target)
+            if self.suggestions.find(body.key) is not None:
+                self.suggestions.set_status(body.key, "moved", moved_to=body.target)
         except (SuggestionsError, TimeoutError) as exc:
             logger.warning(f"The move is stored; its suggestion could not be marked: {exc}")
         return stored
@@ -217,29 +248,30 @@ class OutlineTool:
         with _as_http_errors():
             entry = SectionStore(self.mover(), self.moves).undo(body.id)
         request = entry["request"]
-        unit = request["unit"]
+        unit, paragraph = request["unit"], request.get("paragraph")
+        key = _key(request["source"], unit["heading"], unit["parent"],
+                   None if paragraph is None else paragraph["blocks"])
         try:
-            self.suggestions.unmark_moved(request["source"], unit["heading"], unit["parent"],
-                                          request["target"])
+            self.suggestions.unmark_moved(key, request["target"])
         except (SuggestionsError, TimeoutError) as exc:
             logger.warning(f"The move is undone; its suggestion could not be set back: {exc}")
         return entry
 
     def _decide(self, body: UnitBody, dismiss: bool) -> dict[str, Any]:
         try:
-            item = self.suggestions.find(body.page_id, body.heading, body.parent)
+            item = self.suggestions.find(body.key)
         except SuggestionsError as exc:
             raise HTTPException(status_code=409, detail=exc.args[0]) from exc
         if item is None:
-            raise HTTPException(status_code=404, detail=f"No suggestion names the section "
-                                                        f"«{body.heading}» of {body.page_id}.")
+            raise HTTPException(status_code=404, detail="No suggestion names "
+                                + ("the section" if body.blocks is None else "that paragraph of")
+                                + f" «{body.heading}» of {body.page_id}.")
         if dismiss and item.status is not None:
             raise HTTPException(status_code=409, detail=f"That suggestion is already {item.status}.")
         if not dismiss and item.status != DISMISSED:
             raise HTTPException(status_code=409, detail="That suggestion is not dismissed.")
         with _as_http_errors():
-            self.suggestions.set_status(body.page_id, body.heading, body.parent,
-                                        DISMISSED if dismiss else None)
+            self.suggestions.set_status(body.key, DISMISSED if dismiss else None)
         return self.outline()
 
     def dismiss(self, body: UnitBody) -> dict[str, Any]:
