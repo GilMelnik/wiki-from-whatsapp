@@ -15,19 +15,20 @@ step registry, ``review_tool.steps.STEP_SPECS`` (the review tool and the update 
     6. plan        -> the wiki plan (C7; planned once, then curated)   review: plan
     7. assign      -> claims on pages + labels, proposals (C8)   review: plan
     8. write pages -> wiki pages (C9; one call per new or changed page)
-    9. review      -> suggestions (C12; one batched call per part of the wiki that changed, plus
-                      one across the pages' points)
-                                                                  review: suggestions
+    9. placement   -> the placement check's record (C12; one batch of requests for the pages
+                      that cite a claim it has not seen: sections and paragraphs on the
+                      wrong page)                                 review: outline (the owner
+                      moves them; code moves the text)
     10. proofread  -> the Hebrew language edit of every page holding text that was never
                       proofread (one batch), into the pages' edited file; after the owner's
-                      decisions on the suggestions are applied
+                      moves
     11. site       -> docs/ (pages, label pages, wiki_index.json, the agents' docs/_agent/ and
                       llms.txt) + mkdocs.yml
 
 A review is ``python -m review_tool --tool <name>``. This function runs every step once, in
-order, without stopping, EXCEPT step 10: proofreading waits for the owner's decisions, so this
-function never runs it (run ``python -m step_10_proofread.run`` once the suggestions are
-decided and applied, then step 11 again); a later chat export goes through ``python -m
+order, without stopping, EXCEPT step 10: proofreading waits for the owner's moves, so this
+function never runs it (run ``python -m step_10_proofread.run`` once the owner has moved what
+the placement check found in the Outline tool, then step 11 again); a later chat export goes through ``python -m
 update_run.run``, which stops at the reviews and before paid steps.
 """
 
@@ -56,8 +57,9 @@ def run(*, use_batch: bool = False) -> None:
     _log_llm_configuration(logger, use_batch)
     for step in SERVED_STEPS.steps:
         if step.key == STEP_10:
-            logger.info(f"[{step.spec.title}] not run here: decide and apply the suggestions, "
-                        f"then run python -m {step.spec.module} and step 11 again")
+            logger.info(f"[{step.spec.title}] not run here: move what the placement check found "
+                        f"in the Outline tool, then run python -m {step.spec.module} and step 11 "
+                        "again")
             continue
         logger.info(f"[{step.spec.title}] {step.spec.module}")
         options = {"use_batch": use_batch} if step.key == STEP_3 else {}

@@ -33,8 +33,8 @@ short id), and
   change needed" keeps the text and ``generated.at`` (the points may still change: a new claim
   joined one); above ``pages.update.rewrite_changed_share`` a full rewrite;
 - a page that left the plan, or has no claims any more, is dropped.
-The step does not proofread: the Hebrew language edit runs after the review and the owner's
-decisions (``step_10_proofread.run``) and writes into the EDITED file. An update starts from
+The step does not proofread: the Hebrew language edit runs after the placement check and the
+owner's moves (``step_10_proofread.run``) and writes into the EDITED file. An update starts from
 that effective, proofread text and carries the page's ``language_edits`` record over, so only
 the sentences it adds are proofread on the next pass; a page written in full drops it (all its
 text is new). Proofreading changes no fingerprint: it never makes a page due here.

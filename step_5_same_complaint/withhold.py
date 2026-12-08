@@ -21,7 +21,7 @@ step 11, the Plan page, the Withheld page) uses that one function, once per load
 Without the check's answers file the check releases nothing.
 
 Step 8's ``Corpus`` treats a withheld claim as placed on no page (it never reaches the writer,
-another claim's ``contradicts``, the front matter or step 9's claim lines) and accounts for it
+another claim's ``contradicts`` or the front matter) and accounts for it
 in its primary page's ``left_out`` with reason ``withhold.reason``; step 11 reports a
 page that still cites one.
 """

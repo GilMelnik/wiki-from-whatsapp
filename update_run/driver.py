@@ -9,8 +9,8 @@ One update, start to end:
    ``<stamp>_new_messages.json`` and the report, and record the update in the state.
 2. ``walk``: the registry's steps in order (``review_tool.steps``; the curated plan step is
    never run). Before a step runs, every step it depends on that already ran in this update
-   and whose output is stale again (``review_tool.artifacts``: e.g. the plan edited by an
-   applied suggestion) runs again first. Before every step: the review server must be idle
+   and whose output is stale again (``review_tool.artifacts``: e.g. the plan edited in the
+   Plan tool at a review stop) runs again first. Before every step: the review server must be idle
    (``server``) and a paid step needs ``--pay <step>`` unless its estimate makes no paid
    call. The step runs through its own ``run()`` under the lease (``utils.step_lease``), so
    the server refuses jobs and tool saves to the file it rewrites.

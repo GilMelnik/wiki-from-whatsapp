@@ -17,9 +17,11 @@ from step_3_extract.split_experiment.units import build_units
 from step_3_extract.split_experiment.usage import estimate as experiment_estimate
 from tests.assign_fixtures import FakeClassifier, Workspace
 from tests.claim_fixtures import claim_records
-from tests.review_fixtures import FakeReviewer, ReviewWorkspace, valid_answers
+from tests.placement_support import FakePlacer, place
 from tests.split_experiment_support import NEW_SPLIT, OLD_SPLIT, message_set, threads
 from tests.test_extract_run import Corpus, FakeLLM, _message, answer_by_text
+from tests.written_fixtures import WrittenWorkspace
+from step_9_review.run import placement_usd
 from update_run.estimate import Estimator, embedding_usd
 from utils.config import section
 from utils.embedder import embed_texts
@@ -58,14 +60,15 @@ def test_step_6b_estimate_asks_nothing_and_bounds_the_proposals(tmp_path: Path) 
     assert workspace.run()["full"] == 4  # the run asks what the estimate counted
 
 
-def test_step_8_estimate_says_whether_a_call_is_due(tmp_path: Path) -> None:
-    workspace = ReviewWorkspace(tmp_path)
-    reviewer = FakeReviewer(valid_answers())
-    assert workspace.review(reviewer, estimate=True)["calls"] == 3  # two parts and the cross pass
-    workspace.review(reviewer)
-    calls = len(reviewer.calls)
-    assert workspace.review(reviewer, estimate=True)["calls"] == 0
-    assert len(reviewer.calls) == calls
+def test_step_9_estimate_says_whether_a_call_is_due(tmp_path: Path) -> None:
+    ws = WrittenWorkspace(tmp_path)
+    placer = FakePlacer()
+    first = place(ws.root, ws.artifact, ws.plan_path, placer, estimate=True)
+    assert (first["calls"], first["pages_due"]) == (1, 4)  # four pages fit one request
+    assert placer.requests == [] and not (ws.root / "placement.json").exists()
+    place(ws.root, ws.artifact, ws.plan_path, placer)
+    assert place(ws.root, ws.artifact, ws.plan_path, placer, estimate=True)["calls"] == 0
+    assert len(placer.requests) == 1
 
 
 # Step 3: the million input tokens of the two calls below (counted at the Hebrew ratio) less
@@ -86,8 +89,8 @@ def _results() -> dict[str, dict[str, Any]]:
                               {"page": "b", "mode": "update", "input_tokens": 500_000}],
                  "input_tokens": 1_000_000, "batch": False,
                  "modes": {"write": 1, "update": 1, "keep": 4}},
-        STEP_9: {"calls": 2, "input_tokens": 200_000, "batch": True,
-                 "passes": [{"id": "a"}, {"id": "b"}, {"id": "cross"}]},
+        STEP_9: {"calls": 2, "pages_due": 20, "input_tokens": 200_000, "batch": True,
+                 "usd": placement_usd(2, 200_000, True)},
         STEP_10: {"calls": 2, "batch": True, "estimate": [
             {"page": "a", "chars": 15_600, "new_sentences": 3},
             {"page": "b", "chars": 15_601, "new_sentences": 1}]},
@@ -100,9 +103,9 @@ def _results() -> dict[str, dict[str, Any]]:
     # a page written in full (the write stage) and one updated (the update stage), both on
     # Opus 5.5
     (STEP_8, 2, (500_000 * 4 + 13000 * 20 + 500_000 * 4 + 6000 * 20) / 1e6),
-    # two review calls (Fable 5.2, batch)
+    # two placement requests (Fable 5.2, batch), 6,000 output tokens each
     (STEP_9, 2, (200_000 * 8 + 6000 * 2 * 40) / 1e6 * 0.5),
-    # two proofreading calls (Fable, batch): 10,000 and 10,001 input tokens at the review's
+    # two proofreading calls (Fable, batch): 10,000 and 10,001 input tokens at the Hebrew
     # 1.56 characters per token, 23,000 output tokens each
     (STEP_10, 2, ((10_000 + 10_001) * 8 + 2 * 23000 * 40) / 1e6 * 0.5),
 ])
@@ -120,6 +123,9 @@ def test_estimates_are_priced_from_config(key: str, calls: int, usd: float) -> N
         assert isinstance(seen["count_tokens"], CharTokenCounter)
     if key == STEP_3:
         assert seen["count_tokens"].chars_per_token == 1.39
+    if key == STEP_9:
+        assert seen["count_tokens"].chars_per_token == 1.56
+        assert "20 pages" in estimate.what
 
 
 def test_step_8_on_the_batch_route_is_priced_at_the_batch_discount() -> None:

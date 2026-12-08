@@ -76,10 +76,9 @@ ASSIGNMENTS = Artifact(
 WIKI_PAGES = Artifact(
     step_path(STEP_8, "wiki_pages.json"), step_path(STEP_8, "wiki_pages_edited.json")
 )
-# The whole-wiki review's suggestions and the owner's decisions on them (contract C12).
-SUGGESTIONS = Artifact(
-    step_path(STEP_9, "suggestions.json"), step_path(STEP_9, "suggestions_edited.json")
-)
+# The placement check's record: the claims it has seen and every finding of every run
+# (``step_9_review.run``; no edited copy: the owner acts on the findings in the Outline tool).
+PLACEMENT_PATH = step_path(STEP_9, "placement.json")
 # What the last proofreading pass did (``step_10_proofread.run``; the text is in the pages).
 PROOFREAD_RECORD = step_path(STEP_10, "proofread.json")
 

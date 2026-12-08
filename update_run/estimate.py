@@ -11,12 +11,13 @@ reported usage, task 55): its Hebrew conversations are counted at their own
 ``cache_read_price_factor`` of the input price, and the claims it writes grow with the
 conversations it reads, not with the number of calls: output is ``extract_output_ratio``
 times the conversations' tokens. Prices are ``usd_per_million_tokens`` per model, with
-``batch_discount`` when step 3, step 8 or step 9 uses the batch API. Step 9's Hebrew prompts are
-counted with their own measured ratio (``wiki_review.chars_per_token``), one output figure per
-due review pass. Step 10, the Hebrew language edit (one call per page holding text that was
-never proofread), reads the page body: its prompt is counted at the review's ratio too, output
-at the typical figure of ``output_tokens_per_call.proofread``, at the batch discount when it
-uses the batch API.
+``batch_discount`` when step 3, step 8 or step 9 uses the batch API. Step 9, the placement check,
+prices itself (``step_9_review.run.placement_usd``): its Hebrew prompts are counted at the
+ratio measured on Hebrew prompts (``hebrew_chars_per_token``), output at the typical figure of
+``output_tokens_per_call.placement`` per due request. Step 10, the Hebrew language edit (one
+call per page holding text that was never proofread), reads the page body: its prompt is
+counted at the Hebrew ratio too, output at the typical figure of
+``output_tokens_per_call.proofread``, at the batch discount when it uses the batch API.
 Every figure is therefore rough; the estimate says what it counted.
 
 Step 4 (``run(estimate=True)``, ``step_4_entities.match_estimate``) prices its model stages
@@ -45,8 +46,6 @@ from step_7_assign.proposals import PROPOSALS_CONFIG
 from step_7_assign.rules import ASSIGN_CONFIG
 from step_8_write_pages.run import UPDATE_CONFIG as PAGE_UPDATE_CONFIG
 from step_8_write_pages.run import WRITE_CONFIG
-from step_9_review.inputs import REVIEW_CONFIG
-from step_9_review.parts import review_usd
 from step_10_proofread.proofreader import PROOFREAD_CONFIG
 from utils.config import section
 from utils.llm_client.settings import CLASSIFIER_CONFIG
@@ -95,14 +94,14 @@ class Estimator:
         self._run_function = run_function or (lambda step: step.run_function())
         self._counter = CharTokenCounter()
         self._extract_counter = CharTokenCounter(ESTIMATE_CONFIG["extract_chars_per_token"])
-        self._review_counter = CharTokenCounter(REVIEW_CONFIG["chars_per_token"])
+        self._hebrew_counter = CharTokenCounter(ESTIMATE_CONFIG["hebrew_chars_per_token"])
         self._by_step: Mapping[str, Callable[[RunFunction, str], Estimate]] = {
             STEP_3: self._claims,
             STEP_4: self._entities,
             STEP_7: self._assignments,
             STEP_5: self._same_complaint,
             STEP_8: self._pages,
-            STEP_9: self._review,
+            STEP_9: self._placement,
             STEP_10: self._proofread,
         }
 
@@ -203,21 +202,21 @@ class Estimator:
             f"per page (+ retries){', batch price' if result['batch'] else ''}",
         )
 
-    def _review(self, run: RunFunction, key: str) -> Estimate:
-        result = run(estimate=True, count_tokens=self._review_counter)
+    def _placement(self, run: RunFunction, key: str) -> Estimate:
+        result = run(estimate=True, count_tokens=self._hebrew_counter)
         calls = result["calls"]
-        what = (f"{calls} of {len(result['passes'])} review passes due "
-                f"({result['input_tokens']} input tokens)"
-                if calls else "no call: nothing the review reads changed since the last review")
-        return Estimate(key, calls, review_usd(result), what,
-                        "input tokens by characters, output at a typical figure per pass"
+        what = (f"{calls} requests for the {result['pages_due']} pages that cite a claim the "
+                f"placement check has not seen ({result['input_tokens']} input tokens)"
+                if calls else "no call: no page cites a claim the placement check has not seen")
+        return Estimate(key, calls, result["usd"], what,
+                        "input tokens by characters, output at a typical figure per request"
                         f"{', batch price' if result['batch'] else ''}")
 
     def _proofread(self, run: RunFunction, key: str) -> Estimate:
         result = run(estimate=True)
         rows = result.get("estimate") or []  # none when proofreading is off
         stage = PROOFREAD_CONFIG["stage"]
-        tokens = sum(math.ceil(row["chars"] / self._review_counter.chars_per_token)
+        tokens = sum(math.ceil(row["chars"] / self._hebrew_counter.chars_per_token)
                      for row in rows)
         cost = usd(stage_model(stage), tokens,
                    len(rows) * ESTIMATE_CONFIG["output_tokens_per_call"][stage])

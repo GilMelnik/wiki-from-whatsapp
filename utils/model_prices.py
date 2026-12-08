@@ -2,8 +2,8 @@
 
 Prices are ``update.estimate.usd_per_million_tokens`` per model (``usd``); ``stage_model`` is
 the model a stage of ``llm.stages`` uses. The update's estimates (``update_run.estimate``),
-the price of an extraction (``step_3_extract.price``) and of a review
-(``step_9_review.parts.review_usd``) are built on them.
+the price of an extraction (``step_3_extract.price``) and of the placement check
+(``step_9_review.run.placement_usd``) are built on them.
 """
 
 from __future__ import annotations

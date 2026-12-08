@@ -2,9 +2,8 @@
 calls exactly one function of ``step_6_plan.operations`` (which validates the result) and
 names itself in English for the toast, the undo button and the log.
 
-Shared by the plan tool (``review_tool.tools.plan``) and step 9's structural proposals
-(``step_9_review.proposals``, on the pipeline's run path), so it belongs to step 6, not to a
-tool.
+Used by the plan tool (``review_tool.tools.plan``); it stays beside ``step_6_plan.operations``,
+whose functions it calls.
 """
 
 from __future__ import annotations

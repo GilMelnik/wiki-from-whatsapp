@@ -11,7 +11,7 @@ from step_8_write_pages.inputs import PAGES_CONFIG
 from tests.claim_fixtures import claim_record
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace, main_ids_in, points_of
 from tests.plan_fixtures import short_id_of
-from tests.review_fixtures import current_body
+from tests.written_fixtures import current_body
 from utils.json_io import write_json_file
 from utils.llm_client import _flatten
 

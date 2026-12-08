@@ -75,8 +75,8 @@ STEP_SPECS: tuple[StepSpec, ...] = (
     ),
     StepSpec("pages", "Step 8 · Write the pages", "step_8_write_pages.run", incremental_safe=True, paid=True),
     StepSpec(
-        "suggestions", "Step 9 · Review the whole wiki", "step_9_review.run",
-        incremental_safe=True, paid=True, review_tool="suggestions",
+        "placement", "Step 9 · Check where sections belong", "step_9_review.run",
+        incremental_safe=True, paid=True, review_tool="outline",
     ),
     StepSpec(
         "proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run",

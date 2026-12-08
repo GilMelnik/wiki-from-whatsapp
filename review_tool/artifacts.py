@@ -28,6 +28,7 @@ from utils.paths import (
     ENTITIES,
     ENTITY_TAG_DECISIONS_PATH,
     GOLD_THREADS_PATH,
+    PLACEMENT_PATH,
     PLAN,
     PROOFREAD_RECORD,
     SAME_COMPLAINT_PATH,
@@ -43,7 +44,6 @@ from utils.paths import (
     STEP_9,
     STEP_10,
     STEP_11,
-    SUGGESTIONS,
     TAGGED_MEMBERS_PATH,
     THREADS,
     WIKI_INDEX_FILE,
@@ -228,11 +228,12 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
             "pages", "Wiki pages", WIKI_PAGES, STEP_8,
             ("claims", "entities", "plan", "assignments", "same_complaint", "withheld_vetoes"),
         ),
-        # The whole-wiki review's suggestions (a human gate: the owner decides on each one).
-        ArtifactNode.from_pair(
-            "suggestions", "Review suggestions", SUGGESTIONS, STEP_9, ("plan", "pages")
+        # The placement check's record: the sections and paragraphs on the wrong page (a human
+        # gate: the owner moves them, or not, in the Outline tool).
+        ArtifactNode(
+            "placement", "Placement check", PLACEMENT_PATH, step=STEP_9, upstream=("plan", "pages")
         ),
-        # The Hebrew language edit after the owner's decisions: it rewrites the pages' edited
+        # The Hebrew language edit after the owner's moves: it rewrites the pages' edited
         # file; its record stands for the pass (stale when a page changed since).
         ArtifactNode(
             "proofread", "Proofreading", PROOFREAD_RECORD, step=STEP_10,

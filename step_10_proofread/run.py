@@ -1,16 +1,17 @@
-"""Step 10: proofread the wiki's Hebrew after the review, once the owner's decisions are applied.
+"""Step 10: proofread the wiki's Hebrew after the placement check, once the owner's moves are made.
 
-The order is the owner's (2026-11-13): step 8 writes, step 9 reviews, the owner decides on the
-suggestions and the accepted ones are applied; only then does the language editor read the
-text, and step 11 publishes it. How it works, in plain words:
+The order is the owner's (2026-11-13, with step 9's placement check of 2026-12-08): step 8
+writes, step 9 checks which sections and paragraphs sit on the wrong page, the owner moves them
+in the Outline tool (code moves the text, no model rewrites it); only then does the language
+editor read the text, and step 11 publishes it. How it works, in plain words:
 
 - Every planned page with text is read from the EFFECTIVE pages (the edited file when it
   exists, else step 8's file: ``step_9_review.inputs.effective_pages``). Its ``language_edits``
   record holds the fingerprints of the sentences that have been through the editor; every other
   sentence
   was never proofread (``step_10_proofread.proofreader.sentence_split``): text step 8 wrote or
-  an update added, a correction an apply wrote, a sentence the owner typed by hand. A page with
-  no such sentence is not sent.
+  an update added, a sentence the owner typed by hand. A page with no such sentence is not
+  sent.
 - Every page that has one is sent, all in ONE batch (half price; ``--sync``: one call per
   page), to the editor (stage ``proofread``, ``step_10_proofread.proofreader``) with its
   proofread sentences frozen: an edit that touches one is dropped. So an update that added three
@@ -20,11 +21,9 @@ text, and step 11 publishes it. How it works, in plain words:
   for it, and the next pass sends it again.
 - The results go into the pages' EDITED file (created from step 8's file when the owner has
   none; the previous one backed up), under the file's lock, and only for pages that did not
-  change while the editor read them. Each page's ``language_edits`` also gets
-  ``review_fingerprint``: for step 9 the page after the pass counts as the page before it
-  (``step_9_review.inputs.page_fingerprint``), so proofreading makes no review pass due and
-  marks no suggestion's page as changed. Step 8 decides by its inputs, which proofreading never
-  touches; an update starts from the proofread text and keeps the record. A page's summary is
+  change while the editor read them. Step 8 decides by its inputs, which proofreading never
+  touches, and step 9 by the claims a page cites, which it never changes either; an update
+  starts from the proofread text and keeps the record. A page's summary is
   always its lead (``step_8_write_pages.front_matter.lead_summary``) and its ``entities`` the
   names its text holds (``page_entities``): an edited page gets both again here, and step 8's
   next run copies them into the step's own file (no call).
@@ -54,8 +53,7 @@ from step_5_same_complaint.claim_records import ClaimSources
 from step_8_write_pages.checks import strip_definitions
 from step_8_write_pages.front_matter import lead_summary, page_entities
 from step_8_write_pages.inputs import Corpus, PageContext
-from step_9_review.inputs import REVIEW_FINGERPRINT, effective_pages, page_fingerprint
-from step_9_review.parts import batch_available
+from step_9_review.inputs import batch_available, effective_pages
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
     Proofread,
@@ -100,8 +98,7 @@ class DuePage:
 def proofread_page(due: DuePage, outcome: Proofread, corpus: Corpus) -> dict[str, Any]:
     """The page ``due`` read after a successful pass: the edited body (when an edit was
     applied, with the front matter's summary and entities taken again from it,
-    ``step_8_write_pages.front_matter``) and the pass's ``language_edits`` record, with the
-    fingerprint step 9 keeps counting."""
+    ``step_8_write_pages.front_matter``) and the pass's ``language_edits`` record."""
     page = due.page
     out = {key: value for key, value in page.items()
            if key not in ("language_edits", "input_fingerprint")}
@@ -111,9 +108,7 @@ def proofread_page(due: DuePage, outcome: Proofread, corpus: Corpus) -> dict[str
                         "entities": page_entities(due.context, corpus, outcome.body)}
         out["front_matter"] = {key: value for key, value in front_matter.items()
                                if key != "summary" or value}
-    after = page_fingerprint(out)  # the page as it reads now (no record yet: nothing carried)
-    out["language_edits"] = {**outcome.language_edits, REVIEW_FINGERPRINT: {
-        "after": after, "counts_as": page_fingerprint(page)}}
+    out["language_edits"] = dict(outcome.language_edits)
     if "input_fingerprint" in page:
         out["input_fingerprint"] = page["input_fingerprint"]
     return out
@@ -284,7 +279,7 @@ def run(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Step 10: proofread the text that was never proofread (after the review).")
+        description="Step 10: proofread the text that was never proofread (after the moves).")
     parser.add_argument("--estimate", action="store_true",
                         help="list the pages that would be sent; no call, nothing written")
     parser.add_argument("--only", nargs="+", metavar="PAGE_ID", help="proofread these pages only")

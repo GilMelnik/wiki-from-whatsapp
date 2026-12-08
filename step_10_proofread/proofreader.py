@@ -1,6 +1,6 @@
 """The Hebrew language edit: the editor's call and the rules code applies its answer by.
 
-Run by ``step_10_proofread.run`` after the review and the owner's decisions, on the text
+Run by ``step_10_proofread.run`` after the placement check and the owner's moves, on the text
 that was never proofread. The stage ``proofread`` (config section ``proofread``: ``enabled``,
 ``stage``, ``max_output_tokens``) reads one page body as a Hebrew language editor (``SYSTEM``,
 ``SCHEMA``: the prompt tested on two pages, 2026-11-13) and answers with a list of replacements
