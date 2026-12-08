@@ -13,7 +13,6 @@ from step_5_same_complaint.release import withheld_ids
 from step_5_same_complaint.withhold import REASON, withholds
 from step_8_write_pages.checks import problems, repair, rules_for
 from step_8_write_pages.inputs import Corpus
-from step_9_review.inputs import ReviewInput
 from tests.claim_fixtures import claim_record, claim_records
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
 from tests.site_fixtures import issues_of, make_page, make_site_plan, run_site
@@ -120,7 +119,7 @@ def test_steps_7_and_8_run_with_no_entities_file(ws: PagesWorkspace, tmp_path: P
     ws.run()
     ws.sources.entities.unlink()
     ws.run(rebuild=True)
-    ReviewInput.load(ws.artifact, ws.sources, ws.plan_path, ws.assignments_path)
+    Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)  # what steps 8 and 10 read
     assert not list(tmp_path.glob("entities*"))
 
 
@@ -141,11 +140,12 @@ def test_a_withheld_claim_is_accounted_for_and_listed(ws: PagesWorkspace) -> Non
 
 def test_step_8_reads_what_the_writer_read(ws: PagesWorkspace) -> None:
     ws.run()
-    review = ReviewInput.load(ws.artifact, ws.sources, ws.plan_path, ws.assignments_path)
-    shown = {sid for page in review.pages.values() for sid in page.claim_ids}
+    corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
+    contexts = [corpus.context(page_id, corpus.catalogue()) for page_id in ws.pages()["pages"]]
+    shown = {record["id"] for context in contexts for record in context.records}
     assert shown and {AGENCY, CLINIC}.isdisjoint(shown)
-    for page in review.pages.values():
-        for record in page.records:
+    for context in contexts:
+        for record in context.records:
             assert all(other["id"] not in (AGENCY, CLINIC) for other in record["contradicts"])
 
 

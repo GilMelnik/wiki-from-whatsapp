@@ -95,8 +95,8 @@ def test_every_placeholder_is_counted_from_its_file(tmp_path: Path) -> None:
         "plan_labels": len(plan["labels"]),
         "placed_claims": 1,
         "pages": 2,
-        "review_suggestions": 3,
-        "accepted_suggestions": 2,  # one accepted, one applied
+        "placement_findings": 2,  # the third has a problem
+        "moved_units": 1,  # the other move was undone
         "proofread_changes": 2,
     }
 
@@ -111,29 +111,29 @@ def test_numbers_get_a_thousands_separator(tmp_path: Path) -> None:
 def test_ratios_are_averages_with_one_decimal_and_percents_with_one_below_ten() -> None:
     numbers = ProcessNumbers(PipelineFiles(), strict=True).with_counts(
         messages=12_200, conversations=1000, kept_conversations=780, claims=4992, withheld_claims=140,
-        plan_claims=7802, plan_prompt_claims=6343, placed_claims=4992, review_suggestions=3, accepted_suggestions=1)
+        plan_claims=7802, plan_prompt_claims=6343, placed_claims=4992)
     sentence = ("{messages_per_conversation} {kept_percent}% {claims_per_conversation} {withheld_percent}% "
-                "{plan_prompt_percent}% {placed_percent}% {accepted_percent}%")
-    assert numbers.sentence(sentence) == "12.2 78% 6.4 2.8% 81% 100% 33%"
+                "{plan_prompt_percent}% {placed_percent}%")
+    assert numbers.sentence(sentence) == "12.2 78% 6.4 2.8% 81% 100%"
     assert set(placeholders(sentence)) == set(RATIOS)
 
 
 @pytest.mark.parametrize("strict", [True, False])
 def test_a_ratio_over_zero_is_missing_and_named(strict: bool, caplog: pytest.LogCaptureFixture) -> None:
-    numbers = ProcessNumbers(PipelineFiles(), strict=strict).with_counts(review_suggestions=0, accepted_suggestions=0)
+    numbers = ProcessNumbers(PipelineFiles(), strict=strict).with_counts(plan_claims=0, plan_prompt_claims=0)
     with caplog.at_level(logging.WARNING, logger="step_11_site.process_numbers"):
         if strict:
-            with pytest.raises(MissingNumber, match=r"\{accepted_percent\}.*divides by \{review_suggestions\}, which is 0"):
-                numbers.sentence("{accepted_percent}%")
+            with pytest.raises(MissingNumber, match=r"\{plan_prompt_percent\}.*divides by \{plan_claims\}, which is 0"):
+                numbers.sentence("{plan_prompt_percent}%")
         else:
-            assert numbers.sentence("{accepted_percent}%") is None
-            assert "{accepted_percent}" in caplog.text and "which is 0" in caplog.text
+            assert numbers.sentence("{plan_prompt_percent}%") is None
+            assert "{plan_prompt_percent}" in caplog.text and "which is 0" in caplog.text
 
 
 def test_a_ratio_whose_part_is_missing_names_both(tmp_path: Path) -> None:
-    files = PipelineFiles(suggestions=tmp_path / "nowhere" / "suggestions.json")
-    with pytest.raises(MissingNumber, match=r"\{accepted_percent\}.*\{accepted_suggestions\}.*nowhere/suggestions\.json"):
-        ProcessNumbers(files, strict=True).sentence("({accepted_percent}%)")
+    files = PipelineFiles(classified=tmp_path / "nowhere" / "classified.json")
+    with pytest.raises(MissingNumber, match=r"\{kept_percent\}.*\{kept_conversations\}.*nowhere/classified\.json"):
+        ProcessNumbers(files, strict=True).sentence("({kept_percent}%)")
 
 
 @pytest.mark.parametrize("field, name", [("claim_count", "plan_claims"), ("shown_claim_count", "plan_prompt_claims")])
@@ -153,9 +153,9 @@ def test_an_unknown_placeholder_is_an_error_that_names_it(strict: bool) -> None:
 
 
 def test_strict_numbers_name_the_placeholder_and_the_missing_file(tmp_path: Path) -> None:
-    files = PipelineFiles(suggestions=tmp_path / "nowhere" / "suggestions.json")
-    with pytest.raises(MissingNumber, match=r"\{review_suggestions\}.*nowhere/suggestions\.json"):
-        ProcessNumbers(files, strict=True).sentence("{review_suggestions} הצעות.")
+    files = PipelineFiles(placement=tmp_path / "nowhere" / "placement.json")
+    with pytest.raises(MissingNumber, match=r"\{placement_findings\}.*step 9.*nowhere/placement\.json"):
+        ProcessNumbers(files, strict=True).sentence("{placement_findings} ממצאים.")
     with pytest.raises(MissingNumber, match=r"\{entity_tags\}.*while step 11 builds"):
         ProcessNumbers(files, strict=True).sentence("{entity_tags} תגיות.")
 
@@ -167,12 +167,20 @@ def test_proofreading_that_never_ran_is_missing_not_zero(tmp_path: Path) -> None
         ProcessNumbers(files, strict=True).sentence("{proofread_changes} החלפות.")
 
 
+def test_step_9_with_nothing_moved_counts_no_move(tmp_path: Path) -> None:
+    files, _ = _files(tmp_path)
+    files.moves.unlink()  # the owner never moved anything: there is no move log
+    step_9 = next(step for step in ABOUT["steps"] if "{moved_units}" in step.get("numbers", ""))
+    sentence = ProcessNumbers(files, strict=True).sentence(step_9["numbers"])
+    assert sentence == step_9["numbers"].format(placement_findings=2, moved_units=0)
+
+
 def test_lenient_numbers_leave_the_sentence_out_and_log_why(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """The preview with steps 1 to 5 only: their sentences are filled, the later ones left out."""
     files, _ = _files(tmp_path)
     files = dataclasses.replace(files, plan=tmp_path / "no-plan.json", pages=tmp_path / "no-pages.json",
                                 assignments=tmp_path / "no-assignments.json",
-                                suggestions=tmp_path / "no-suggestions.json")
+                                placement=tmp_path / "no-placement.json")
     numbers = ProcessNumbers(files, strict=False)
     with caplog.at_level(logging.WARNING, logger="step_11_site.process_numbers"):
         body = about_body(numbers)
@@ -182,7 +190,7 @@ def test_lenient_numbers_leave_the_sentence_out_and_log_why(tmp_path: Path, capl
               "withheld_percent": "20", "entities": "2"}
     assert _number_paragraphs(body) == [step["numbers"].format(**filled) for step in ABOUT["steps"][:5]]
     for name in ("plan_claims", "plan_prompt_percent", "plan_pages", "plan_labels", "placed_claims", "placed_percent",
-                 "pages", "review_suggestions", "accepted_percent", "entity_tags"):
+                 "pages", "placement_findings", "entity_tags"):
         assert any(f"{{{name}}}" in record.getMessage() for record in caplog.records), name
 
 
@@ -209,8 +217,8 @@ def test_the_build_fills_every_sentence_and_stops_on_a_missing_file(tmp_path: Pa
 
     broken = tmp_path / "broken"
     files = write_count_inputs(broken / "counted")
-    files.suggestions.unlink()
-    with pytest.raises(MissingNumber, match=r"\{review_suggestions\}.*suggestions\.json"):
+    files.placement.unlink()
+    with pytest.raises(MissingNumber, match=r"\{placement_findings\}.*placement\.json"):
         _run_site_with(broken, plan, pages, files)
     assert not (broken / "docs").exists() and not (broken / "mkdocs.yml").exists()
 

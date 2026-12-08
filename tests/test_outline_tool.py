@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from review_tool.artifacts import ArtifactGraph, ArtifactNode
 from review_tool.tools.outline.tool import OutlineTool
 from tests.pages_fixtures import IDS
+from tests.placement_support import FakePlacer, finding, place
 from tests.review_tool_support import BASE_URL, build_app
 from tests.section_fixtures import SectionWorkspace, body_of
 from utils.json_io import read_json_file, write_json_file
@@ -147,3 +148,48 @@ def test_a_broken_suggestions_file_is_named_not_fatal(setup: Setup) -> None:
     answer = setup.get("/outline")
     assert "cannot be read" in answer["suggestions"]["problem"]
     assert len(answer["pages"]) == 4
+
+
+def _hand_written(choice_block: str) -> dict[str, Any]:
+    """A file shaped as the one on the real data: five hand-written groups, some items already
+    marked by the tool (moved with and without ``moved_by``, dismissed), a paragraph item."""
+    def group(number: int, *items: dict[str, Any]) -> dict[str, Any]:
+        return {"id": f"ss-0{number}", "title": f"Group {number}", "why": "Fits better.",
+                "items": list(items)}
+
+    return {"groups": [
+        group(1, {"page_id": "agencies", "heading": "סיכום", "parent": None,
+                  "target_page_id": "costs", "place": {"at": "after", "heading": "מחירים",
+                                                       "parent": None}, "note": "n1",
+                  "status": "moved", "moved_to": "costs", "moved_by": 1}),
+        group(2, {"page_id": "costs", "heading": "תשלומים", "target_page_id": "hospital",
+                  "status": "dismissed"}),
+        group(3, {"page_id": "agencies", "heading": "שאלות לסוכנות", "parent": CHOICE,
+                  "target_page_id": "clinics", "status": "moved", "moved_to": "clinics"}),
+        group(4, {"page_id": "agencies", "heading": CHOICE, "parent": None,
+                  "blocks": [choice_block], "new_heading": "בחירה", "target_page_id": "costs",
+                  "place": {"at": "last"}}),
+        group(5, {"page_id": "clinics", "heading": "תורים", "target_page_id": "hospital",
+                  "note": "n5"}),
+    ]}
+
+
+def test_the_hand_written_file_keeps_working_when_step_9_writes_its_groups(setup: Setup) -> None:
+    unit = setup.get("/unit", page_id="agencies", heading=CHOICE)
+    hand = _hand_written(unit["paragraphs"][0]["id"])
+    write_json_file(hand, setup.suggestions)
+    before = setup.get("/outline")["suggestions"]
+    assert before["problem"] is None
+    assert before["counts"] == {"waiting": 2, "moved": 2, "dismissed": 1, "unusable": 0}
+    place(setup.ws.root, setup.ws.artifact, setup.ws.plan_path, FakePlacer({"placement-1": [
+        finding("S04.1", "costs"), finding("S03.2", "costs", certainty="low")]}))
+    data = read_json_file(setup.suggestions)
+    assert data["groups"][:5] == hand["groups"]  # the hand-written groups as they were
+    assert [group["id"] for group in data["groups"][5:]] == ["placement-high"]  # S03.2: listed
+    after = setup.get("/outline")["suggestions"]
+    assert after["problem"] is None and after["counts"]["waiting"] == 3
+    setup.post("/suggestions/dismiss", {"page_id": "hospital", "heading": "לידה"})
+    setup.post("/suggestions/restore", {"page_id": "costs", "heading": "תשלומים"})
+    data = read_json_file(setup.suggestions)
+    assert data["groups"][5]["items"][0]["status"] == "dismissed"
+    assert "status" not in data["groups"][1]["items"][0]

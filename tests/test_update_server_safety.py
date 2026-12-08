@@ -1,5 +1,5 @@
 """The update run next to a running review server: the lease, the job runner's refusal, the write
-guard's 423 for the step the update runs, and the driver's check of jobs and applies."""
+guard's 423 for the step the update runs, and the driver's check of the server's jobs."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from review_tool.settings import SETTINGS
 from review_tool.steps import StepRegistry, StepSpec
 from update_run.server import ReviewServerCheck
 from tests.review_tool_support import BASE_URL, HOST, build_app, build_graph, new_bus, running_server
+from tests.test_review_tool_jobs import wait_until
 from utils.config import PROJECT_ROOT
 from utils.step_lease import LeaseHeld, StepLease
 
@@ -85,43 +86,35 @@ class FakeFinder:
         return self.answers.get(api_path)
 
 
-IDLE = {"jobs": [{"state": "succeeded", "title": "Step 2"}],
-        "tools": [{"name": "suggestions"}], "suggestions/applies": {"running": None, "queue": []}}
+IDLE = {"jobs": [{"state": "succeeded", "title": "Step 2"}]}
 
 
 @pytest.mark.parametrize(("port", "answers", "expected"), [
     (None, {}, None),
     (8780, IDLE, None),
     (8780, {**IDLE, "jobs": [{"state": "running", "title": "Step 2"}]}, "is running Step 2"),
-    (8780, {**IDLE, "suggestions/applies": {"running": {"id": "s"}, "queue": [{"id": "t"}]}},
-     "2 suggestion(s)"),
-    (8780, {**IDLE, "tools": [{"name": "entities"}], "suggestions/applies": None}, None),
-    (8780, {**IDLE, "suggestions/applies": None}, "did not answer"),
     (8780, {}, "did not answer GET /api/jobs"),
 ])
-def test_the_driver_asks_the_server_about_jobs_and_applies(
+def test_the_driver_asks_the_server_about_its_jobs(
     port: int | None, answers: dict[str, Any], expected: str | None
 ) -> None:
     reason = ReviewServerCheck(FakeFinder(port, answers))()  # type: ignore[arg-type]
     assert reason == expected if expected is None else expected in reason
 
 
-def test_the_check_against_a_real_server_sees_queued_applies(tmp_path: Path) -> None:
-    queue: list[dict[str, str]] = []
-    router = APIRouter()
-
-    @router.get("/applies")
-    def applies() -> dict[str, Any]:
-        return {"running": None, "queue": queue, "outcomes": []}
-
-    tool = ToolSpec("suggestions", "Suggestions", router, reads=("claims",), writes=("claims",))
+def test_the_check_against_a_real_server_sees_a_running_step(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAKE_STEP_HOLD", "60")
     bus = new_bus()
-    app = build_app(tmp_path, specs=(tool,), bus=bus, jobs=_runner(tmp_path, StepLease(tmp_path / "l")))
+    runner = _runner(tmp_path, StepLease(tmp_path / "l"))
+    app = build_app(tmp_path, specs=(_writer(),), bus=bus, jobs=runner)
     with running_server(app, bus) as port:
         finder = PortFinder(HOST, tmp_path, health_timeout_seconds=1.0, search_limit=1,
                             login=SETTINGS.login)
         check = ReviewServerCheck(finder, port=port)
         assert finder.running_port(port) == port and check() is None
-        queue.append({"id": "sug-1"})
-        assert "1 suggestion(s)" in check()
+        job_id = runner.run_step("step_3")["id"]
+        assert "is running Claims step" in wait_until(check, "the check to see the step")
+        runner.cancel(job_id)
+        wait_until(lambda: check() is None, "the step to stop")
     assert check() is None  # the server is gone

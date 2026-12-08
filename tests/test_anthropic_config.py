@@ -204,16 +204,16 @@ def test_every_configured_stage_builds_a_client() -> None:
         assert LLMClient.for_stage(stage).model == resolved["model"]
     # Names the pipeline already uses, plus the ones the new steps are built on.
     assert set(stages) >= {
-        "extract", "plan", "write", "review", "apply", "propose", "update",
+        "extract", "plan", "write", "review", "propose", "update",
     }
 
 
 @pytest.mark.parametrize(("stage", "model", "effort"), [
     ("plan", "claude-fable-5-2", "high"),  # the owner: "For planing use fable"
     ("write", "claude-opus-5-5", "high"),  # "for writing the pages use opus"
-    # "I accept review fable, applying review opus, update opus."
+    # "I accept review fable, applying review opus, update opus." (the review's apply is gone:
+    # code moves sections now; the review stage is the placement check's)
     ("review", "claude-fable-5-2", "high"),
-    ("apply", "claude-opus-5-5", "medium"),
     ("update", "claude-opus-5-5", "medium"),
 ])
 def test_the_stages_the_owner_chose_a_model_for_send_only_what_it_takes(

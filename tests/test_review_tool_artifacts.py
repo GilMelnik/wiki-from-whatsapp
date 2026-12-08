@@ -49,9 +49,11 @@ def test_default_graph_is_the_pipeline_in_order() -> None:
     keys = [node.key for node in GRAPH.nodes]
     assert keys == [
         "export", "threads", "gold_threads", "classified", "tagged_members", "claims", "entities",
-        "same_complaint", "withheld_vetoes", "plan", "assignments", "pages", "suggestions",
+        "same_complaint", "withheld_vetoes", "plan", "assignments", "pages", "placement", "section_suggestions",
         "proofread", "entity_tag_decisions", "site",
     ]  # fmt: skip
+    assert (GRAPH.node("placement").step, GRAPH.node("placement").upstream) == (
+        "step_9_review", ("plan", "pages"))
     assert (GRAPH.node("proofread").step, GRAPH.node("proofread").upstream) == (
         "step_10_proofread", ("claims", "entities", "plan", "assignments", "pages"))
     assert (GRAPH.node("site").step, GRAPH.node("site").upstream) == (

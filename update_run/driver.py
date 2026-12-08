@@ -9,16 +9,17 @@ One update, start to end:
    ``<stamp>_new_messages.json`` and the report, and record the update in the state.
 2. ``walk``: the registry's steps in order (``review_tool.steps``; the curated plan step is
    never run). Before a step runs, every step it depends on that already ran in this update
-   and whose output is stale again (``review_tool.artifacts``: e.g. the plan edited by an
-   applied suggestion) runs again first. Before every step: the review server must be idle
+   and whose output is stale again (``review_tool.artifacts``: e.g. the plan edited in the
+   Plan tool at a review stop) runs again first. Before every step: the review server must be idle
    (``server``) and a paid step needs ``--pay <step>`` unless its estimate makes no paid
    call. The step runs through its own ``run()`` under the lease (``utils.step_lease``), so
    the server refuses jobs and tool saves to the file it rewrites.
 3. The pipeline input is replaced right before step 1 runs, after a copy of the old input is
    kept as ``updates/<stamp>_previous_chat_android.json``; if step 1 fails the old input is
    put back. Messages the export lacks stay in the input unless ``--drop-missing``.
-4. After a step with a review tool whose output changed, the update stops (unless
-   ``--no-stops`` or ``--through``); running the command again means "reviewed, go on". A
+4. After a step with a review tool whose output changed (for step 9: the suggested moves the
+   Outline tool shows, ``StepSpec.review_artifact``), the update stops (unless ``--no-stops``
+   or ``--through``); running the command again means "reviewed, go on". A
    finished step is never redone, except as in 2.
 5. Before a step whose review comes first (``review_before``: step 3's Tagged members), the log
    and the report say in one line how many decisions wait there (``waiting``, by tool;
@@ -415,9 +416,10 @@ class UpdateDriver:
         return outcome
 
     def _fingerprint(self, step: Step) -> str:
-        """The step's output without its ``metadata`` (run counters and times change on every
-        write; a review is due only when the content changed)."""
-        files = self.graph.node(step.spec.produces).files.values()
+        """What the step's review tool shows (``review_artifact``, else the step's output),
+        without its ``metadata`` (run counters and times change on every write; a review is due
+        only when the content changed)."""
+        files = self.graph.node(step.spec.review_artifact or step.spec.produces).files.values()
         return fingerprint([_content(path) for path in files])
 
     # ------------------------------------------------------------------ the pipeline input

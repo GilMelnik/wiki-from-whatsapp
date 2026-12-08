@@ -29,7 +29,7 @@ export { takeLinkParam, ToolLink } from "./navigation.jsx";
 export { JobLog, useStepRun } from "./JobControls.jsx";
 export { ActionButton } from "./ActionButton.jsx";
 
-// Plan operations, shared by every tool that shows or edits one (plan, suggestions): the pure
+// Plan operations, shared by every tool that shows or edits one (the plan tool): the pure
 // helpers (also what a tool's pure modules may import, see pure.js), the forms and dialogs,
 // and the plan overview they are built on.
 export * from "./pure.js";

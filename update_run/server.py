@@ -2,11 +2,10 @@
 
 The update driver asks before every step. With no server running for this data directory
 there is nothing to ask. Otherwise a step is refused while the server's job runner runs a step
-(``GET /api/jobs``) or the suggestions tool has applies queued or running
-(``GET /api/suggestions/applies``: the job runner cannot see those). A server that does not
-answer is treated as busy: the driver never guesses. So is one that refuses this program (it
-asks for a password and ``review.login.password_env`` is missing or differs here, or its login
-is locked): the reason says which.
+(``GET /api/jobs``). A server that does not answer is treated as busy: the driver never
+guesses. So is one that refuses this program (it asks for a password and
+``review.login.password_env`` is missing or differs here, or its login is locked): the reason
+says which.
 """
 
 from __future__ import annotations
@@ -14,8 +13,6 @@ from __future__ import annotations
 from review_tool.port import PortFinder, ReviewServerRefused
 from review_tool.settings import SETTINGS
 from utils.config import DATA_DIR
-
-SUGGESTIONS_TOOL = "suggestions"
 
 
 class ReviewServerCheck:
@@ -47,15 +44,4 @@ class ReviewServerCheck:
         running = [job.get("title") for job in jobs if job.get("state") == "running"]
         if running:
             return f"{server} is running {', '.join(map(str, running))}"
-        tools = self._finder.fetch_json(port, "tools")
-        if not isinstance(tools, list):
-            return f"{server} did not answer GET /api/tools"
-        if SUGGESTIONS_TOOL not in {tool.get("name") for tool in tools}:
-            return None
-        applies = self._finder.fetch_json(port, f"{SUGGESTIONS_TOOL}/applies")
-        if not isinstance(applies, dict):
-            return f"{server} did not answer GET /api/{SUGGESTIONS_TOOL}/applies"
-        waiting = len(applies.get("queue") or []) + (1 if applies.get("running") else 0)
-        if waiting:
-            return f"the suggestions tool has {waiting} suggestion(s) being applied or waiting"
         return None

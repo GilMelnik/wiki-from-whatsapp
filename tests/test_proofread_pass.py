@@ -1,6 +1,7 @@
-"""Step 10, proofreading after the review, with fake models on the synthetic wiki: one batch of
-the pages holding text never proofread, the record of what was proofread, the edited file,
-what an update, an apply or the owner adds, a failed call, and why nothing else becomes due."""
+"""Step 10, proofreading after the placement check and the owner's moves, with fake models on
+the synthetic wiki: one batch of the pages holding text never proofread, the record of what was
+proofread, the edited file, what an update, a move or the owner adds, a failed call, and why
+nothing else becomes due."""
 
 from __future__ import annotations
 
@@ -12,22 +13,17 @@ import pytest
 
 from review_tool.steps import SERVED_STEPS
 from step_8_write_pages.checks import sentences
+from step_8_write_pages.sections import LAST, Place
 from step_10_proofread.run import MOVED, run
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, prompt_chars
 from update_run.estimate import Estimator
-from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, main_ids_in, points_of
-from tests.review_fixtures import (
-    FakeReviewer,
-    ReviewWorkspace,
-    corrector,
-    count_tokens,
-    current_body,
-    sentence_a,
-    valid_answers,
-)
+from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace, main_ids_in, points_of
+from tests.placement_support import FakePlacer, place
+from tests.section_fixtures import SectionWorkspace, request
 from tests.site_fixtures import make_page, make_site_plan, run_site
+from tests.written_fixtures import WrittenWorkspace, count_tokens, current_body
 from utils.json_io import write_json_file
-from utils.paths import STEP_10, resolve
+from utils.paths import STEP_10
 from utils.reconcile import fingerprint
 
 PAGES = ["agencies", "costs", "clinics", "hospital"]
@@ -57,22 +53,22 @@ def both_edits(page_id: str, body: str) -> list[dict[str, str]]:
 
 
 @pytest.fixture()
-def ws(tmp_path: Path) -> ReviewWorkspace:
-    return ReviewWorkspace(tmp_path)
+def ws(tmp_path: Path) -> WrittenWorkspace:
+    return WrittenWorkspace(tmp_path)
 
 
-def record_path(ws: ReviewWorkspace) -> Path:
+def record_path(ws: PagesWorkspace) -> Path:
     return ws.root / "proofread.json"
 
 
-def proofread(ws: ReviewWorkspace, llm: FakeProofreader | None = None, **kwargs: Any
+def proofread(ws: PagesWorkspace, llm: FakeProofreader | None = None, **kwargs: Any
               ) -> dict[str, Any]:
     return run(pages_artifact=ws.artifact, record_path=record_path(ws),
-               sources=ws.sources, plan_path=resolve(ws.plan_artifact),
+               sources=ws.sources, plan_path=ws.plan_path,
                assignments_path=ws.assignments_path, llm=llm or FakeProofreader(), **kwargs)
 
 
-def record(ws: ReviewWorkspace) -> dict[str, Any]:
+def record(ws: WrittenWorkspace) -> dict[str, Any]:
     return json.loads(record_path(ws).read_text(encoding="utf-8"))
 
 
@@ -88,7 +84,7 @@ def adds(sentence: str) -> Any:
 
 
 def test_every_page_never_proofread_goes_in_one_batch_into_the_edited_file(
-        ws: ReviewWorkspace) -> None:
+        ws: WrittenWorkspace) -> None:
     original = ws.pages()
     estimate = proofread(ws, estimate=True)
     assert estimate["calls"] == 4 and not record_path(ws).exists()
@@ -114,7 +110,7 @@ def test_every_page_never_proofread_goes_in_one_batch_into_the_edited_file(
     assert proofread(ws, estimate=True)["calls"] == 0
 
 
-def test_only_and_sync_and_an_unknown_page(ws: ReviewWorkspace) -> None:
+def test_only_and_sync_and_an_unknown_page(ws: WrittenWorkspace) -> None:
     fake = FakeProofreader(lead_edit)
     proofread(ws, fake, only=["costs"], use_batch=False)
     assert fake.calls == ["costs"] and fake.batches == []
@@ -123,7 +119,7 @@ def test_only_and_sync_and_an_unknown_page(ws: ReviewWorkspace) -> None:
         proofread(ws, only=["nope"])
 
 
-def test_proofreading_off_does_nothing(ws: ReviewWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_proofreading_off_does_nothing(ws: WrittenWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(PROOFREAD_CONFIG, "enabled", False)
     fake = FakeProofreader(lead_edit)
     assert proofread(ws, fake)["written"] is False and fake.pages() == []
@@ -131,7 +127,7 @@ def test_proofreading_off_does_nothing(ws: ReviewWorkspace, monkeypatch: pytest.
 
 
 def test_a_failed_call_loses_only_its_page_and_the_next_pass_sends_it_again(
-        ws: ReviewWorkspace) -> None:
+        ws: WrittenWorkspace) -> None:
     result = proofread(ws, FakeProofreader(lead_edit, fail={"costs"}))
     assert result["failed"] == ["costs"] and result["left"] == ["costs"]
     costs = ws.pages(edited=True)["pages"]["costs"]
@@ -144,7 +140,7 @@ def test_a_failed_call_loses_only_its_page_and_the_next_pass_sends_it_again(
 
 
 def test_a_page_changed_while_the_editor_read_it_is_left_for_the_next_pass(
-        ws: ReviewWorkspace) -> None:
+        ws: WrittenWorkspace) -> None:
     def owner_edits_meanwhile(page_id: str, body: str) -> list[dict[str, str]]:
         if page_id == "agencies":
             payload = ws.pages()
@@ -160,7 +156,7 @@ def test_a_page_changed_while_the_editor_read_it_is_left_for_the_next_pass(
 
 
 def test_a_sentence_the_owner_typed_is_proofread_alone_on_the_next_pass(
-        ws: ReviewWorkspace) -> None:
+        ws: WrittenWorkspace) -> None:
     proofread(ws, FakeProofreader(lead_edit))
     payload = ws.pages(edited=True)
     payload["pages"]["clinics"]["body_md"] += f"{NEW}\n"
@@ -176,7 +172,7 @@ def test_a_sentence_the_owner_typed_is_proofread_alone_on_the_next_pass(
 
 
 def test_step_7_keeps_the_proofread_text_and_an_update_sends_only_its_new_sentence(
-        ws: ReviewWorkspace) -> None:
+        ws: WrittenWorkspace) -> None:
     proofread(ws, FakeProofreader(lead_edit))
     edited = ws.pages(edited=True)["pages"]["costs"]
     assert edited["front_matter"]["summary"] == f"{proofread_lead('costs')}."  # its lead again
@@ -205,50 +201,51 @@ def test_step_7_keeps_the_proofread_text_and_an_update_sends_only_its_new_senten
     assert page["language_edits"]["applied"] == [NEW_EDIT]
 
 
-def test_the_review_does_not_become_due_and_marks_nothing(ws: ReviewWorkspace) -> None:
-    ws.review(FakeReviewer(valid_answers()))
-    assert ws.review(FakeReviewer([]), estimate=True)["calls"] == 0
+def placement(ws: PagesWorkspace, llm: FakePlacer | None = None, **kwargs: Any) -> dict[str, Any]:
+    return place(ws.root, ws.artifact, ws.plan_path, llm, **kwargs)
+
+
+def test_proofreading_makes_no_page_due_for_the_placement_check(ws: WrittenWorkspace) -> None:
+    placement(ws)
+    assert placement(ws, estimate=True)["calls"] == 0
     proofread(ws, FakeProofreader(lead_edit))
-    assert ws.review(FakeReviewer([]), estimate=True)["calls"] == 0
-    reviewer = FakeReviewer([])
-    ws.review(reviewer)
-    assert reviewer.passes() == []
-    assert all(s["page_marks"] == {} for s in ws.suggestions_payload()["suggestions"])
+    assert placement(ws, estimate=True)["calls"] == 0
+    placer = FakePlacer()
+    assert placement(ws, placer)["calls"] == 0 and placer.requests == []
     payload = ws.pages(edited=True)
-    payload["pages"]["costs"]["body_md"] += "תוספת של הבעלים.\n"  # a real change still counts
+    payload["pages"]["costs"]["body_md"] += "תוספת של הבעלים.\n"  # a hand fix: no new claim
     ws.write_edited(payload)
-    assert ws.review(FakeReviewer([]), estimate=True)["calls"] == 1
+    assert placement(ws, estimate=True)["calls"] == 0
+    payload["pages"]["costs"]["body_md"] += f"משפט על טענה חדשה.[^{IDS[11]}]\n"  # a new claim
+    ws.write_edited(payload)
+    assert placement(ws, estimate=True)["pages_due"] == 1
 
 
-FIXED = f"הטענה {IDS[4]} מספרת על הניסיון השני.[^{IDS[4]}]"
-
-
-def test_an_apply_after_proofreading_works_on_the_proofread_text(ws: ReviewWorkspace) -> None:
-    ws.review(FakeReviewer(valid_answers()))
-    proofread(ws, FakeProofreader(lead_edit))
-    mistake = next(s for s in ws.suggestions_payload()["suggestions"] if s["kind"] == "mistake")
-    ws.applier(FakeWriter("fake-apply", respond=corrector(sentence_a(IDS[4]), FIXED))
-               ).apply(mistake)
-    page = ws.effective_page("agencies")
-    assert page["body_md"].startswith(proofread_lead("agencies")) and FIXED in page["body_md"]
-    assert page["language_edits"]["applied"] == lead_edit("agencies", "")  # kept
-    fake = FakeProofreader(lambda page_id, body: [
-        edit(proofread_lead(page_id), "פתיחה"), edit("על הניסיון השני", "על ניסיונה השני")])
+def test_the_new_order_check_move_then_proofread(tmp_path: Path) -> None:
+    """Step 8 writes, step 9 checks, the owner moves, step 10 proofreads: the editor reads the
+    moved text on the page it reached, and neither the move nor the proofreading makes the
+    placement check due."""
+    ws = SectionWorkspace(tmp_path)
+    placement(ws)
+    ws.move(request("clinics", "תורים", "hospital", Place(LAST)))
+    assert placement(ws, estimate=True)["calls"] == 0
+    fake = FakeProofreader(lambda page_id, body: [edit("משפט על תורים", "משפט על התורים")]
+                           if page_id == "hospital" else [])
     proofread(ws, fake)
-    assert fake.batches == [["agencies"]]
-    page = ws.effective_page("agencies")
-    assert f"מספרת על ניסיונה השני.[^{IDS[4]}]" in page["body_md"]
-    assert page["language_edits"]["dropped"] == {"frozen": 1}
+    assert fake.batches == [PAGES]
+    assert "משפט על התורים" in ws.pages(edited=True)["pages"]["hospital"]["body_md"]
+    assert "תורים" not in ws.pages(edited=True)["pages"]["clinics"]["body_md"]
+    assert placement(ws, estimate=True)["calls"] == 0
 
 
-def test_the_estimate_prices_proofreading_as_its_own_step(ws: ReviewWorkspace) -> None:
+def test_the_estimate_prices_proofreading_as_its_own_step(ws: WrittenWorkspace) -> None:
     estimator = Estimator(lambda step: lambda **kwargs: proofread(ws, **kwargs))
     first = estimator(SERVED_STEPS.step(STEP_10))
     assert first.paid_calls == 4 and first.usd > 0 and "4 pages" in first.what
     proofread(ws, FakeProofreader(lead_edit))
     after = estimator(SERVED_STEPS.step(STEP_10))
     assert after.paid_calls == 0 and after.usd == 0 and after.what.startswith("no call")
-    write_json_file(ws.pages(), ws.artifact.edited)  # an apply-like rewrite of every page
+    write_json_file(ws.pages(), ws.artifact.edited)  # a rewrite of every page (no record)
     assert estimator(SERVED_STEPS.step(STEP_10)).paid_calls == 4
 
 

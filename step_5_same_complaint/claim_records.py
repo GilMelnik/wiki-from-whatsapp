@@ -35,7 +35,6 @@ A record holds exactly ``RECORD_KEYS``:
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,8 +43,7 @@ from typing import Any
 from step_3_extract.corrections import DROPPED
 from step_3_extract.short_ids import file_short_ids
 from step_4_entities.records import claim_entity_index
-from utils.file_lock import file_lock
-from utils.json_io import read_json_file, read_json_if_present, write_json_file
+from utils.json_io import read_json_file, read_json_if_present
 from utils.paths import (
     AUDIT_PATH,
     MANUAL_CONTRADICTIONS_PATH,
@@ -54,9 +52,7 @@ from utils.paths import (
     resolve_claims_path,
     resolve_entities_path,
 )
-from utils.timestamps import utc_now
 
-logger = logging.getLogger(__name__)
 
 RECORD_KEYS = (
     "short_id", "claim_id", "thread_id", "claim_text", "stance", "first_date", "last_date",
@@ -197,25 +193,6 @@ def load_manual_pairs(path: Path = MANUAL_CONTRADICTIONS_PATH) -> list[tuple[str
             '{"pairs": [["<short_id>", "<short_id>"], ...], "metadata": {...}}'
         )
     return [(a, b) for a, b in pairs]
-
-
-def add_manual_contradiction(a: str, b: str, path: Path = MANUAL_CONTRADICTIONS_PATH) -> bool:
-    """Record that claims ``a`` and ``b`` (short ids) contradict each other; ``False`` when the
-    pair was already there. Takes the file's lock (``utils.file_lock``), so do not call it while
-    holding that lock; the write is atomic."""
-
-    if a == b:
-        raise ValueError(f"a claim cannot contradict itself: {a}")
-    pair = sorted((a, b))
-    with file_lock(path):
-        pairs = [sorted(p) for p in load_manual_pairs(path)]
-        if pair in pairs:
-            return False
-        pairs = sorted([*pairs, pair])
-        metadata = {"pair_count": len(pairs), "updated_at": utc_now()}
-        write_json_file({"pairs": pairs, "metadata": metadata}, path)
-    logger.info(f"manual contradiction {pair[0]} <-> {pair[1]} recorded in {path}")
-    return True
 
 
 def load_claim_records(sources: ClaimSources = ClaimSources()) -> list[Record]:

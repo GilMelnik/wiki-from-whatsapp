@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from review_tool.tools.outline.suggestions import SuggestionsError, SuggestionsFile
+from step_9_review.suggestions_file import SuggestionsError, SuggestionsFile
 from step_8_write_pages.paragraphs import block_id
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import CHOICE, Setup

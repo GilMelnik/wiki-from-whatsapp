@@ -14,8 +14,8 @@ on from there (``update_run.driver`` explains the whole flow).
   ``step_5_same_complaint``, ``step_7_assign``, ``step_8_write_pages``, ``step_9_review``,
   ``step_10_proofread``) to make their model calls.
   Without it a paid step stops the update with its estimate (unless it would make no paid
-  call). Proofreading comes after the review's stop: it reads the text once the owner's
-  decisions on the suggestions are applied.
+  call). Proofreading comes after the placement check's stop at the Outline tool: it reads the
+  text once the owner has moved what belongs on another page.
 - ``--through STEP``: run up to STEP without stopping for reviews, then stop.
 - ``--no-stops``: never stop for a review (paid steps still need ``--pay``).
 - ``--drop-missing``: messages of the current input that the export lacks are removed

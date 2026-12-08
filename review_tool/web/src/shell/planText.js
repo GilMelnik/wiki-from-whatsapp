@@ -1,5 +1,5 @@
 // Pure helpers about a wiki plan (no React), shared by every tool that shows or edits a plan
-// operation (the plan tool, the suggestions tool): titles and places of plan items, ids as
+// operation (the plan tool): titles and places of plan items, ids as
 // the owner types them, counts in words, and the English wording of what an operation means downstream for the
 // plan (`consequenceLines`, from the server's `edit`) and for the claims at the next
 // assignment run (`assignmentLines`, from a preview's `assignments`). The server decides what

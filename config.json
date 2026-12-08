@@ -11,7 +11,6 @@
       "plan": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "write": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
       "review": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
-      "apply": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "medium"},
       "propose": {"provider": "anthropic", "model": "claude-sonnet-5-5", "thinking_param": "low"},
       "update": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "medium"},
       "proofread": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
@@ -407,76 +406,27 @@
     "stage": "proofread",
     "max_output_tokens": 64000
   },
-  "wiki_review": {
+  "placement": {
     "stage": "review",
-    "prompt_version": 4,
-    "max_output_tokens": 100000,
-    "context_window_tokens": 1000000,
-    "chars_per_token": 1.56,
-    "part": {
-      "max_input_tokens": 150000,
-      "max_suggestions": 6
-    },
-    "cross": {
-      "id": "cross",
-      "max_suggestions": 8
-    },
-    "id_prefix": "sug-",
-    "id_hash_chars": 8,
-    "edited_by": "wiki_review",
-    "apply": {
-      "stage": "apply",
-      "max_output_tokens": 64000,
-      "min_kept_sentence_share": 0.8,
-      "max_link_pairs": 6
-    },
-    "kind_names": {
-      "split": "Page split",
-      "merge": "Page merge",
-      "add_page": "New page",
-      "add_label": "New label",
-      "contradiction": "Contradiction",
-      "mistake": "Mistake"
-    },
-    "status_names": {
-      "pending": "pending",
-      "accepted": "accepted",
-      "rejected": "rejected",
-      "applied": "applied"
-    },
-    "page_marks": {
-      "changed": "The page changed since the suggestion was made",
-      "gone": "The page is no longer in the wiki"
-    },
-    "actions": {
-      "accept": "accepted",
-      "reject": "rejected",
-      "reopen": "reopened",
-      "edit": "corrected",
-      "apply": "applied"
-    },
-    "messages": {
-      "not_found": "There is no suggestion with the id {id}.",
-      "wrong_status": "Suggestion {id} is {status}, so it cannot be {action}.",
-      "bad_proposal": "The proposal is not valid: {errors}",
-      "plan_refused": "The plan was not changed: the resulting plan would break its rules: {errors}",
-      "no_change": "The page writer found nothing to change on page {page_id} for this suggestion (the claims may not support the correction).",
-      "failed_checks": "The correction of page {page_id} failed the checks: {problems}",
-      "too_much_changed": "The correction of page {page_id} changed too much: only {kept} of the sentences stayed word for word (at least {required} is required).",
-      "link_refused": "The contradiction link was not saved: {error}",
-      "plan_applied": "The change is saved in the plan. Run the assignment step (7) and then step 8 so the pages follow it.",
-      "page_applied": "Page {page_id} was corrected ({kept} of the sentences stayed word for word).",
-      "page_unchanged": "Page {page_id} already showed both sides and was not changed.",
-      "link_applied": "The contradiction link is saved: the claims contradict each other from now on, in every step."
-    },
-    "ui": {
-      "apply_outcomes_kept": 20,
-      "messages": {
-        "already_queued": "Suggestion {id} is already waiting to be applied or being applied now.",
-        "busy": "Suggestion {id} is waiting to be applied or being applied now; take it out of the queue, or wait until it is done.",
-        "apply_failed": "The apply failed and no file was written; the suggestion stays accepted. The error: {error}",
-        "nothing_chosen": "No suggestion was chosen to apply.",
-        "none_accepted": "No suggestion is accepted and waiting to be applied."
+    "pages_per_request": 14,
+    "max_findings": 20,
+    "max_output_tokens": 64000,
+    "sentence_words": 40,
+    "suggestion_groups": {
+      "high": {
+        "id": "placement-high",
+        "title": "Placement check: the scopes decide it",
+        "why": "The placement check found these on the wrong page with high certainty: the two pages' scopes leave no doubt. Each note is the model's reason."
+      },
+      "medium": {
+        "id": "placement-medium",
+        "title": "Placement check: the scopes point to another page",
+        "why": "The placement check found these with medium certainty: the scopes point to the other page, but a reader could defend either. Each note is the model's reason."
+      },
+      "low": {
+        "id": "placement-low",
+        "title": "Placement check: in doubt",
+        "why": "The placement check was in doubt about these and listed them so that none stays hidden; expect to dismiss many. Each note is the model's reason."
       }
     }
   },
@@ -745,15 +695,14 @@
             ]
           },
           {
-            "title": "ביקורת על הוויקי כולו",
-            "text": "בשלב הזה מודל נוסף קורא את הוויקי שנכתב ומציע תיקונים. הוא קורא אותו בשתי דרכים:\n\n    - חלק אחר חלק: בכל פעם כמה דפים קרובים בנושא, יחד עם הטענות שמאחוריהם.\n    - פעם אחת את הוויקי כולו: בקריאה הזאת הוא מקבל רק את רשימות הנקודות של כל הדפים, וכך מתגלות בעיות שנוגעות לדפים רחוקים זה מזה.\n\n    המודל מחפש דפים שסותרים זה את זה, דף שכדאי לפצל, דפים שכדאי למזג, דף או תגית שחסרים, ומשפטים שהטענות שלהם אינן תומכות בהם. כל ממצא מגיע כהצעה מפורטת לתיקון.\n\n    אדם עובר על ההצעות ומחליט אילו לקבל. הצעה לשינוי במבנה מיושמת בקוד. הצעה לתיקון טקסט מיושמת בידי מודל, והדף המתוקן עובר שוב את הבדיקות של שלב 8.",
-            "numbers": "הביקורת העלתה {review_suggestions} הצעות, ו-{accepted_suggestions} ({accepted_percent}%) מהן התקבלו.",
+            "title": "בדיקת מיקום הסעיפים",
+            "text": "הדפים נכתבים כל אחד בנפרד. לכן קבוצת טענות ששויכה לדף הלא נכון הופכת בו לסעיף או לפסקה שאינם במקומם. בשלב הזה ה-LLM מקבל את תוכנית הוויקי, עם ההיקף (scope) של כל דף, ואת מתווה הדפים שנכתבו: כותרות הסעיפים והמשפט הראשון של כל פסקה. הוא מסמן סעיפים ופסקאות שלפי ההיקפים שייכים לדף אחר, ומציין לאיזה דף ועד כמה הוא בטוח בכך. הדפים נשלחים בכמה בקשות, וכל בקשה כוללת את התוכנית כולה. אדם עובר על הממצאים ומחליט על כל אחד מהם. את ההעברה עצמה מבצע קוד ולא מודל: הטקסט עובר כמו שהוא, יחד עם ההפניות שלו, והטענות שמאחוריו משויכות לדף החדש.",
+            "numbers": "הבדיקה העלתה {placement_findings} ממצאים, ובעקבותיהם הועברו {moved_units} סעיפים ופסקאות.",
             "models": [
-              "llm_client.stages.review.model",
-              "llm_client.stages.apply.model"
+              "llm_client.stages.review.model"
             ]
           },
-          {"title": "הגהת העברית", "text": "אחרי שההצעות שהתקבלו יושמו, מודל נוסף עובר על כל דף כעורך לשון: הוא מחפש שגיאות וניסוחים שנשמעים כמו תרגום מאנגלית, ומציע החלפות נקודתיות. הקוד מיישם החלפה רק אם היא אינה משנה הפניה, קישור או מספר, כך שהתוכן נשאר כפי שהיה.", "numbers": "בהגהה יושמו {proofread_changes} החלפות.", "models": ["llm_client.stages.proofread.model"]},
+          {"title": "הגהת העברית", "text": "אחרי שההעברות בוצעו, מודל נוסף עובר על כל דף כעורך לשון: הוא מחפש שגיאות וניסוחים שנשמעים כמו תרגום מאנגלית, ומציע החלפות נקודתיות. הקוד מיישם החלפה רק אם היא אינה משנה הפניה, קישור או מספר, כך שהתוכן נשאר כפי שהיה.", "numbers": "בהגהה יושמו {proofread_changes} החלפות.", "models": ["llm_client.stages.proofread.model"]},
           {
             "title": "בניית האתר וגישה לסוכני AI",
             "text": "בשלב האחרון נבנה האתר מתוך הדפים שנכתבו. זהו אתר סטטי, ויש בו כמה תוספות:\n\n    - חיפוש שמותאם לעברית. החיפוש מוצא מילה גם כשהיא כתובה עם אות שימוש לפניה, למשל ב' או ה'.\n    - מראי מקום בתחתית כל דף. הקוד בונה אותם מתוך הטענות שהדף נשען עליהן.\n    - דפי תגית לספקים, למקומות ולגופים. גורם שמוזכר בטענות רבות ובכמה דפים, ואין לו דף או תגית בתוכנית, מקבל דף תגית עם רשימת הדפים שמזכירים אותו.\n    - קישור קבוע לכל סעיף. הקישור מסתיים בשם קצר באנגלית (anchor), שמודל כותב פעם אחת ואינו משתנה אחר כך.\n    - גישה לסוכני AI. כל דף זמין גם כ-Markdown, יש קובץ `llms.txt`, ושרת MCP מאפשר לסוכנים לחפש בוויקי ולקרוא ממנו.",
@@ -872,13 +821,14 @@
       "entities": "the new entities (people, providers, places)",
       "plan": "the pending proposals for new pages and labels",
       "withheld": "the lone complaints the same-complaint check released (mark any of them \"keep withheld\")",
-      "suggestions": "the review's suggestions (accept or reject, then apply the accepted ones)"
+      "outline": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it)"
     },
     "waiting_hints": {
       "tagged": "{count} tagged members wait for your decision: Tagged members page (python -m review_tool --tool tagged); until then they are shown to step 3 as anonymous members"
     },
     "estimate": {
       "chars_per_token": 3.0,
+      "hebrew_chars_per_token": 1.56,
       "batch_discount": 0.5,
       "cache_write_price_factor": 1.25,
       "cache_read_price_factor": 0.1,
@@ -888,7 +838,7 @@
       "output_tokens_per_call": {
         "write": 13000,
         "update": 6000,
-        "review": 6000,
+        "placement": 6000,
         "propose": 4000,
         "proofread": 23000,
         "entity_judge": 800,

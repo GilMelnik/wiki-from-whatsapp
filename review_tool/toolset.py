@@ -18,7 +18,6 @@ from review_tool.tools.pii.tool import PiiTool
 from review_tool.tools.plan.tool import PlanTool
 from review_tool.tools.status.tool import StatusTool
 from review_tool.tools.status.update_status import UpdateStatus
-from review_tool.tools.suggestions.tool import SuggestionsTool
 from review_tool.tools.tagged.tool import TaggedTool
 from review_tool.tools.threads.tool import ThreadsTool
 from review_tool.tools.withheld.tool import WithheldTool
@@ -46,7 +45,6 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     EntitiesTool(GRAPH).spec,
     PLAN_TOOL.spec,
     WithheldTool(GRAPH).spec,
-    SuggestionsTool(GRAPH).spec,
     OutlineTool(
         (*GRAPH.files(*OutlineTool.READS, "same_complaint", "withheld_vetoes"), AUDIT_PATH,
          MANUAL_CONTRADICTIONS_PATH),

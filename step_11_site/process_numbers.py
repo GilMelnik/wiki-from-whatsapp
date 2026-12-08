@@ -20,8 +20,10 @@ The counts:
 - ``plan_pages`` / ``plan_labels``: the pages and labels of the plan (step 6);
 - ``placed_claims``: the claims step 7 put on at least one page;
 - ``pages``: the pages written by step 8;
-- ``review_suggestions`` / ``accepted_suggestions``: the suggestions of step 9, and those the
-  owner accepted (accepted or applied);
+- ``placement_findings``: the usable findings of every run of step 9's placement check (its
+  record, ``PLACEMENT_PATH``: the findings without a ``problem``); the record must exist, else
+  the check never ran; ``moved_units``: the sections and paragraphs the owner moved, the moves
+  of the move log (``SECTION_MOVES_PATH``) that were not undone (no log: none moved);
 - ``proofread_changes``: the replacements step 10 applied, summed over the pages' last pass
   (``language_edits.applied``); the pass's record must exist, else proofreading never ran;
 - ``entity_tags``: the tag pages of named things; not in a file: step 11 counts them while it
@@ -33,8 +35,7 @@ The ratios (``RATIOS``), made from two of the counts above:
   (claims / kept_conversations): averages;
 - ``kept_percent`` (kept_conversations / conversations), ``withheld_percent`` (withheld_claims
   / claims), ``plan_prompt_percent`` (plan_prompt_claims / plan_claims), ``placed_percent``
-  (placed_claims / claims), ``accepted_percent`` (accepted_suggestions / review_suggestions):
-  percents. The sentence carries the percent sign after the placeholder (``{kept_percent}%``);
+  (placed_claims / claims): percents. The sentence carries the percent sign after the placeholder (``{kept_percent}%``);
   only the number is filled, as plain text, so the sign stands to its right on the
   right-to-left page.
 
@@ -64,14 +65,14 @@ from step_1_threads_split.run import load_export_messages
 from step_3_extract.run import knowledge_thread_ids
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
 from step_5_same_complaint.release import withheld_ids
-from step_9_review.proposals import ACCEPTED, APPLIED
 from utils.config import section
-from utils.json_io import read_json_file
+from utils.json_io import read_json_file, read_json_if_present
 from utils.paths import (
     ASSIGNMENTS,
     CHAT_ANDROID_PATH,
+    PLACEMENT_PATH,
     PROOFREAD_RECORD,
-    SUGGESTIONS,
+    SECTION_MOVES_PATH,
     resolve,
     resolve_classified_path,
     resolve_entities_path,
@@ -123,7 +124,6 @@ RATIOS = {
     "withheld_percent": Ratio("withheld_claims", "claims", percent=True),
     "plan_prompt_percent": Ratio("plan_prompt_claims", "plan_claims", percent=True),
     "placed_percent": Ratio("placed_claims", "claims", percent=True),
-    "accepted_percent": Ratio("accepted_suggestions", "review_suggestions", percent=True),
 }
 
 
@@ -139,7 +139,8 @@ class PipelineFiles:
     plan: Path | None = None
     assignments: Path | None = None
     pages: Path | None = None
-    suggestions: Path | None = None
+    placement: Path = PLACEMENT_PATH
+    moves: Path = SECTION_MOVES_PATH
     proofread: Path = PROOFREAD_RECORD
 
 
@@ -171,9 +172,6 @@ class PipelineCounts:
 
     def _pages(self) -> dict[str, Any]:
         return read_json_file(self.files.pages or resolve_wiki_pages_path())["pages"]
-
-    def _suggestions(self) -> list[dict[str, Any]]:
-        return read_json_file(self.files.suggestions or resolve(SUGGESTIONS))["suggestions"]
 
     def messages(self) -> int:
         return len(load_export_messages(self.files.export))
@@ -212,11 +210,16 @@ class PipelineCounts:
     def pages(self) -> int:
         return len(self._pages())
 
-    def review_suggestions(self) -> int:
-        return len(self._suggestions())
+    def placement_findings(self) -> int:
+        if not self.files.placement.is_file():
+            raise FileNotFoundError(f"the record of step 9 is missing: {self.files.placement} "
+                                    "(python -m step_9_review.run has not run)")
+        return sum(1 for finding in read_json_file(self.files.placement)["findings"]
+                   if not finding["problem"])
 
-    def accepted_suggestions(self) -> int:
-        return sum(1 for suggestion in self._suggestions() if suggestion["status"] in (ACCEPTED, APPLIED))
+    def moved_units(self) -> int:
+        log = read_json_if_present(self.files.moves) or {"moves": []}
+        return sum(1 for move in log["moves"] if not move.get("undone"))
 
     def proofread_changes(self) -> int:
         if not self.files.proofread.is_file():
@@ -240,8 +243,8 @@ class PipelineCounts:
             "plan_labels": self.plan_labels,
             "placed_claims": self.placed_claims,
             "pages": self.pages,
-            "review_suggestions": self.review_suggestions,
-            "accepted_suggestions": self.accepted_suggestions,
+            "placement_findings": self.placement_findings,
+            "moved_units": self.moved_units,
             "proofread_changes": self.proofread_changes,
         }
 

@@ -76,10 +76,9 @@ ASSIGNMENTS = Artifact(
 WIKI_PAGES = Artifact(
     step_path(STEP_8, "wiki_pages.json"), step_path(STEP_8, "wiki_pages_edited.json")
 )
-# The whole-wiki review's suggestions and the owner's decisions on them (contract C12).
-SUGGESTIONS = Artifact(
-    step_path(STEP_9, "suggestions.json"), step_path(STEP_9, "suggestions_edited.json")
-)
+# The placement check's record: the claims it has seen and every finding of every run
+# (``step_9_review.run``; no edited copy: the owner acts on the findings in the Outline tool).
+PLACEMENT_PATH = step_path(STEP_9, "placement.json")
 # What the last proofreading pass did (``step_10_proofread.run``; the text is in the pages).
 PROOFREAD_RECORD = step_path(STEP_10, "proofread.json")
 
@@ -129,8 +128,8 @@ PLAN_MOVE_SUGGESTIONS_PATH = step_path(STEP_7, section("plan")["review"]["move_s
 # Every section the owner moved or cut between written pages (``step_8_write_pages.
 # section_store``): ids, headings and the backups of each stored move, no text of the pages.
 SECTION_MOVES_PATH = step_path(STEP_8, section("pages")["sections"]["moves_file"])
-# Suggested section moves, written by hand from the placement check for the Outline page of
-# the review site (``review_tool.tools.outline.suggestions``); optional, private.
+# Suggested section moves for the Outline page of the review site, written by hand and by step 9's
+# placement check (``step_9_review.suggestions_file``); optional, private.
 SECTION_SUGGESTIONS_PATH = step_path(STEP_8, section("pages")["sections"]["suggestions_file"])
 
 # --------------------------------------------------------------- step 11 site

@@ -51,14 +51,13 @@ class SiteWorld(World):
         self.write_json(self.site_dir / "pages.json", {"pages": pages, "metadata": {}})
         # claims the update leaves as they are (the about page's ratios divide by their count)
         self.sources = write_claim_inputs(claim_records(4), self.site_dir)
-        for key in UNCHANGED:  # outputs the fake steps will rewrite with the same content
-            self.write_json(self.node_for(key).original, {"items": ["same"], "metadata": {}})
+        for step in self.steps:  # outputs the fake steps will rewrite with the same content
+            if step.key in UNCHANGED:
+                for key in filter(None, (step.spec.produces, step.spec.review_artifact)):
+                    self.write_json(self.node(key).original, {"items": ["same"], "metadata": {}})
         self.unchanged = set(UNCHANGED)
         self.write_threads()
         self.build()
-
-    def node_for(self, step_key: str) -> Any:
-        return self.node(next(step.spec.produces for step in self.steps if step.key == step_key))
 
     def write_threads(self) -> None:
         """Step 1's output: one message per message of the pipeline input, at its date."""

@@ -1,334 +1,324 @@
-"""Step 9: the wiki reviewed in parts, plus one pass across every page's points (C12).
+"""Step 9: the placement check, sections and paragraphs written on the wrong page.
 
-How it works, in plain words: the wiki is cut along the plan tree into PARTS of a few related
-pages (``step_9_review.parts``). For each part the model of stage ``wiki_review.stage`` (Opus
-5.5) reads the plan of the whole wiki and the part's effective pages (the owner's edits
-included) with the claim lines step 8's writer read for them; one CROSS pass reads the plan
-and the stored points of every page, to see what no part can (``prompts``). Every pass answers
-with a short list of suggestions, most valuable first: pages that contradict each other, a
-page to split, two to merge, a missing page or label, and (parts only) plain mistakes in a
-page's text, each with a structured ``proposal`` code can carry out (``proposals``). Code
-checks every proposal against the wiki and drops what names a page or claim its pass did not
-see, fails a check, repeats an earlier suggestion (of any run or of another pass of this run)
-or exceeds the pass's cap. The owner then accepts, rejects or corrects each one (``store``);
-an accepted one is carried out by ``apply``.
+How it works, in plain words: the pages are written one by one (step 8), each from the claims
+assigned to it, so a group of claims assigned to the wrong page becomes a section or a
+paragraph there. The model of stage ``placement.stage`` reads the plan (every written page's
+title, description and scope), every page's headings, and an outline of some pages: their
+sections and sub-sections with the first sentence of each paragraph (``outline``). It lists
+the units and paragraphs that belong on another page by the two pages' scopes, with the target
+page, a unit there to stand next to, a Hebrew heading for paragraphs, how sure it is and why
+(``prompt``). Code checks every finding (``prompt.checked``) and keeps every one, usable or
+not, with its problem, in the step's record. The usable findings of the pages a run checked
+become the step's three groups of the Outline tool's suggestions file (``suggest``: one group
+per certainty, replacing the step's earlier items about those pages; the hand-written groups
+are never touched). The owner then decides in the review site's Outline tool, where code moves
+a section or a paragraph with its references (``step_8_write_pages.section_move``); no model
+rewrites a page.
 
-The due passes of a run are sent as ONE batch (half price) when the provider has a batch API;
-``--sync`` sends them one by one. A pass that fails (no answer, a bad answer, a prompt over
-``context_window_tokens - max_output_tokens``: never truncated) loses only its own
-suggestions: it is listed in ``metadata.run.passes`` and its fingerprint is not stored, so the
-next run asks again for it alone.
+The pages a run sends go, in the plan's order, into requests of ``placement.pages_per_request``
+pages; every request holds the whole plan and every page's headings. All requests of a run are
+ONE resumable batch (half price) when the stage's provider has a batch API; ``--sync`` sends
+them one by one. A request without a usable answer loses only its own pages: their claims are
+not marked seen, so the next run sends them again (unless every claim such a page cites is also
+cited on a page that was answered: then it is not due again).
 
-Re-runs (C14): ``metadata.inputs.passes`` = one fingerprint per pass. A run calls only the
-passes whose fingerprint changed; nothing changed -> no call, nothing written (the file is
-only refreshed when an input file is newer, so the review tool's stale notice clears). Each
-pass is shown the suggestions already raised about its pages (pending, accepted, rejected,
-applied: never raised again); old suggestions are carried over as they are, the new ones
-appended (``raised_by`` = the pass), and the owner's statuses and corrections in the edited
-file are kept (``utils.reconcile``; ``page_marks`` is a refresh key). ``--rebuild`` asks every
-pass afresh: it drops the undecided suggestions and keeps every decided or corrected one.
-``--only PASS ...`` runs just the named passes (a part's id is its top node's id; ``cross``)
-and leaves the others' suggestions and fingerprints alone. A file written by the one-call
-review loads as it is: its suggestions and decisions stay, and every pass is due.
+Which pages are due: a page is sent when it cites a claim (a ``[^g-…]`` mark of its effective
+body) that the step has not yet seen on any page; the record keeps every claim cited on a page
+whose request was answered (``claims_seen``). So a page is due when step 8 wrote it or an update
+brought it a new claim. A text that changed without a new claim (proofreading, a section or a
+paragraph moved by code, which carries its claims to a page they were seen on before, a hand
+fix) makes no page due, and neither does a change of the plan alone. A page that cites no claim
+is never due. ``--rebuild`` sends every page. When nothing is due the step calls no model; it
+writes nothing either, unless its record is older than the plan or the pages it read (then only
+``metadata`` is refreshed, so the stale notice clears) or there is no record yet.
 
-    python -m step_9_review.run [--rebuild] [--estimate] [--sync] [--only PASS ...]
+Findings are never lost between the two files: a run row says ``suggestions_written: true`` only
+once its findings are in the Outline's suggestions file. The record is written first (with
+``false``), then the suggestions, then the record again; a run that finds an earlier row without
+``true`` (the file broke while the model read, or the process died between the writes) writes
+that row's findings first, with no model call, also when nothing is due. A suggestions file that
+cannot be read stops the run before any model call.
 
-Output: ``suggestions.json`` (+ the owner's ``suggestions_edited.json``)
-``{suggestions: [...], metadata: {sources, inputs{passes}, stage, model, prompt_version,
-config, git_commit, generated_at, input_tokens, run{..., passes[], without_points}, summary}}``.
+    python -m step_9_review.run [--estimate] [--rebuild] [--sync]
+
+``--estimate``: the requests and pages that are due, their input tokens (the free counting
+endpoint; the update's estimate counts by characters) and their rough price; no model call,
+nothing written.
+
+Output (contract C12, the placement record; replaces the old review's suggestions), one file
+``PLACEMENT_PATH`` with no edited copy (the owner's decisions live with the Outline tool)::
+
+    {"claims_seen": ["g-…", …],
+     "findings": [{run, request, page_id, unit: {ref, heading, parent, level}, whole,
+                   paragraphs: [n], blocks: ["p-…"], heading, target,
+                   near: {ref, heading, parent, level} | null, certainty, reason, problem}],
+     "runs": [{run, at, rebuild, batch, model, pages_due, suggestions_written,
+               requests: [{request, pages, answered, findings, usable, failed}]}],
+     "metadata": {stage, model, effort, config, git_commit, generated_at, sources: {plan,
+                  pages}, summary: {runs, findings, usable, claims_seen}}}
+
+Every run appends to ``runs`` and its findings to ``findings`` (a rebuild too: the record keeps
+every finding of every run); ``problem`` is "" for a usable finding. ``paragraphs`` and
+``blocks`` (the block ids of ``step_8_write_pages.paragraphs`` at the time of the run) are
+empty for a whole unit; ``near`` is ``null`` when the model named no unit of the target page.
+The file is written under its lock after a backup (``write_record``, which also writes a
+record made by hand with given claims, findings and run rows; a hand-made row whose findings are
+already in the suggestions file says ``suggestions_written: true``).
 """
 
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+import logging
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from step_5_same_complaint.claim_records import ClaimSources
-from step_9_review.inputs import REVIEW_CONFIG, ReviewInput, page_marks
-from step_9_review.parts import ReviewPass, ReviewPasses, batch_available, stored_passes
-from step_9_review.proposals import OPEN, PENDING, answer_schema, from_answer
+from step_8_write_pages.checks import cited_ids, strip_definitions
+from step_9_review.inputs import batch_available, effective_pages, effective_plan
+from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput
+from step_9_review.prompt import SCHEMA, SYSTEM, checked
+from step_9_review.suggest import write_suggestions
+from step_9_review.suggestions_file import SuggestionsFile
 from utils.config import LLM_CONFIG
 from utils.json_io import read_json_if_present
-from utils.llm_client import BatchRequest, LLMClient, _flatten
+from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
-from utils.paths import STEP_9, SUGGESTIONS, WIKI_PAGES, Artifact
-from utils.reconcile import load_previous, write_reconciled
+from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
+from utils.paths import PLACEMENT_PATH, SECTION_SUGGESTIONS_PATH, STEP_9, WIKI_PAGES, Artifact
+from utils.reconcile import guarded_write
 from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
-REFRESH_KEYS = ("page_marks",)
+STAGE = PLACEMENT_CONFIG["stage"]
+WRITTEN = "suggestions_written"
+NO_ANSWER = "no usable answer (the LLM failure log has the details)"
 
 
-def decided(suggestion: Mapping[str, Any]) -> bool:
-    """The owner acted on it (a status other than pending, or a corrected proposal)."""
-    return suggestion["status"] != PENDING or "edited_proposal" in suggestion
+def placement_usd(calls: int, input_tokens: int, batch: bool) -> float:
+    """The rough price of ``calls`` requests of ``input_tokens`` in all: output at the typical
+    figure per request (``update.estimate.output_tokens_per_call.placement``)."""
+    output = calls * ESTIMATE_CONFIG["output_tokens_per_call"]["placement"]
+    cost = usd(stage_model(STAGE), input_tokens, output)
+    return cost * ESTIMATE_CONFIG["batch_discount"] if batch else cost
 
 
-def with_marks(suggestions: Sequence[Mapping[str, Any]], statuses: Mapping[str, str],
-               current: Mapping[str, str]) -> list[dict[str, Any]]:
-    """The suggestions with ``page_marks`` recomputed for those still open (by their
-    effective status ``statuses``); decided ones carry no marks."""
-    out = []
-    for suggestion in suggestions:
-        status = statuses.get(suggestion["id"], suggestion["status"])
-        marks = page_marks(suggestion.get("raised_on") or {}, current) if status in OPEN else {}
-        out.append({**suggestion, "page_marks": marks})
-    return out
+def request_id(index: int) -> str:
+    return f"placement-{index + 1}"
 
 
-def _newer_input(original: Path, sources: Collection[Path]) -> bool:
-    newest = max(path.stat().st_mtime_ns for path in sources if path.is_file())
-    return not original.is_file() or original.stat().st_mtime_ns < newest
+class PlacementRun:
+    """One run of the check over the effective wiki and the step's record."""
 
-
-def over_budget(review_pass: ReviewPass, tokens: int) -> str | None:
-    """Why a pass's prompt cannot be sent (``None``: it fits the context window)."""
-    budget = REVIEW_CONFIG["context_window_tokens"] - REVIEW_CONFIG["max_output_tokens"]
-    if tokens <= budget:
-        return None
-    return (f"The review prompt of pass {review_pass.id} has {tokens} input tokens "
-            f"({len(review_pass.pages)} pages); with wiki_review.max_output_tokens="
-            f"{REVIEW_CONFIG['max_output_tokens']} the budget is {budget}, so it is "
-            f"{tokens - budget} tokens ({tokens / budget - 1:.1%}) too long. Nothing was sent "
-            "for this pass. A single page this long cannot be reviewed: trim its evidence or "
-            "split the page.")
-
-
-class ReviewRun:
-    """One run of step 9 over the current wiki and the suggestions already raised."""
-
-    def __init__(self, review: ReviewInput, artifact: Artifact, *, model: str, rebuild: bool,
-                 only: Collection[str] | None) -> None:
-        self.review = review
-        self.artifact = artifact
+    def __init__(self, wiki: PlacementInput, record: Mapping[str, Any], *, rebuild: bool) -> None:
+        self.wiki = wiki
+        self.record = record
+        self.seen = set(record.get("claims_seen") or [])
+        self.cited = {page_id: cited_ids(wiki.bodies[page_id]) for page_id in wiki.page_ids}
+        self.due = [page_id for page_id in wiki.page_ids
+                    if rebuild or not set(self.cited[page_id]) <= self.seen]
+        self.requests = wiki.requests(self.due)
         self.rebuild = rebuild
-        self.only = only
-        self.model = model
-        self.passes = ReviewPasses(review, model)
-        self.previous = {} if rebuild else load_previous(artifact)
-        original = read_json_if_present(artifact.original) or {}
-        self.stored = stored_passes(original.get("metadata"))
-        self.due = self.passes.due(self.stored, only, rebuild)
-        effective = read_json_if_present(artifact.edited) or original
-        self.current: list[dict[str, Any]] = list(effective.get("suggestions") or [])
-        self.statuses = {s["id"]: s["status"] for s in self.current}
 
-    def inputs(self, answered: Collection[str]) -> dict[str, Any]:
-        """``metadata.inputs`` after this run: the fingerprint of every pass whose answer is
-        current (answered now, or not due); with ``--only`` the other passes' stay as stored."""
-        passes = dict(self.stored) if self.only is not None else {}
-        due = {p.id for p in self.due}
-        for review_pass in self.passes.select(self.only):
-            if review_pass.id in answered or (review_pass.id not in due and self.stored.get(
-                    review_pass.id) == review_pass.fingerprint):
-                passes[review_pass.id] = review_pass.fingerprint
+    def batch_requests(self) -> list[BatchRequest]:
+        return [BatchRequest(request_id(index), SYSTEM, self.wiki.user(pages),
+                             task=f"placement:{index + 1}", response_schema=SCHEMA)
+                for index, pages in enumerate(self.requests)]
+
+    def estimate(self, count: TokenCounter) -> list[dict[str, Any]]:
+        return [{"request": index + 1, "pages": list(pages),
+                 "input_tokens": count(SYSTEM, self.wiki.user(pages))}
+                for index, pages in enumerate(self.requests)]
+
+    def outcome(self, answers: Mapping[str, Any], number: int, at: str, *, batch: bool,
+                model: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """The findings of the answered requests and the run's row; the claims of the pages
+        of every answered request join ``seen``."""
+        findings: list[dict[str, Any]] = []
+        rows = []
+        for index, pages in enumerate(self.requests):
+            row = {"request": index + 1, "pages": list(pages), "answered": False,
+                   "findings": 0, "usable": 0, "failed": ""}
+            answer = answers.get(request_id(index))
+            try:
+                found = None if answer is None else checked(self.wiki, pages, answer)
+            except (KeyError, TypeError, AttributeError) as error:
+                row["failed"] = f"the answer does not have the expected shape: {error!r}"
+                found = None
+            if found is None:
+                row["failed"] = row["failed"] or NO_ANSWER
             else:
-                passes.pop(review_pass.id, None)
-        return {"passes": passes}
+                findings += [{"run": number, "request": index + 1, **finding} for finding in found]
+                self.seen.update(claim for page_id in pages for claim in self.cited[page_id])
+                row.update(answered=True, findings=len(found),
+                           usable=sum(1 for finding in found if not finding["problem"]))
+            rows.append(row)
+        return findings, {"run": number, "at": at, "rebuild": self.rebuild, "batch": batch,
+                          "model": model, "pages_due": len(self.due), WRITTEN: False,
+                          "requests": rows}
 
-    @property
-    def unchanged(self) -> bool:
-        return bool(self.previous) and not self.due and self.inputs(()) == {"passes": self.stored}
 
-    @property
-    def carried(self) -> list[dict[str, Any]]:
-        """What the payload starts from: every suggestion of the step's last output (the
-        owner's statuses stay in the edited file); on a rebuild only the decided ones and,
-        with ``--only``, those of the other passes, as the owner left them."""
-        if self.rebuild:
-            return [s for s in self.current if decided(s)
-                    or (self.only is not None and s.get("raised_by") not in self.only)]
-        return list(self.previous.get("suggestions") or [])
+def write_record(path: Path, *, claims_seen: Collection[str], findings: Sequence[Mapping[str, Any]],
+                 runs: Sequence[Mapping[str, Any]], sources: Mapping[str, Path],
+                 model: str | None = None) -> Path | None:
+    """Write the step's record (the shape of the module docstring) with its metadata, under its
+    lock after a backup; returns the backup (``None``: there was no file). ``model``: the
+    stage's model by default. A run writes its record with it; so can a hand-made record."""
+    findings = list(findings)
+    payload = {"claims_seen": sorted(set(claims_seen)), "findings": findings, "runs": list(runs)}
+    payload["metadata"] = {
+        "stage": STAGE,
+        "model": model or stage_model(STAGE),
+        "effort": LLM_CONFIG["stages"][STAGE].get("thinking_param"),
+        "config": PLACEMENT_CONFIG,
+        "git_commit": git_commit(),
+        "generated_at": utc_now_z(),
+        "sources": {name: str(source) for name, source in sources.items()},
+        "summary": {"runs": len(payload["runs"]), "findings": len(findings),
+                    "usable": sum(1 for finding in findings if not finding["problem"]),
+                    "claims_seen": len(payload["claims_seen"])},
+    }
+    return guarded_write(path, payload, backup=True)
 
-    @property
-    def shown(self) -> list[dict[str, Any]]:
-        """What the passes are shown as already raised (each only those about its pages),
-        with the owner's statuses and corrections (never to be raised again)."""
-        if self.rebuild:
-            return self.carried
-        return self.current
 
-    def payload(self, new: Sequence[dict[str, Any]], metadata: Mapping[str, Any]) -> dict[str, Any]:
-        current = self.review.page_fingerprints()
-        suggestions = with_marks([*self.carried, *new], self.statuses, current)
-        return {"suggestions": suggestions, "metadata": {
-            **metadata,
-            "summary": {"suggestions": len(suggestions),
-                        "kinds": dict(Counter(s["kind"] for s in suggestions)),
-                        "new": len(new),
-                        "marked": sum(1 for s in suggestions if s["page_marks"])},
-        }}
+def _current(path: Path, sources: Sequence[Path]) -> bool:
+    """The record exists and is not older than anything the run read."""
+    newest = max(source.stat().st_mtime_ns for source in sources)
+    return path.is_file() and path.stat().st_mtime_ns >= newest
 
-    def metadata(self, input_tokens: int, answered: Collection[str], run: Mapping[str, Any]
-                 ) -> dict[str, Any]:
-        return {
-            "sources": {name: str(path) for name, path in self.review.sources.items()},
-            "inputs": self.inputs(answered),
-            "stage": REVIEW_CONFIG["stage"],
-            "model": self.model,
-            "effort": LLM_CONFIG["stages"][REVIEW_CONFIG["stage"]].get("thinking_param"),
-            "prompt_version": REVIEW_CONFIG["prompt_version"],
-            "config": REVIEW_CONFIG,
-            "git_commit": git_commit(),
-            "generated_at": utc_now_z(),
-            "input_tokens": input_tokens,
-            "run": dict(run),
-        }
 
-    def write(self, payload: dict[str, Any]) -> dict[str, Any]:
-        report = write_reconciled(self.artifact, payload, items_key="suggestions", id_key="id",
-                                  refresh_keys=REFRESH_KEYS, rebuild=self.rebuild)
-        return {"written": True, "backup": str(report.backup) if report.backup else None}
+class Writer:
+    """Writes a run's record and its suggestions in the safe order (see the module docstring)."""
+
+    def __init__(self, path: Path, suggestions_path: Path, pages_artifact: Artifact,
+                 sources: Mapping[str, Path], model: str, logger: logging.Logger) -> None:
+        self.path = path
+        self.suggestions_path = suggestions_path
+        self.pages_artifact = pages_artifact
+        self.sources = sources
+        self.model = model
+        self.logger = logger
+
+    def record(self, record: Mapping[str, Any]) -> Path | None:
+        return write_record(self.path, claims_seen=record["claims_seen"],
+                            findings=record["findings"], runs=record["runs"],
+                            sources=self.sources, model=self.model)
+
+    def suggestions(self, record: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+        """Write the findings of the run ``row`` into the suggestions file, then mark the row
+        and write the record again."""
+        pages, _ = effective_pages(self.pages_artifact)
+        bodies = {page_id: strip_definitions(page["body_md"])
+                  for page_id, page in (pages.get("pages") or {}).items()}
+        findings = [finding for finding in record["findings"] if finding["run"] == row["run"]]
+        checked_pages = [page_id for request in row["requests"] if request["answered"]
+                         for page_id in request["pages"]]
+        written = write_suggestions(self.suggestions_path, findings, checked_pages, bodies,
+                                    self.logger)
+        row[WRITTEN] = True
+        self.record(record)
+        return written
+
+    def earlier(self, record: dict[str, Any]) -> int:
+        """Write the findings of every earlier run whose row does not say they were written;
+        returns how many runs."""
+        pending = [row for row in record["runs"] if not row.get(WRITTEN)]
+        for row in pending:
+            self.logger.warning(f"The findings of run {row['run']} are not in the suggestions "
+                                "file yet: writing them now (no model call)")
+            self.suggestions(record, row)
+        return len(pending)
 
 
 def run(
     *,
-    artifact: Artifact = SUGGESTIONS,
+    path: Path = PLACEMENT_PATH,
+    suggestions_path: Path = SECTION_SUGGESTIONS_PATH,
     pages_artifact: Artifact = WIKI_PAGES,
-    sources: ClaimSources = ClaimSources(),
     plan_path: Path | None = None,
-    assignments_path: Path | None = None,
     rebuild: bool = False,
     estimate: bool = False,
-    only: Collection[str] | None = None,
     use_batch: bool = True,
     llm: LLMClient | None = None,
     count_tokens: TokenCounter | None = None,
 ) -> dict[str, Any]:
-    """Review the passes whose input changed; see the module docstring.
+    """Check the pages that are due; see the module docstring.
 
-    Inputs default to the effective pages, plan and assignments; ``sources``: the files the
-    claim records are joined from (default: the effective claims and entities, the audit and
-    the manual contradictions). ``estimate``: count
-    every pass's prompt, make no review call, write nothing; returns ``passes`` (``id``,
-    ``pages``, ``input_tokens``, ``due``), ``calls`` and ``input_tokens`` of the due ones and
-    ``batch``. ``only``: pass ids to run (others untouched; an unknown id raises
-    ``ValueError``). ``use_batch=False`` (``--sync``): one call at a time. ``llm`` defaults to
-    the ``wiki_review.stage`` client, ``count_tokens`` to the free counting endpoint. Returns
-    ``written``, ``calls``, ``input_tokens``, ``raised`` (new suggestions), ``dropped``,
-    ``suggestions`` (total), ``backup``, the review ``note``, ``passes`` and ``failed``.
+    Inputs default to the effective pages and plan. ``estimate``: no model call, nothing
+    written; returns ``estimate`` (``request``, ``pages``, ``input_tokens``), ``calls``,
+    ``pages_due``, ``input_tokens``, ``batch`` and ``usd``. ``use_batch=False`` (``--sync``):
+    one call per request. ``llm`` defaults to the stage's client, ``count_tokens`` (estimate
+    only) to the free counting endpoint. Returns ``pages_due``, ``calls``, ``batch``,
+    ``findings`` and ``usable`` (this run's), ``failed`` (request numbers), ``written``,
+    ``backup`` and, after model calls, ``suggestions`` (``suggest.write_suggestions``). A
+    suggestions file that cannot be read stops the run before any call (``SuggestionsError``).
     """
     logger = setup_step_logging(STEP_9)
-    review = ReviewInput.load(pages_artifact, sources, plan_path, assignments_path)
-    gaps = review.warn_about_gaps(logger)
-    stage = REVIEW_CONFIG["stage"]
-    model = llm.model if llm is not None else LLM_CONFIG["stages"][stage]["model"]
-    job = ReviewRun(review, artifact, model=model, rebuild=rebuild, only=only)
-    passes = job.passes
-    if passes.without_points:
-        logger.warning(f"{len(passes.without_points)} pages have no stored points (written "
-                       "before step 8 listed them) and are left out of the cross-page pass: "
-                       f"{passes.without_points}")
-    batch = use_batch and (llm.supports_batch() if llm is not None else batch_available())
-    count = count_tokens or AnthropicTokenCounter(model)
-    result = {"calls": 0, "raised": 0, "dropped": [], "input_tokens": 0, "backup": None,
-              "suggestions": len(job.current), "note": "", "passes": [], "failed": []}
+    pages, pages_path = effective_pages(pages_artifact)
+    plan, plan_path = effective_plan(plan_path)
+    sources = {"plan": plan_path, "pages": pages_path}
+    record = read_json_if_present(path) or {"claims_seen": [], "findings": [], "runs": []}
+    job = PlacementRun(PlacementInput(plan, pages.get("pages") or {}), record, rebuild=rebuild)
+    model = llm.model if llm is not None else stage_model(STAGE)
+    batch = use_batch and (llm.supports_batch() if llm is not None else batch_available(STAGE))
+    result: dict[str, Any] = {"pages_due": len(job.due), "calls": len(job.requests),
+                              "batch": batch, "model": model}
+    logger.info(f"{len(job.due)} of {len(job.wiki.page_ids)} written pages cite a claim the check "
+                f"has not seen{' (--rebuild: every page)' if rebuild else ''}: {job.due}; "
+                f"{len(job.requests)} requests")
     if estimate:
-        counted = passes.estimate(job.stored, job.shown, count, only=only, rebuild=rebuild,
-                                  batch=batch)
-        logger.info(f"Review estimate: {counted['calls']} of {len(passes.passes)} passes due, "
-                    f"{counted['input_tokens']} input tokens"
-                    f"{' at the batch price' if batch else ''}")
-        return {**result, **counted, "model": model, "written": False, "estimate": True}
-    run_info: dict[str, Any] = {"calls": 0, "raised": 0, "dropped": [], "note": "",
-                                "rebuild": rebuild, "only": list(only) if only else None,
-                                "batch": batch, "answered": 0, "passes": [],
-                                "without_points": passes.without_points, **gaps}
-    if not job.due:
-        if job.unchanged and not _newer_input(artifact.original, review.sources.values()):
-            logger.info(f"Wiki unchanged since the last review ({len(job.current)} suggestions); "
-                        "no call, nothing written")
-            return {**result, "written": False}
-        if job.unchanged:
-            meta = {**job.previous["metadata"], "generated_at": utc_now_z()}
-            logger.info("Wiki unchanged but an input file is newer; refreshing the file (no call)")
-        else:
-            meta = job.metadata(0, (), run_info)
-            logger.info("No review pass is due, but the passes changed; writing (no call)")
-        return {**result, **job.write(job.payload([], meta))}
-
-    rows: dict[str, dict[str, Any]] = {}
-    requests = []
-    for review_pass in job.due:
-        system, user = passes.prompt(review_pass, job.shown)
-        tokens = count(system, _flatten(user))
-        problem = over_budget(review_pass, tokens)
-        rows[review_pass.id] = {"id": review_pass.id, "pages": list(review_pass.pages),
-                                "input_tokens": tokens, "raised": 0, "dropped": [],
-                                "failed": problem, "note": ""}
-        logger.info(f"Review pass {review_pass.id}: {len(review_pass.pages)} pages, {tokens} "
-                    "input tokens")
-        if problem:
-            logger.error(problem)
-            continue
-        requests.append(BatchRequest(review_pass.id, system, user, task=f"review:{review_pass.id}",
-                                     response_schema=answer_schema(review_pass.scope.kinds)))
-    if requests:
-        llm = llm or LLMClient.for_stage(stage, logger=logger,
-                                         max_tokens=REVIEW_CONFIG["max_output_tokens"])
-        answers = ask_json(llm, requests, batch=batch, logger=logger)
-    else:
-        answers = {}
-
-    new: list[dict[str, Any]] = []
-    answered: list[str] = []
-    raised_at = utc_now_z()
-    for review_pass in job.due:
-        row = rows[review_pass.id]
-        if row["failed"]:
-            continue
-        if review_pass.id not in answers:
-            row["failed"] = "no usable answer (the LLM failure log has the details)"
-            continue
-        raw = answers[review_pass.id]
-        try:
-            kept, dropped = from_answer(raw, review, [*job.shown, *job.carried, *new],
-                                        raised_at=raised_at, raised_by=review_pass.id,
-                                        scope=review_pass.scope)
-        except ValueError as exc:
-            row["failed"] = str(exc)
-            continue
-        new.extend(kept)
-        answered.append(review_pass.id)
-        row.update(raised=len(kept), dropped=dropped, note=str(raw.get("note") or ""))
-        run_info["answered"] += len(raw.get("suggestions") or [])
-    failed = [pass_id for pass_id, row in rows.items() if row["failed"]]
-    for row in rows.values():
-        for line in row["dropped"]:
-            logger.info(f"Dropped suggestion of pass {row['id']} {line}")
-        if row["failed"]:
-            logger.warning(f"Review pass {row['id']} failed and will be asked again: {row['failed']}")
-    dropped_all = [f"{row['id']} {line}" for row in rows.values() for line in row["dropped"]]
-    note = " ".join(row["note"] for row in rows.values() if row["note"])
-    tokens = sum(rows[request.request_id]["input_tokens"] for request in requests)
-    run_info.update(calls=len(requests), raised=len(new), dropped=dropped_all, note=note,
-                    passes=list(rows.values()))
-    logger.info(f"Review: {len(requests)} calls, {len(new)} new suggestions, {len(dropped_all)} "
-                f"dropped, {len(failed)} passes failed")
-    payload = job.payload(new, job.metadata(tokens, answered, run_info))
-    written = job.write(payload)
-    return {**result, **written, "calls": len(requests), "raised": len(new),
-            "dropped": dropped_all, "input_tokens": tokens,
-            "suggestions": len(payload["suggestions"]), "note": note,
-            "passes": list(rows.values()), "failed": failed}
+        rows = job.estimate(count_tokens or AnthropicTokenCounter(model))
+        tokens = sum(row["input_tokens"] for row in rows)
+        price = placement_usd(len(rows), tokens, batch)
+        logger.info(f"Placement estimate: {len(rows)} requests for {len(job.due)} pages, {tokens} "
+                    f"input tokens, about ${price:.2f}{' at the batch price' if batch else ''}")
+        return {**result, "estimate": rows, "input_tokens": tokens, "usd": price,
+                "written": False}
+    writer = Writer(path, suggestions_path, pages_artifact, sources, model, logger)
+    caught_up = writer.earlier(record)
+    if not job.requests:
+        if _current(path, list(sources.values())):
+            logger.info("No page is due and the record is current; no call")
+            return {**result, "findings": 0, "usable": 0, "failed": [],
+                    "written": bool(caught_up), "backup": None}
+        logger.info("No page is due; the record is written again for its metadata (no call)")
+        backup = writer.record(record)
+        return {**result, "findings": 0, "usable": 0, "failed": [], "written": True,
+                "backup": str(backup) if backup else None}
+    SuggestionsFile(suggestions_path).groups()  # one the step could not write: before paying
+    llm = llm or LLMClient.for_stage(STAGE, logger=logger,
+                                     max_tokens=PLACEMENT_CONFIG["max_output_tokens"])
+    answers = ask_json(llm, job.batch_requests(), batch=batch, logger=logger, resumable=True)
+    number = len(record["runs"]) + 1
+    findings, row = job.outcome(answers, number, utc_now_z(), batch=batch, model=model)
+    for request in row["requests"]:
+        if request["failed"]:
+            logger.warning(f"Request {request['request']} ({request['pages']}) failed and "
+                           f"its pages are sent again next run: {request['failed']}")
+    result.update(findings=len(findings),
+                  usable=sum(1 for finding in findings if not finding["problem"]),
+                  failed=[r["request"] for r in row["requests"] if r["failed"]])
+    logger.info(f"Placement check: {len(job.requests)} requests, {result['findings']} "
+                f"findings ({result['usable']} usable), failed requests {result['failed']}")
+    record = {"claims_seen": sorted(job.seen), "findings": [*record["findings"], *findings],
+              "runs": [*record["runs"], row]}
+    backup = writer.record(record)
+    suggestions = writer.suggestions(record, row)
+    return {**result, "written": True, "backup": str(backup) if backup else None,
+            "suggestions": suggestions}
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Step 9: review the wiki in parts (C12).")
-    parser.add_argument("--rebuild", action="store_true",
-                        help="ask afresh: drop undecided suggestions, keep every decided one")
+    parser = argparse.ArgumentParser(
+        description="Step 9: check which sections and paragraphs sit on the wrong page.")
     parser.add_argument("--estimate", action="store_true",
-                        help="count every pass's prompt; no review call, nothing written")
+                        help="count the due requests and their price; no model call, nothing written")
+    parser.add_argument("--rebuild", action="store_true", help="send every page")
     parser.add_argument("--sync", action="store_true",
-                        help="call the passes one by one instead of through the batch API")
-    parser.add_argument("--only", nargs="+", metavar="PASS",
-                        help="run just these passes (a part's top node id, or 'cross')")
+                        help="call the requests one by one instead of through the batch API")
     args = parser.parse_args(argv)
-    run(rebuild=args.rebuild, estimate=args.estimate, only=args.only, use_batch=not args.sync)
+    run(rebuild=args.rebuild, estimate=args.estimate, use_batch=not args.sync)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """A page lists a name only when its text holds it (``step_8_write_pages.names_in_text``): the
 matcher, the front matter of step 8 (a written page, a kept page with no model call), step 10's
-language edit and an applied suggestion. Synthetic names only."""
+language edit and a section moved in the Outline tool. Synthetic names only."""
 
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ import pytest
 from step_8_write_pages.front_matter import page_entities
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus
 from step_8_write_pages.names_in_text import TextNames
+from step_8_write_pages.sections import LAST, Place
 from step_10_proofread.run import run as proofread_run
 from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import make_plan
-from tests.review_fixtures import FakeReviewer, ReviewWorkspace, corrector, sentence_a, valid_answers
+from tests.section_fixtures import SectionWorkspace, answer, request
+from tests.written_fixtures import WrittenWorkspace
 from utils.json_io import write_json_file
-from utils.paths import resolve
 
 PLAN = make_plan()  # page "agencies" is titled "כותרת agencies"
 
@@ -127,14 +128,14 @@ def rename_entity(ws: PagesWorkspace, entity_id: str, name: str) -> None:
 
 
 def test_a_language_edit_that_changes_the_names_changes_the_list(tmp_path: Path) -> None:
-    ws = ReviewWorkspace(tmp_path)
+    ws = WrittenWorkspace(tmp_path)
     rename_entity(ws, "e0001", "Clinica Sol")  # cited on costs (claims 1, 5, 9)
     assert ws.pages()["pages"]["costs"]["front_matter"]["entities"] == []
     lead = "פתיח קצר על הדף costs"
     edits = {"costs": [{"old": lead, "new": f"{lead} ועל Clinica Sol", "kind": "grammar",
                         "why": "reads better"}]}
     proofread_run(pages_artifact=ws.artifact, record_path=tmp_path / "proofread.json",
-                  sources=ws.sources, plan_path=resolve(ws.plan_artifact),
+                  sources=ws.sources, plan_path=ws.plan_path,
                   assignments_path=ws.assignments_path,
                   llm=FakeProofreader(lambda page_id, body: edits.get(page_id, [])))
     costs = ws.pages(edited=True)["pages"]["costs"]
@@ -142,13 +143,13 @@ def test_a_language_edit_that_changes_the_names_changes_the_list(tmp_path: Path)
     assert costs["front_matter"]["entities"] == ["Clinica Sol"]
 
 
-def test_an_applied_correction_lists_the_names_of_its_new_text(tmp_path: Path) -> None:
-    ws = ReviewWorkspace(tmp_path)
-    ws.review(FakeReviewer(valid_answers()))
-    claims = ws.claims()
-    claims[4]["entity_ids"], claims[4]["entity_names"] = ["e0009"], ["Clinica Sol"]  # on agencies
-    ws.write_claims(claims)
-    fixed = f"הטענה {IDS[4]} מספרת על Clinica Sol.[^{IDS[4]}]"
-    suggestion = next(s for s in ws.suggestions_payload()["suggestions"] if s["kind"] == "mistake")
-    ws.applier(FakeWriter("fake-apply", respond=corrector(sentence_a(IDS[4]), fixed))).apply(suggestion)
-    assert ws.effective_page("agencies")["front_matter"]["entities"] == ["Clinica Sol"]
+def test_a_moved_section_lists_its_names_on_the_page_it_reached(tmp_path: Path) -> None:
+    ws = SectionWorkspace(tmp_path)
+    (entity,) = ws.claims()[9]["entity_ids"]  # claim 9: the section «תשלומים» of costs
+    rename_entity(ws, entity, "Clinica Sol")
+    update = FakeWriter("fake-update", respond=lambda s, u, t: {**answer(s, u, t), "no_change": False})
+    ws.run(llm=FakeWriter(respond=answer), update_llm=update)  # the pages catch up
+    ws.edit_page("costs", "משפט על תשלומים.", "משפט על תשלומים אצל Clinica Sol.")
+    assert ws.pages(edited=True)["pages"]["hospital"]["front_matter"]["entities"] == []
+    ws.move(request("costs", "תשלומים", "hospital", Place(LAST)))
+    assert ws.pages(edited=True)["pages"]["hospital"]["front_matter"]["entities"] == ["Clinica Sol"]

@@ -16,7 +16,6 @@ from step_3_extract.short_ids import allocate_short_id, short_ids
 from step_5_same_complaint.claim_records import (
     RECORD_KEYS,
     ClaimSources,
-    add_manual_contradiction,
     load_claim_records,
     people,
 )
@@ -230,23 +229,16 @@ def test_counters_are_made_mutual_and_never_point_at_a_missing_record(tmp_path: 
     }
 
 
-def test_manual_pairs_are_added_once_and_join_the_counters(tmp_path: Path) -> None:
+def test_manual_pairs_join_the_counters(tmp_path: Path) -> None:
     sources = _write(tmp_path, [_claim("a", counters=["b"]), _claim("b"), _claim("c")])
-    assert add_manual_contradiction(_sha("c"), _sha("a"), sources.contradictions) is True
-    assert add_manual_contradiction(_sha("a"), _sha("c"), sources.contradictions) is False
-    assert add_manual_contradiction(_sha("b"), "g-notthere", sources.contradictions) is True
-    payload = json.loads(sources.contradictions.read_text(encoding="utf-8"))
-    expected = [sorted([_sha("a"), _sha("c")]), sorted([_sha("b"), "g-notthere"])]
-    assert payload["pairs"] == sorted(expected)
-    assert payload["metadata"]["pair_count"] == 2
+    pairs = [sorted([_sha("a"), _sha("c")]), sorted([_sha("b"), "g-notthere"])]
+    write_json_file({"pairs": pairs, "metadata": {"pair_count": 2}}, sources.contradictions)
     loaded = load_claim_records(sources)
     assert {r["claim_id"]: r["contradicts"] for r in loaded} == {
         "a": sorted([_sha("b"), _sha("c")]),
         "b": [_sha("a")],  # the pair with a short id no record has is ignored
         "c": [_sha("a")],
     }
-    with pytest.raises(ValueError, match="itself"):
-        add_manual_contradiction(_sha("a"), _sha("a"), sources.contradictions)
     write_json_file({"pairs": [["only-one"]]}, sources.contradictions)
     with pytest.raises(ValueError, match="manual contradictions"):
         load_claim_records(sources)

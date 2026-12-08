@@ -1,6 +1,7 @@
 """The update run's driver on a synthetic pipeline (fake steps, estimates and server; no API call):
 C13 files and state, review stops, paid stops, resume, ``--plan``, failures, refusals, the
-re-run after applied suggestions, and a second identical export."""
+re-run after the owner's changes at the placement check's stop, and a second identical
+export."""
 
 from __future__ import annotations
 
@@ -236,7 +237,34 @@ def test_the_lease_names_the_running_step(world: World) -> None:
     assert StepLease(world.paths.lease).current() is None
 
 
-def test_after_applied_suggestions_7_and_8_run_again_before_the_site(world: World) -> None:
+def test_the_stop_after_step_9_names_the_outline_tool(world: World) -> None:
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_8)
+    outcome = world.run(pay=PAID_STEPS)
+    assert outcome.status == STOPPED and world.calls == UPDATE_ORDER[:-2]
+    assert world.state()["update"]["stopped"]["step"] == STEP_9
+    assert "python -m review_tool --tool outline" in outcome.message
+    assert UPDATE_CONFIG["review_hints"]["outline"] in outcome.message
+
+
+def test_a_step_9_run_that_writes_no_suggestion_does_not_stop(world: World) -> None:
+    world.shows_nothing_new = {STEP_9}  # its record changed, the suggested moves did not
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_8)
+    assert world.run(pay=PAID_STEPS).status == COMPLETED
+    assert world.calls == UPDATE_ORDER
+
+
+def test_after_moves_at_the_outline_only_proofreading_and_the_site_run(world: World) -> None:
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
+    # A move writes the assignments' edited file, then the pages (``SectionStore``).
+    world.write_json(world.node("assignments").edited, {"items": ["moved"], "metadata": {}})
+    world.write_json(world.node("pages").original, {"items": ["moved"], "metadata": {}})
+    world.calls.clear()
+    assert run_to_the_end(world, pay=PAID_STEPS) == []
+    # step 9 is not asked again (no new claim); proofreading reads the moved text
+    assert world.calls == [STEP_10, STEP_11]
+
+
+def test_after_a_plan_edit_7_and_8_run_again_before_the_site(world: World) -> None:
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
     assert world.calls == UPDATE_ORDER[:-2]
     world.write_json(world.node("plan").edited, {"pages": {"new": {}}, "tree": [], "labels": {}})
@@ -288,7 +316,7 @@ def test_the_pipeline_walks_the_same_registry(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(Step, "run_function", fake_run_function)
     pipeline.run(use_batch=True)
-    # every step but the proofreading, which waits for the owner's decisions on the suggestions
+    # every step but the proofreading, which waits for the owner's moves in the Outline tool
     assert [key for key, _ in called] == [step.key for step in SERVED_STEPS.steps
                                           if step.key != STEP_10]
     assert dict(called)[STEP_3] == {"use_batch": True} and dict(called)[STEP_4] == {}
@@ -313,5 +341,7 @@ def test_through_the_plan_step_is_refused(world: World) -> None:
 
 def test_every_review_point_names_a_served_tool_with_a_hint() -> None:
     tools = {step.spec.review_tool for step in SERVED_STEPS.steps} - {None}
-    assert tools == {"threads", "pii", "entities", "plan", "withheld", "suggestions"}
+    assert tools == {"threads", "pii", "entities", "plan", "withheld", "outline"}
     assert tools <= {spec.name for spec in TOOL_SPECS} and tools <= set(UPDATE_CONFIG["review_hints"])
+    assert "suggestions" not in {spec.name for spec in TOOL_SPECS}  # the old review's tool is gone
+    assert set(UPDATE_CONFIG["review_hints"]) <= tools

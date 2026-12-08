@@ -252,7 +252,7 @@ def test_rerun_on_unchanged_inputs_writes_nothing(tmp_path: Path) -> None:
     second = run_site(tmp_path, plan, _pages(plan))
     assert (second["written"], second["removed"]) == ([], [])
     inputs = ("plan.json", "wiki_pages.json", "claims.json", "entities.json", "audit.json", "threads.json",
-              "chat_export.json", "classified.json", "assignments.json", "suggestions.json", "proofread.json")
+              "chat_export.json", "classified.json", "assignments.json", "placement.json", "section_moves.json", "proofread.json")
     changed = [path for path in files if path.name not in inputs]
     assert all(path.stat().st_mtime_ns == stamps[path] for path in changed)
 
