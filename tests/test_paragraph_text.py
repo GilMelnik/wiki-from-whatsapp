@@ -20,6 +20,7 @@ from step_8_write_pages.sections import (
     UnitRef,
     find_unit,
     inserted,
+    strip_marks,
     unit_text,
 )
 
@@ -48,11 +49,18 @@ def test_a_units_own_text_is_cut_into_blocks_at_empty_lines() -> None:
         "טקסט א1."]
 
 
-def test_a_block_is_named_by_the_sha1_of_its_text() -> None:
+def test_a_block_is_named_by_the_sha1_of_its_words() -> None:
     text = "לפני הרשימה:"
     assert block_id(text) == "p-" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
     assert _ids("א")[1] == block_id(text)
     assert block_id(text + " ") != block_id(text)
+    assert block_id("לפני הרשימה.") != block_id(text)
+    # the marks are not part of the id: it stays when a move takes some of them out
+    a, b = "[^g-0000000a]", "[^g-0000000b]"
+    marked = f"משפט.{a}{b} ועוד אחד {b}. ושלישי.{a}"
+    assert block_id(marked) == block_id("משפט. ועוד אחד. ושלישי.")
+    for gone in ({"g-0000000a"}, {"g-0000000b"}):
+        assert block_id(strip_marks(marked, gone)[0]) == block_id(marked)
 
 
 def test_a_run_of_blocks_is_found_only_as_written_next_to_each_other() -> None:
@@ -83,7 +91,12 @@ def test_a_paragraph_that_is_all_of_a_units_text_is_refused() -> None:
 
 
 @pytest.mark.parametrize(("heading", "why"), [
-    ("  ", "needs a heading"), ("שורה\nשנייה", "line break"), ("## כותרת", "a #"),
+    ("  ", "needs a heading"), ("\u200b\u200f\ufeff", "at least one letter or digit"),
+    ("\u200f - \u200f", "at least one letter or digit"),
+    ("שורה\nשנייה", "line break"), ("שורה\u2028שנייה", "line break"),
+    ("שורה\u2029שנייה", "line break"), ("שורה\x85שנייה", "line break"),
+    ("שורה\x0bשנייה", "line break"), ("שורה\x0cשנייה", "line break"),
+    ("שורה\x1cשנייה", "line break"), ("שורה\x1eשנייה", "line break"), ("## כותרת", "a #"),
     ("כותרת[^g-0000000a]", "reference mark"), ("ראו [[costs|עלויות]]", "wiki link"),
 ])
 def test_a_heading_is_one_line_of_plain_text(heading: str, why: str) -> None:

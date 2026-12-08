@@ -105,7 +105,8 @@ class MoveRefused(Exception):
 class MoveRequest:
     """Move ``unit`` of page ``source`` to page ``target`` at ``place``; no place: cut.
     ``paragraph``: move only that paragraph of the unit's own text, as a new unit under its
-    heading."""
+    heading (a cut of a paragraph takes it off the source; its heading is checked but not used,
+    as no text reaches the target)."""
 
     source: str
     unit: UnitRef

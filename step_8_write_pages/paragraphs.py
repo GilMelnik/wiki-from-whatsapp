@@ -2,17 +2,26 @@
 
 Pure text work beside ``step_8_write_pages.sections``. A unit's OWN TEXT is the text under its
 heading line before the next heading line of any level (its first ``###`` or ``####``), or
-before its end. Its BLOCKS are the pieces of that text that empty lines separate (an empty
-line inside a fenced code block separates nothing). A block is named by its ID: ``p-`` and the
-first 16 hex digits of the sha1 of its text as written (its lines joined by ``\\n``, without
-the empty lines around it; ``block_id``). A PARAGRAPH is one block, or a run of neighbouring
-blocks of one unit's own text (a sentence that introduces a list, with the list), named by its
-blocks' ids in order. A paragraph named for one text can therefore never take another: when the
-unit's own text no longer holds those blocks, next to each other and in that order, exactly
-once, it is not found.
+before its end. Its BLOCKS are the pieces of that text between BLANK lines: lines that are
+empty or hold only white space (outside a fenced code block; inside one no line separates).
+A block's text runs from the start of its first non-blank line (that line's indentation kept)
+to the end of its last non-blank line (trailing spaces kept, the newline not), its lines as
+written in between.
+
+A block is named by its ID (``block_id``): ``p-`` and the first 16 hex digits of the sha1 of
+its text with its reference marks taken out as a move takes them out (``sections.
+without_marks``), so a block keeps its id when a move elsewhere takes one of its marks. Read the
+ids from the Outline tool's ``GET /api/outline/unit`` or make them with ``block_id`` over
+``own_blocks``; do not work them out by hand. A PARAGRAPH is one block, or a run of
+neighbouring blocks of one unit's own text (a sentence that introduces a list, with the list),
+named by its blocks' ids in order. It is found only when the unit's own text holds blocks with
+those ids next to each other, in that order, exactly once; so a request can never take a
+paragraph whose words differ from the ones it was made for. Its marks may differ; what a move
+then does with them is in its plan, whose digest the owner previewed and the store checks.
 
 A paragraph that moves gets a heading (``Paragraph.heading``): one line of plain text, trimmed,
-without ``#``, a reference mark or a wiki link (``checked_heading``). On the target it is a new
+with at least one letter or digit, without ``#``, a reference mark or a wiki link
+(``checked_heading``). On the target it is a new
 unit with that heading over the paragraph's blocks as written; where it goes and at which level
 is the ``Place`` of a unit move. ``taken`` is what any move takes off the source, a unit or a
 paragraph: the text as it arrives, its level, its heading and the source body without it.
@@ -23,6 +32,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from step_8_write_pages.checks import CITATION
 from step_8_write_pages.sections import (
     FENCE,
     TOP,
@@ -32,6 +42,7 @@ from step_8_write_pages.sections import (
     joined,
     subsections,
     unit_text,
+    without_marks,
     without_unit,
 )
 
@@ -40,16 +51,19 @@ _ID_DIGITS = 16
 
 
 def block_id(text: str) -> str:
-    """The id of a block whose text is ``text`` (see the module docstring)."""
-    return _ID_PREFIX + hashlib.sha1(text.encode("utf-8")).hexdigest()[:_ID_DIGITS]
+    """The id of a block whose text is ``text``: the sha1 of the text without its reference
+    marks (see the module docstring)."""
+    words = without_marks(text, CITATION.findall(text))
+    return _ID_PREFIX + hashlib.sha1(words.encode("utf-8")).hexdigest()[:_ID_DIGITS]
 
 
 def checked_heading(text: str) -> str:
     """``text`` trimmed, when it can be a heading (``SectionError`` saying why otherwise)."""
     heading = text.strip()
-    if not heading:
-        raise SectionError("the paragraph needs a heading: type one")
-    for found, why in (("\n" in heading or "\r" in heading, "a line break"),
+    if not any(char.isalnum() for char in heading):
+        raise SectionError("the paragraph needs a heading with at least one letter or digit: "
+                           "type one")
+    for found, why in ((len(heading.splitlines()) > 1, "a line break"),
                        ("#" in heading, "a #"),
                        ("[^" in heading, "a reference mark"),
                        ("[[" in heading or "]]" in heading, "a wiki link")):

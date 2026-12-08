@@ -236,7 +236,7 @@ class SentenceChange:
     unreferenced: bool
 
 
-def _without_marks(text: str, gone: Collection[str]) -> str:
+def without_marks(text: str, gone: Collection[str]) -> str:
     """``text`` without the marks of ``gone`` (and the spaces right before such a mark, unless
     a word follows it); every word stays."""
 
@@ -262,6 +262,6 @@ def strip_marks(body: str, claims: Collection[str]) -> tuple[str, list[SentenceC
             if not gone.intersection(CITATION.findall(piece)):
                 continue
             before = piece.strip()
-            after = _without_marks(before, gone)
+            after = without_marks(before, gone)
             changes.append(SentenceChange(before, after, not CITATION.search(after)))
-    return _without_marks(body, gone), changes
+    return without_marks(body, gone), changes
