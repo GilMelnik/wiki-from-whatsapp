@@ -5,7 +5,8 @@ import { shownPages } from "./outline.js";
 // The list column of the Outline tool: a switch between the suggested moves and the pages at
 // its top (remembered in the browser), then the rows of the chosen view in the shared
 // ItemList. Suggestions: by group in file order (the group's title and how many wait as the
-// heading), the waiting ones first, the others folded under one row per group. Pages: the
+// heading), the waiting ones first, the others folded under one row per group (opened with a
+// click; j / k pass over it). Pages: the
 // plan's pages under their categories, each with its size and how many suggestions name it.
 
 const VIEWS = [
@@ -85,11 +86,12 @@ function PageRow({ page }) {
 }
 
 /** The list column: `view` and its rows; `onSelect(key)` for a suggestion row (or a fold
- *  row), `onPage(id)` for a page. */
-export function OutlineList({ view, onView, suggestions, rows, selectedKey, onSelect, pages, pageId, onPage, query, onQuery }) {
+ *  row), `onPage(id)` for a page; `busy`: a move or a dismissal is on its way, nothing in the
+ *  list can be chosen meanwhile. */
+export function OutlineList({ view, onView, suggestions, rows, selectedKey, onSelect, pages, pageId, onPage, query, onQuery, busy }) {
   const shown = view === PAGES_VIEW ? shownPages(pages, { query }) : [];
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className={`flex min-h-0 flex-1 flex-col ${busy ? "pointer-events-none opacity-60" : ""}`} aria-busy={busy}>
       <div className="shrink-0 space-y-2 border-b border-slate-200 p-2">
         <ViewSwitch view={view} waiting={suggestions?.counts?.waiting ?? 0} onView={onView} />
         {view === PAGES_VIEW && (
@@ -116,5 +118,15 @@ function SuggestionsList({ suggestions, rows, selectedKey, onSelect }) {
     );
   }
   if (!suggestions?.exists) return <p className="p-6 text-center text-sm text-slate-500">No suggested moves: the file of suggestions does not exist.</p>;
-  return <ItemList items={rows} getKey={(row) => row.key} selectedKey={selectedKey} onSelect={onSelect} sectionOf={(row) => row.section} renderItem={(row) => <SuggestionRow row={row} />} />;
+  return (
+    <ItemList
+      items={rows}
+      getKey={(row) => row.key}
+      selectedKey={selectedKey}
+      onSelect={onSelect}
+      sectionOf={(row) => row.section}
+      stepsOver={(row) => row.kind === "fold"}
+      renderItem={(row) => <SuggestionRow row={row} />}
+    />
+  );
 }

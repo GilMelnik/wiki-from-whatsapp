@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { formatCount } from "./format.js";
+import { steppedIndex } from "./listSteps.js";
 import { useShortcuts } from "./useShortcuts.js";
 
 // The selectable list of the `list` column.
@@ -11,6 +12,7 @@ import { useShortcuts } from "./useShortcuts.js";
 //     header={<SortMenu />}                    // optional: a strip above the rows
 //     prevKey={queue.prev_id} nextKey={queue.next_id}  // optional: neighbours off this page
 //     sectionOf={(claim) => claim.status_name} // optional: a heading wherever it changes
+//     stepsOver={(row) => row.kind === "fold"}  // optional: rows j / k and the arrows pass over
 //     renderItem={(claim, { selected }) => <ClaimRow claim={claim} />}
 //   />
 //
@@ -20,6 +22,7 @@ import { useShortcuts } from "./useShortcuts.js";
 // has the focus (elsewhere they keep scrolling). The selected row is kept in view. In a
 // server-paged list, `prevKey` / `nextKey` (the selected item's neighbours in the whole
 // queue) let j / k step over the page edge; see usePagedSelection for following the page.
+// Rows `stepsOver` names (a row that opens or folds others) are reached by a click only.
 
 const ARROW_STEPS = { ArrowDown: 1, ArrowUp: -1 };
 
@@ -34,6 +37,7 @@ export function ItemList({
   prevKey = null,
   nextKey = null,
   sectionOf,
+  stepsOver,
 }) {
   const listRef = useRef(null);
   const selectedRef = useRef(null);
@@ -41,10 +45,12 @@ export function ItemList({
   const partial = total !== undefined && total !== items.length;
 
   const move = (step) => {
-    if (items.length === 0) return;
-    if (index !== -1 && index + step < 0 && prevKey) return onSelect(prevKey);
-    if (index !== -1 && index + step >= items.length && nextKey) return onSelect(nextKey);
-    const target = index === -1 ? 0 : Math.min(items.length - 1, Math.max(0, index + step));
+    const target = steppedIndex(items.length, index, step, (at) => Boolean(stepsOver?.(items[at])));
+    if (target === -1) return;
+    if (target === "before" || target === "after") {
+      const beyond = target === "before" ? prevKey : nextKey;
+      return onSelect(beyond ?? getKey(items[index]));
+    }
     onSelect(getKey(items[target]));
   };
   useShortcuts([
