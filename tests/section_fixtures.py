@@ -90,6 +90,19 @@ class SectionWorkspace(PagesWorkspace):
         digest = self.mover().plan(move).digest
         return self.store().store(move, digest, accept_problems=accept_problems)
 
+    def files(self, log: bool = True) -> dict[str, bytes | None]:
+        """The bytes of every file a move writes (``None``: missing), by name; ``log``: with
+        the moves' log."""
+        paths = (self.artifact.original, self.artifact.edited, self.assignments_path,
+                 self.assignments_artifact.edited, *((self.moves_path,) if log else ()))
+        return {path.name: path.read_bytes() if path.is_file() else None for path in paths}
+
+    def assert_kept_by_step_8(self) -> None:
+        """Step 8's estimate keeps every page, and its run makes no call and writes nothing."""
+        assert self.step_8(estimate=True)["modes"] == {"keep": 4}
+        result = self.step_8()
+        assert result["calls"] == [] and result["written"] is False
+
     def effective_assignments(self) -> dict[str, Any]:
         return read_json_file(resolve(self.assignments_artifact))
 

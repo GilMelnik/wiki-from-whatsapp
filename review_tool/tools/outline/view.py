@@ -5,7 +5,8 @@ whether step 8 would keep the page as it is (a page that is due cannot take part
 Built from one snapshot of the files (``step_8_write_pages.section_move.Wiki``) and step 8's
 decision per page (``SectionMover.runner``); the text is the EFFECTIVE page (the owner's
 edited copy when there is one). Words are those a reader sees (``checks.prose_words``),
-claims the distinct claims the text cites.
+claims the distinct claims the text cites. A section's paragraphs are the blocks of its own
+text (``step_8_write_pages.paragraphs``), each with the id a paragraph move names it by.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Any
 
 from step_6_plan.model import find_node, iter_nodes
 from step_8_write_pages.checks import cited_ids, prose_words, strip_definitions
+from step_8_write_pages.paragraphs import own_blocks, own_end
 from step_8_write_pages.run import Job
 from step_8_write_pages.section_move import KEEP, Wiki
 from step_8_write_pages.sections import (
@@ -74,14 +76,20 @@ class OutlineView:
 
     def unit(self, page_id: str, heading: str | None, parent: str | None) -> dict[str, Any]:
         """The text of one unit (``heading`` ``None``: the page's lead) as markdown, with its
-        counts; ``KeyError`` for a page with no text, ``SectionError`` for a unit it lacks."""
+        counts, its ``paragraphs`` (``{id, text, words, claims}``) and ``after`` (its text after
+        its own text); ``KeyError`` for a page with no text, ``SectionError`` for a unit it
+        lacks."""
         body = self.body(page_id)
         if body is None:
             raise KeyError(page_id)
         if heading is None:
             text = body[:lead_end(body)]
             return {"page_id": page_id, "heading": None, "parent": None, "level": 0,
-                    "text": text, **counts(text)}
+                    "text": text, **counts(text), "paragraphs": [], "after": ""}
         section = find_unit(body, UnitRef(heading, parent))
-        text = unit_text(body, section)
-        return {**_section(body, section), "page_id": page_id, "text": text}
+        paragraphs = [{"id": block.id, "text": block.text, **counts(block.text)}
+                      for block in own_blocks(body, section)]
+        after = body[own_end(body, section):section.end].strip("\n")
+        return {**_section(body, section), "page_id": page_id,
+                "text": unit_text(body, section), "paragraphs": paragraphs,
+                "after": after and after + "\n"}
