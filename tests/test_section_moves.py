@@ -26,23 +26,10 @@ def ws(tmp_path: Path) -> SectionWorkspace:
     return SectionWorkspace(tmp_path)
 
 
-def _files(ws: SectionWorkspace, log: bool = True) -> dict[str, bytes | None]:
-    paths = (ws.artifact.original, ws.artifact.edited, ws.assignments_path,
-             ws.assignments_artifact.edited, *((ws.moves_path,) if log else ()))
-    return {path.name: path.read_bytes() if path.is_file() else None for path in paths}
-
-
-def _kept_by_step_8(ws: SectionWorkspace) -> None:
-    """Step 8's estimate keeps every page, and its run makes no call and writes nothing."""
-    assert ws.step_8(estimate=True)["modes"] == {"keep": 4}
-    result = ws.step_8()
-    assert result["calls"] == [] and result["written"] is False
-
-
 def test_the_preview_shows_the_move_and_stores_nothing(ws: SectionWorkspace) -> None:
-    before = _files(ws)
+    before = ws.files()
     plan = ws.mover().plan(request("agencies", CHOICE, "clinics", Place("last")))
-    assert _files(ws) == before
+    assert ws.files() == before
     assert plan.claims == [IDS[4], IDS[8]]
     assert [p["claims"] for p in plan.points] == [[IDS[4]], [IDS[8]]]
     # the link to the target became its text; the link to another page stayed
@@ -84,7 +71,7 @@ def test_a_stored_move_keeps_both_pages_and_leaves_nothing_to_ask(ws: SectionWor
     assert ws.pages()["metadata"]["pages"]["agencies"]["report"]["final_problems"] == []
     assert set(result["backups"]) == {"assignments", "pages"}
     assert result["backups"]["assignments"] is None  # there was no edited file before
-    _kept_by_step_8(ws)
+    ws.assert_kept_by_step_8()
     assert not ws.step_7_asks() & {IDS[4], IDS[8]}
     log = read_json_file(ws.moves_path)["moves"]
     assert [entry["claims"] for entry in log] == [[IDS[4], IDS[8]]]
@@ -106,7 +93,7 @@ def test_a_sub_section_moves_to_each_place(ws: SectionWorkspace, place: Place, l
     assert f"{level} שאלות לסוכנות\n\nמשפט על שאלות.[^{IDS[8]}]" in body
     assert parent is None or body.index(f"## {parent}") < body.index("### שאלות לסוכנות")
     assert "שאלות לסוכנות" not in ws.pages()["pages"]["agencies"]["body_md"]
-    _kept_by_step_8(ws)
+    ws.assert_kept_by_step_8()
 
 
 def test_after_a_sub_section_it_stays_one(ws: SectionWorkspace) -> None:
@@ -119,15 +106,15 @@ def test_after_a_sub_section_it_stays_one(ws: SectionWorkspace) -> None:
 def test_undo_puts_every_file_back_byte_for_byte(ws: SectionWorkspace) -> None:
     # claim 4 is main on agencies and only mentioned on costs: the move makes it main on
     # agencies alone; the undo must give costs its mention back, nothing more
-    before = _files(ws, log=False)
+    before = ws.files(log=False)
     stored = ws.move(request("costs", "מחירים", "agencies", Place("last")))
     assert stored["claims"] == [IDS[5], IDS[4]]
     assert ws.effective_assignments()["assignments"][IDS[4]]["pages"] == ["agencies"]
     entry = ws.store().undo(stored["id"])
     assert entry["undone"]
-    assert _files(ws, log=False) == before
+    assert ws.files(log=False) == before
     assert read_json_file(ws.moves_path)["moves"][0]["undone"]
-    _kept_by_step_8(ws)
+    ws.assert_kept_by_step_8()
     with pytest.raises(MoveRefused, match="there is none"):
         ws.store().undo(stored["id"])
 
@@ -135,11 +122,11 @@ def test_undo_puts_every_file_back_byte_for_byte(ws: SectionWorkspace) -> None:
 def test_undo_with_an_owner_edited_copy_and_a_sub_section_with_its_own_headings(
         ws: SectionWorkspace) -> None:
     ws.edit_page("agencies", "משפט על שאלות.", "משפט על שאלות.\n\n#### פרט\n\nעוד פרט.")
-    before = _files(ws, log=False)
+    before = ws.files(log=False)
     stored = ws.move(request("agencies", "שאלות לסוכנות", "costs", Place("last"), parent=CHOICE))
     assert "## שאלות לסוכנות" in ws.pages(edited=True)["pages"]["costs"]["body_md"]
     ws.store().undo(stored["id"])
-    assert _files(ws, log=False) == before
+    assert ws.files(log=False) == before
 
 
 def test_only_the_last_move_is_undone_and_only_while_its_files_are_unchanged(
@@ -162,12 +149,12 @@ def test_only_the_last_move_is_undone_and_only_while_its_files_are_unchanged(
 
 
 def test_undo_of_a_cut(ws: SectionWorkspace) -> None:
-    before = _files(ws, log=False)
+    before = ws.files(log=False)
     stored = ws.move(request("costs", "תשלומים", "clinics", None))
     assert stored["cut"]
     ws.store().undo(stored["id"])
-    assert _files(ws, log=False) == before
-    _kept_by_step_8(ws)
+    assert ws.files(log=False) == before
+    ws.assert_kept_by_step_8()
 
 
 def test_the_stored_move_is_the_previewed_one(ws: SectionWorkspace) -> None:
@@ -175,10 +162,10 @@ def test_the_stored_move_is_the_previewed_one(ws: SectionWorkspace) -> None:
     digest = ws.mover().plan(move).digest
     assert ws.mover().plan(move).digest == digest  # the same files, the same plan
     ws.edit_page("agencies", "סיכום של הבחירה", "סיכום מתוקן של הבחירה")
-    before = _files(ws)
+    before = ws.files()
     with pytest.raises(MoveRefused, match="changed since the preview; preview again"):
         ws.store().store(move, digest)
-    assert _files(ws) == before
+    assert ws.files() == before
 
 
 def test_a_point_with_moved_and_staying_claims_is_split(ws: SectionWorkspace) -> None:
@@ -197,7 +184,7 @@ def test_a_point_with_moved_and_staying_claims_is_split(ws: SectionWorkspace) ->
     assert pages["hospital"]["points"][-2:] == [
         {"kind": "common_view", "statement": "נקודה משותפת", "claims": [IDS[4]]},
         {"kind": "fact", "statement": "נקודה", "claims": [IDS[8]]}]
-    _kept_by_step_8(ws)
+    ws.assert_kept_by_step_8()
 
 
 def test_the_owners_edits_are_the_text_that_moves_and_none_is_lost(ws: SectionWorkspace) -> None:
@@ -214,7 +201,7 @@ def test_the_owners_edits_are_the_text_that_moves_and_none_is_lost(ws: SectionWo
     assert ws.pages(edited=True)["pages"]["hospital"]["body_md"] == body_of("hospital").replace(
         "משפט על לידה.", "משפט מתוקן על לידה.")
     assert ws.pages()["pages"]["hospital"]["body_md"] == body_of("hospital")
-    _kept_by_step_8(ws)
+    ws.assert_kept_by_step_8()
 
 
 def test_proofread_sentences_stay_proofread_on_the_target(ws: SectionWorkspace) -> None:
@@ -231,7 +218,7 @@ def test_proofread_sentences_stay_proofread_on_the_target(ws: SectionWorkspace) 
     carried = pages["hospital"]["language_edits"][SENTENCES]
     assert fingerprint(f"משפט על שאלות.[^{IDS[8]}]") in carried and "x" in carried
     assert fingerprint("## שאלות לסוכנות") not in carried  # the heading changed level
-    _kept_by_step_8(ws)
+    ws.assert_kept_by_step_8()
 
 
 def test_cut_assigns_the_claims_and_leaves_the_target_to_step_8(ws: SectionWorkspace) -> None:
@@ -251,7 +238,7 @@ def test_a_contradicting_claim_on_a_third_page_is_refreshed(ws: SectionWorkspace
     plan = ws.mover().plan(request("clinics", "בדיקות", "agencies", Place("last")))
     assert plan.claims == [IDS[6]] and plan.others == ["hospital"]
     ws.store().store(plan.request, plan.digest)
-    _kept_by_step_8(ws)
+    ws.assert_kept_by_step_8()
 
 
 def test_moves_that_cannot_be_made_are_refused(ws: SectionWorkspace) -> None:
@@ -281,11 +268,11 @@ def test_a_move_with_a_new_problem_is_stored_only_when_accepted(
 
     monkeypatch.setattr(section_move, "problems", with_one_more)
     move = request("agencies", "שאלות לסוכנות", "costs", Place("last"), parent=CHOICE)
-    before = _files(ws)
+    before = ws.files()
     digest = ws.mover().plan(move).digest
     with pytest.raises(MoveRefused, match="new problems.*a made-up problem"):
         ws.store().store(move, digest)
-    assert _files(ws) == before
+    assert ws.files() == before
     result = ws.store().store(move, digest, accept_problems=True)
     assert result["new_problems"] == {"costs": ["a made-up problem"]}
     assert read_json_file(ws.moves_path)["moves"][0]["accepted_problems"] == {

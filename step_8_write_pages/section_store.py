@@ -24,8 +24,9 @@ put back from their backups. Each stored move is added to ``SECTION_MOVES_PATH``
                 sentences: {page_id, changed, unreferenced},
                 backups: {name: path | null}, written: {name: {path, sha1 | null}}, undone?}]}
 
-(``id``: 1, 2, … in the order stored; ids, headings, counts and file names; no text of the
-pages). ``undo(move_id)`` puts the files of the LAST move that is not undone back exactly as
+(``id``: 1, 2, … in the order stored; ``request``: ``MoveRequest.as_dict``, with the
+``paragraph`` (its block ids and new heading, ``null`` for a unit; left out by moves stored
+before paragraphs could move); ids, headings, counts and file names; no text of the pages). ``undo(move_id)`` puts the files of the LAST move that is not undone back exactly as
 they were before it: only when ``move_id`` names
 that move and every file it wrote still has the sha1 it had as written (and the pages' edited
 copy, when the move found none, is still missing); each file is restored
@@ -121,7 +122,7 @@ class SectionStore:
                      "written": written}
             log["moves"].append(entry)
             write_json_file(log, self.moves_path)
-        self.logger.info(f"Moved {request.unit.describe()} from {request.source} to "
+        self.logger.info(f"Moved {request.describe()} from {request.source} to "
                          f"{request.target}{' (cut)' if request.cut else ''}: claims "
                          f"{plan.claims}, other pages refreshed {plan.others}, backups {backups}")
         return {**plan.summary(), "id": entry["id"], "at": entry["at"],

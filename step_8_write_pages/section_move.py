@@ -19,6 +19,13 @@ What moves (``MoveRequest``; the text work is ``step_8_write_pages.sections``):
   with no mark at all, for the owner to edit by hand after the move (step 8's checks do not
   require a mark on every sentence).
 
+A PARAGRAPH of a unit's own text moves the same way (``MoveRequest.paragraph``; the text work
+is ``step_8_write_pages.paragraphs``): its blocks leave the unit, and on the target they are a
+new unit under the heading the request carries, at its place. Everything above and below holds
+for it as for a unit: the same code works out both (``paragraphs.taken`` says what leaves). A
+paragraph that is no longer the text named, that is not in one unit's own text, or that is all
+of a unit's text (move the whole section instead) is refused.
+
 ``cut`` (no place): the same on the source and in the assignments, but no text and no point
 reaches the target: its next step-8 run writes it (or updates it) with the claims, a paid
 call that is the point of a cut (the flow that writes a new page from cut sections).
@@ -61,6 +68,7 @@ from step_5_same_complaint.withhold import REASON as WITHHELD
 from step_8_write_pages.checks import SENTENCES, cited_ids, problems, rules_for, sentences
 from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, Corpus, PageContext
 from step_8_write_pages.names_in_text import link_text
+from step_8_write_pages.paragraphs import Paragraph, taken
 from step_8_write_pages.points import LeftOut, Point
 from step_8_write_pages.run import WRITE_CONFIG, Job, PagesRun
 from step_8_write_pages.sections import (
@@ -75,10 +83,7 @@ from step_8_write_pages.sections import (
     find_unit,
     inserted,
     strip_marks,
-    subsections,
-    unit_text,
     unlinked,
-    without_unit,
 )
 from step_8_write_pages.writer import current_text, text_report
 from utils.config import LLM_CONFIG
@@ -98,16 +103,26 @@ class MoveRefused(Exception):
 
 @dataclass(frozen=True)
 class MoveRequest:
-    """Move ``unit`` of page ``source`` to page ``target`` at ``place``; no place: cut."""
+    """Move ``unit`` of page ``source`` to page ``target`` at ``place``; no place: cut.
+    ``paragraph``: move only that paragraph of the unit's own text, as a new unit under its
+    heading."""
 
     source: str
     unit: UnitRef
     target: str
     place: Place | None = None
+    paragraph: Paragraph | None = None
 
     @property
     def cut(self) -> bool:
         return self.place is None
+
+    def describe(self) -> str:
+        """What moves, in English, for the log."""
+        if self.paragraph is None:
+            return self.unit.describe()
+        return (f"a paragraph of {len(self.paragraph.blocks)} block(s) of {self.unit.describe()} "
+                f"as «{self.paragraph.heading}»")
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -318,12 +333,12 @@ class _Move:
         self._require()
         source = current_text(wiki.page(request.source))
         old_source = self.old_jobs[request.source].context
-        unit = find_unit(source["body"], request.unit)
-        raw = unit_text(source["body"], unit)
+        part = taken(source["body"], find_unit(source["body"], request.unit), request.paragraph)
+        raw = part.text
         claims = [sid for sid in cited_ids(raw) if sid in old_source.ids]
         main = {record["id"] for record in old_source.records
                 if record["role"] == MAIN and record["id"] in claims}
-        rest, changes = strip_marks(without_unit(source["body"], unit), claims)
+        rest, changes = strip_marks(part.rest, claims)
         stay, go, split = self._split(source["points"], main)
         left = _checked_left_out(source["left_out"])
         new_source = {"body": rest, "points": stay,
@@ -337,9 +352,9 @@ class _Move:
             target = current_text(wiki.page(request.target))
             text, count = unlinked(raw, request.target,
                                    lambda link: link_text(link, corpus.plan))
-            body, moved = inserted(target["body"], text, unit.level,
-                                   bool(subsections(source["body"], unit)), request.place)
-            arrival = self._arrival(target["body"], request.place, unit.heading)
+            body, moved = inserted(target["body"], text, part.level, part.has_subsections,
+                                   request.place)
+            arrival = self._arrival(target["body"], request.place, part.heading)
             try:
                 find_unit(body, arrival)
             except SectionError as exc:
@@ -376,7 +391,9 @@ class _Move:
         report = {"calls": 0, "first_problems": [], "final_problems": new, "repairs": [],
                   **text_report(after, rules, job.context),
                   MOVE_MODE: {"source": request.source, "target": request.target,
-                              "unit": asdict(request.unit), "cut": request.cut}}
+                              "unit": asdict(request.unit), "cut": request.cut,
+                              "paragraph": (None if request.paragraph is None
+                                            else asdict(request.paragraph))}}
         plan.states[page_id] = {**job.state, "mode": MOVE_MODE, "report": report}
         plan.items[page_id] = run.item(
             job, body=after["body"], questions=before["questions"],
