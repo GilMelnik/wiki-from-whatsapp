@@ -7,8 +7,9 @@ import { countsText, LEAD, paragraphRuns, readsByParagraph, splitMarks, unitKey 
 // The Pages view's main panel: one page's outline alone (its lead and its ## / ### sections
 // with their words and claims). A section that holds a waiting suggestion is marked, with a
 // button that opens the suggestion. Tap a section to read it: its paragraphs, a suggested one
-// highlighted where it stands; "Move this paragraph…" or "Move the whole section…" opens the
-// move panel with empty controls (the same panel as a suggestion's).
+// highlighted where it stands; "Move this paragraph…" (the paragraph named by its block id, so
+// a reload finds the same one) or "Move the whole section…" opens the move panel with empty
+// controls (the same panel as a suggestion's).
 
 function MarkButtons({ marks, onOpen }) {
   return marks.map((mark) => (
@@ -43,7 +44,7 @@ function Paragraphs({ unit, page, titles, marks, suggested, onMove, onOpen }) {
           {rows.map(({ paragraph, index }) => (
             <div key={paragraph.id + index}>
               <Markdown text={paragraph.text} titles={titles} marks={marks} />
-              <button type="button" className="btn btn-sm btn-quiet mt-1" disabled={page.due} onClick={() => onMove(index)}>
+              <button type="button" className="btn btn-sm btn-quiet mt-1" disabled={page.due} onClick={() => onMove(paragraph.id)}>
                 Move this paragraph…
               </button>
             </div>
@@ -73,7 +74,7 @@ function Reader({ page, unit, section, titles, marks, onMove, onOpen }) {
       <PanelState loading={text.loading} error={text.error} hasData={Boolean(text.data)} onRetry={text.reload}>
         {text.data &&
           (byParagraph ? (
-            <Paragraphs unit={text.data} page={page} titles={titles} marks={marks} suggested={split.paragraph} onMove={(index) => onMove({ ...source, paragraph: index })} onOpen={onOpen} />
+            <Paragraphs unit={text.data} page={page} titles={titles} marks={marks} suggested={split.paragraph} onMove={(blockId) => onMove({ ...source, paragraph: blockId })} onOpen={onOpen} />
           ) : (
             <Markdown text={text.data.text} titles={titles} marks={marks} />
           ))}

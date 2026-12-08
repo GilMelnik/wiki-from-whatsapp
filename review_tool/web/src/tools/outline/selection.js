@@ -8,6 +8,9 @@ import { countText, formatCount } from "@shell";
 export const SUGGESTIONS_VIEW = "suggestions";
 export const PAGES_VIEW = "pages";
 export const WAITING = "waiting";
+// The two screens of a phone: the list, or the one item chosen.
+export const LIST_SCREEN = "list";
+export const DETAIL_SCREEN = "detail";
 const FOLD_PREFIX = "fold:";
 
 /** The key of one suggested move (one per item: a unit, or a paragraph of one). */
@@ -114,4 +117,15 @@ export function pageMarkCount(page) {
 export function pageSizeText(page) {
   if (!page.written) return "Not written yet";
   return `${countText(page.sections.length, "section")} · ${countText(page.words, "word")}`;
+}
+
+/**
+ * The screen a phone shows: the chosen item only while it still exists. A remembered
+ * suggestion gone from the file, or a page gone from the plan (merged, deleted, renamed),
+ * falls back to the list; so does a page view before the pages are read.
+ */
+export function shownScreen({ screen, view, suggestions, selectedKey, pages, pageId }) {
+  if (screen !== DETAIL_SCREEN) return LIST_SCREEN;
+  if (view === SUGGESTIONS_VIEW) return selectedKey && !findItem(suggestions, selectedKey) ? LIST_SCREEN : DETAIL_SCREEN;
+  return pages.some((page) => page.id === pageId) ? DETAIL_SCREEN : LIST_SCREEN;
 }

@@ -5,7 +5,21 @@ import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
 import { OutlineList } from "./OutlineList.jsx";
 import { suggestionCounts, TOOL_ID } from "./outline.js";
 import { PageOutline } from "./PageOutline.jsx";
-import { findItem, foldOf, initialView, itemKey, nextAfterDecision, PAGES_VIEW, SUGGESTIONS_VIEW, suggestionRows, toggledFolds, waitingCount, waitingNeighbour } from "./selection.js";
+import {
+  DETAIL_SCREEN,
+  findItem,
+  foldOf,
+  initialView,
+  itemKey,
+  LIST_SCREEN,
+  nextAfterDecision,
+  shownScreen,
+  SUGGESTIONS_VIEW,
+  suggestionRows,
+  toggledFolds,
+  waitingCount,
+  waitingNeighbour,
+} from "./selection.js";
 import { UndoDialog } from "./UndoDialog.jsx";
 
 // Outline: the written wiki as every page's headings, and the suggested moves of its sections
@@ -22,8 +36,6 @@ import { UndoDialog } from "./UndoDialog.jsx";
 // list and the chosen item are two screens, with a way back.
 
 const NARROW_QUERY = "(max-width: 767px)";
-const LIST_SCREEN = "list";
-const DETAIL_SCREEN = "detail";
 
 function useNarrow() {
   const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW_QUERY).matches ?? false);
@@ -37,7 +49,7 @@ function useNarrow() {
   return narrow;
 }
 
-function LastMove({ move, onUndo, onClose }) {
+function LastMove({ move, busy, onUndo, onClose }) {
   return (
     <div className="note note-success m-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <span>
@@ -52,7 +64,7 @@ function LastMove({ move, onUndo, onClose }) {
         {move.cut ? " (cut)" : ""}.
       </span>
       <span className="flex gap-2">
-        <button type="button" className="btn btn-sm" onClick={onUndo}>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={onUndo}>
           Undo this move
         </button>
         <button type="button" className="btn btn-sm btn-quiet" onClick={onClose}>
@@ -108,6 +120,8 @@ function OutlineTool({ tool }) {
   const [query, setQuery] = useState("");
   const [hiddenMove, setHiddenMove] = useState(null);
   const [undoing, setUndoing] = useState(false);
+  // A move or a dismissal on its way: the owner stays where they pressed it until it is done.
+  const [busy, setBusy] = useState(false);
 
   const view = storedView ?? (data ? initialView(suggestions) : SUGGESTIONS_VIEW);
   // On a desktop the first waiting suggestion shows until the owner chooses one.
@@ -116,6 +130,7 @@ function OutlineTool({ tool }) {
   const lastMove = data?.last_move ?? null;
 
   const showItem = (key) => {
+    if (busy) return;
     setSelectedKey(key);
     setScreen(DETAIL_SCREEN);
   };
@@ -125,11 +140,16 @@ function OutlineTool({ tool }) {
     else showItem(key);
   };
   const onPage = (id) => {
+    if (busy) return;
     setPageId(id);
     setFreeMove(null);
     setScreen(DETAIL_SCREEN);
   };
+  const onView = (next) => {
+    if (!busy) setView(next);
+  };
   const openSuggestion = (item) => {
+    if (busy) return;
     setView(SUGGESTIONS_VIEW);
     showItem(itemKey(item));
   };
@@ -142,6 +162,7 @@ function OutlineTool({ tool }) {
     else setFreeMove(null);
   };
   const onDecide = async (route, item) => {
+    setBusy(true);
     try {
       const fresh = await api.post(`/suggestions/${route}`, { page_id: item.page_id, heading: item.heading, parent: item.parent ?? null, blocks: item.blocks ?? null });
       outline.setData(fresh);
@@ -149,6 +170,8 @@ function OutlineTool({ tool }) {
       if (route === "dismiss") setSelectedKey(nextAfterDecision(fresh.suggestions, itemKey(item)));
     } catch (error) {
       toast.error(error);
+    } finally {
+      setBusy(false);
     }
   };
   const onUndo = async () => {
@@ -168,32 +191,49 @@ function OutlineTool({ tool }) {
     onPrevious: () => showItem(waitingNeighbour(suggestions, entry.key, -1)),
     onNext: () => showItem(waitingNeighbour(suggestions, entry.key, 1)),
   };
-  const shared = { pages, titles, marks, onMoved };
+  const shared = { pages, titles, marks, onMoved, busy, onBusy: setBusy };
 
   let main;
   const page = pages.find((item) => item.id === pageId) ?? null;
-  if (!data) main = <PanelState loading={outline.loading} error={outline.error} onRetry={outline.reload} />;
+  if (!data) {
+    main = (
+      <Panel title="Outline" actions={toList}>
+        <PanelState loading={outline.loading} error={outline.error} onRetry={outline.reload} />
+      </Panel>
+    );
+  }
   else if (view === SUGGESTIONS_VIEW) {
     if (!entry) main = <SuggestionsOverview suggestions={suggestions} back={toList} onOpen={showItem} />;
     else if (entry.item.state === "waiting") {
       main = <MovePanel key={entry.key} source={entry.item} suggestion={entry.item} group={entry.group} nav={nav} back={toList} onDismiss={(item) => onDecide("dismiss", item)} {...shared} />;
-    } else main = <DecidedSuggestion entry={entry} titles={titles} nav={nav} back={toList} onRestore={(item) => onDecide("restore", item)} />;
+    } else main = <DecidedSuggestion entry={entry} titles={titles} nav={nav} back={toList} busy={busy} onRestore={(item) => onDecide("restore", item)} />;
   } else if (page && freeMove?.page_id === page.id) {
     const back = (
       <button type="button" className="btn btn-sm" onClick={() => setFreeMove(null)}>
         ‹ The page
       </button>
     );
-    main = <MovePanel key={JSON.stringify(freeMove)} source={freeMove} startParagraph={freeMove.paragraph} back={back} {...shared} />;
+    const gone = () => {
+      setFreeMove(null);
+      toast.info("That paragraph is no longer in its section: choose it again on the page.");
+    };
+    main = <MovePanel key={JSON.stringify(freeMove)} source={freeMove} startBlock={freeMove.paragraph ?? null} onGone={gone} back={back} {...shared} />;
   } else if (page) {
     main = <PageOutline page={page} titles={titles} marks={marks} back={toList} onMove={setFreeMove} onOpen={openSuggestion} />;
-  } else main = <PanelState empty emptyText="Choose a page in the list." />;
+  } else {
+    main = (
+      <Panel title="Pages" actions={toList}>
+        <PanelState empty emptyText="Choose a page in the list." />
+      </Panel>
+    );
+  }
 
   const list = (
     <PanelState loading={outline.loading} error={outline.error} hasData={Boolean(data)} onRetry={outline.reload}>
       <OutlineList
         view={view}
-        onView={setView}
+        onView={onView}
+        busy={busy}
         suggestions={suggestions}
         rows={suggestionRows(suggestions, openFolds)}
         selectedKey={selectedKey}
@@ -208,7 +248,7 @@ function OutlineTool({ tool }) {
   );
   const shown = (
     <div className="flex min-h-0 flex-1 flex-col">
-      {lastMove && lastMove.id !== hiddenMove && <LastMove move={lastMove} onUndo={() => setUndoing(true)} onClose={() => setHiddenMove(lastMove.id)} />}
+      {lastMove && lastMove.id !== hiddenMove && <LastMove move={lastMove} busy={busy} onUndo={() => setUndoing(true)} onClose={() => setHiddenMove(lastMove.id)} />}
       {main}
     </div>
   );
@@ -228,7 +268,7 @@ function OutlineTool({ tool }) {
   return (
     <>
       {narrow ? (
-        <Layout toolId={tool.id} toolbar={toolbar} main={screen === DETAIL_SCREEN ? shown : list} />
+        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId }) === DETAIL_SCREEN ? shown : list} />
       ) : (
         <Layout toolId={tool.id} toolbar={toolbar} list={list} main={shown} listWidth={{ initial: 340 }} />
       )}

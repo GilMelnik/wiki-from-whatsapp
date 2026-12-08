@@ -12,6 +12,7 @@ import {
   nextAfterDecision,
   pageMarkCount,
   pageSizeText,
+  shownScreen,
   suggestionRows,
   toggledFolds,
   waitingNeighbour,
@@ -146,4 +147,16 @@ test("unchanged parts are folded to their headings; the legend counts what shows
   const target = [{ kind: "arrives", text: `## ד\n\n${marked("U", "קישור")} ${marked("U", "עוד")}` }];
   assert.deepEqual(legendCounts({ a: parts, b: target }), { leaves: 1, arrives: 1, loses: 1, bare: 0, unlinked: 2 });
   assert.deepEqual(legendCounts(null), { leaves: 0, arrives: 0, loses: 0, bare: 0, unlinked: 0 });
+});
+
+test("a phone shows the chosen item only while it still exists, else the list", () => {
+  const pages = [{ id: "a" }];
+  const base = { screen: "detail", suggestions: SUGGESTIONS, pages };
+  assert.equal(shownScreen({ ...base, view: "pages", pageId: "a" }), "detail");
+  assert.equal(shownScreen({ ...base, view: "pages", pageId: "merged-away" }), "list");
+  assert.equal(shownScreen({ ...base, view: "pages", pageId: "a", pages: [] }), "list");
+  assert.equal(shownScreen({ ...base, view: "suggestions", selectedKey: key("ב") }), "detail");
+  assert.equal(shownScreen({ ...base, view: "suggestions", selectedKey: key("gone") }), "list");
+  assert.equal(shownScreen({ ...base, view: "suggestions", selectedKey: null }), "detail"); // the overview
+  assert.equal(shownScreen({ ...base, screen: "list", view: "pages", pageId: "a" }), "list");
 });
