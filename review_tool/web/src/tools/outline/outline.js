@@ -97,8 +97,8 @@ export function reverseBody(reverse) {
   return { source: reverse.source, heading: reverse.unit.heading, parent: reverse.unit.parent, target: reverse.target, place: reverse.place };
 }
 
-/** The lines that say what a preview will do, in English. */
-export function previewLines(plan) {
+/** The lines that say what a preview will do, in English (`titles`: page id → title). */
+export function previewLines(plan, titles = {}) {
   const dropped = plan.sentences.filter((change) => change.after === null).length;
   const changed = plan.sentences.length - dropped;
   const lines = [`${countText(plan.claims.length, "claim")} and ${countText(plan.points.length, "point")} move with the section.`];
@@ -107,7 +107,7 @@ export function previewLines(plan) {
   }
   if (plan.split_points.length) lines.push(`${countText(plan.split_points.length, "point")} with claims on both sides: each page keeps its own share of it.`);
   if (plan.unlinked) lines.push(`${countText(plan.unlinked, "link")} to the target page became plain text.`);
-  if (plan.others.length) lines.push(`Other pages that mention a claim that moves keep their text: ${plan.others.join(", ")}.`);
+  if (plan.others.length) lines.push(`Other pages that mention a claim that moves keep their text: ${plan.others.map((id) => titles[id] ?? id).join(", ")}.`);
   if (plan.cut) lines.push("Cut: the text goes nowhere; step 8 writes the target page with these claims (a paid call).");
   return lines;
 }

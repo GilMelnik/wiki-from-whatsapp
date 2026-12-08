@@ -62,9 +62,12 @@ export function ChooseDialog({ open, unit, pages, suggestion, onClose, onPreview
               }}
             >
               <Bidi className="block text-base">{page.title}</Bidi>
-              <span className="text-xs text-slate-500">
-                {page.path.join(" › ")} · {countsText(page)}
-                {page.due ? " · due for step 8" : ""}
+              <span className="flex flex-wrap gap-x-2 text-xs text-slate-500">
+                <Bidi>{page.path.join(" › ")}</Bidi>
+                <span>
+                  {countsText(page)}
+                  {page.due ? " · due for step 8" : ""}
+                </span>
               </span>
             </button>
           </li>
@@ -150,7 +153,7 @@ export function PreviewDialog({ preview, titles, onClose, onMove }) {
           From <Bidi className="font-semibold">{titles[body.source] ?? body.source}</Bidi> to <Bidi className="font-semibold">{target.title}</Bidi>
         </p>
         <ul className="list-disc space-y-1 ps-5">
-          {previewLines(plan).map((line) => (
+          {previewLines(plan, titles).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
@@ -164,10 +167,12 @@ export function PreviewDialog({ preview, titles, onClose, onMove }) {
             <p className="section-title">Sentences outside the section</p>
             {plan.sentences.map((change) => (
               <div key={change.before} className="space-y-1">
-                <Bidi as="p" className="text-rose-700 line-through decoration-rose-400">
-                  {change.before}
-                </Bidi>
-                {change.after !== null ? <Bidi as="p" className="text-emerald-700">{change.after}</Bidi> : <p className="text-xs text-slate-500">dropped</p>}
+                <Markdown text={change.before} titles={titles} className="text-rose-700 line-through decoration-rose-400" />
+                {change.after !== null ? (
+                  <Markdown text={change.after} titles={titles} className="text-emerald-700" />
+                ) : (
+                  <p className="text-xs text-slate-500">dropped</p>
+                )}
               </div>
             ))}
           </section>

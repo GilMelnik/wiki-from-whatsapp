@@ -27,10 +27,11 @@ function Inline({ text, titles, marks }) {
   });
 }
 
-/** The markdown `text` rendered right to left; `marks`: show the reference marks (small). */
-export function Markdown({ text, titles = {}, marks = true }) {
+/** The markdown `text` rendered right to left; `marks`: show the reference marks (small);
+ *  `className`: the text's colour (and any other look). */
+export function Markdown({ text, titles = {}, marks = true, className = "text-slate-900" }) {
   return (
-    <div dir="rtl" lang="he" className="space-y-3 text-[17px] leading-8 text-slate-900">
+    <div dir="rtl" lang="he" className={`space-y-3 text-[17px] leading-8 ${className}`}>
       {blocks(text).map((block, index) => {
         if (block.type === "heading") {
           return (

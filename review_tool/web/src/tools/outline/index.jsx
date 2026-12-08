@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Bidi, createApi, formatCount, Layout, PanelState, useResource, useStoredState, useToast } from "@shell";
+import { Bidi, countText, createApi, formatCount, Layout, PanelState, useResource, useStoredState, useToast } from "@shell";
 import { Markdown } from "./Markdown.jsx";
 import { ChooseDialog, PreviewDialog } from "./MoveDialogs.jsx";
 import { countsText, isMarked, LEAD, outlineRows, reverseBody, shownPages, TOOL_ID, unitKey } from "./outline.js";
@@ -18,8 +18,8 @@ const api = createApi(TOOL_ID);
 function MarkBadges({ marks }) {
   return marks.map((mark) => (
     <span key={mark.group_id + mark.target_page_id} className="badge badge-amber whitespace-normal text-start">
-      Suggested: move to <Bidi>{mark.target_title ?? mark.target_page_id}</Bidi>
-      {mark.note ? ` · ${mark.note}` : ""}
+      Suggested: move to&nbsp;<Bidi>{mark.target_title ?? mark.target_page_id}</Bidi>
+      {mark.note && <span>&nbsp;· {mark.note}</span>}
     </span>
   ));
 }
@@ -175,7 +175,7 @@ function OutlineTool({ tool }) {
         Reference marks
       </label>
       <span className="text-xs text-slate-500">
-        {formatCount(pages.length)} pages · {formatCount(outline.data?.moves ?? 0)} moves stored
+        {countText(pages.length, "page")} · {countText(outline.data?.moves ?? 0, "move")} stored
       </span>
     </>
   );
