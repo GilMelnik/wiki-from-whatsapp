@@ -40,7 +40,12 @@ preview, an undo of a move that is not the last or whose files changed since) �
 English; a page or unit the outline does not have → 404; the files locked by another writer →
 423; while a step rewrites the pages or the assignments the frame answers 423 to every write.
 The move takes the file locks itself (``SectionStore``), so no ``StoreHandle.mutate`` is held
-here; the outline reloads when any file it reads changed.
+here; the outline reloads when any file it reads changed. A preview is worked out on the
+outline's snapshot of the files (``OutlineView``: the wiki read and what step 8 would do per
+page, neither changed by a plan), so ``watched`` must name every file a move reads (the
+toolset passes them all); a file changed since makes the snapshot load again first. The stored
+move is planned again by the store on the files as they are then, under its locks, and must
+come out as the previewed one (its digest).
 """
 
 from __future__ import annotations
@@ -234,12 +239,11 @@ class OutlineTool:
             raise HTTPException(status_code=404, detail=exc.args[0]) from exc
 
     def preview(self, body: MoveBody) -> dict[str, Any]:
+        view = self._get()
         with _as_http_errors():
-            mover = self.mover()
-            wiki = mover.load()
-            plan = mover.plan(body.request(), wiki)
+            plan = self.mover().plan(body.request(), view.wiki, view.jobs)
         try:
-            marked = highlights(plan, wiki.corpus.plan)
+            marked = highlights(plan, view.plan)
         except ValueError as exc:
             logger.error(f"The highlights of the move of {plan.request.describe()} could not be "
                          f"worked out: {exc}")

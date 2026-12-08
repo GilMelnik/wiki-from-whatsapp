@@ -258,12 +258,15 @@ class SectionMover:
                        only=None, logger=self.logger)
         return run, {job.page_id: job for job in run.plan()}
 
-    def plan(self, request: MoveRequest, wiki: Wiki | None = None) -> MovePlan:
+    def plan(self, request: MoveRequest, wiki: Wiki | None = None,
+             jobs: Mapping[str, Job] | None = None) -> MovePlan:
         """Work the move out on ``wiki`` (default: the files now); ``MoveRefused`` when it
-        cannot be made. Stores nothing."""
+        cannot be made. Stores nothing. ``jobs``: what step 8 would do per page on ``wiki``
+        (``runner(wiki, wiki.corpus)[1]``), when the caller already has it for that very
+        snapshot; worked out here otherwise. Neither is changed."""
         wiki = wiki or self.load()
         try:
-            return _Move(self, wiki, request).plan()
+            return _Move(self, wiki, request, jobs).plan()
         except SectionError as exc:
             raise MoveRefused(exc.args[0]) from exc
 
@@ -271,12 +274,13 @@ class SectionMover:
 class _Move:
     """One move worked out on one snapshot of the files."""
 
-    def __init__(self, mover: SectionMover, wiki: Wiki, request: MoveRequest) -> None:
+    def __init__(self, mover: SectionMover, wiki: Wiki, request: MoveRequest,
+                 jobs: Mapping[str, Job] | None = None) -> None:
         self.mover = mover
         self.wiki = wiki
         self.request = request
         self.plan_pages = wiki.corpus.plan["pages"]
-        self.old_run, self.old_jobs = mover.runner(wiki, wiki.corpus)
+        self.old_jobs = mover.runner(wiki, wiki.corpus)[1] if jobs is None else jobs
 
     def _require(self) -> None:
         request = self.request

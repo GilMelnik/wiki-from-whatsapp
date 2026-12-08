@@ -36,6 +36,7 @@ class Setup:
         ))
         tool = OutlineTool(graph.files(*OutlineTool.READS), self.suggestions, ws.moves_path,
                            mover=ws.mover)
+        self.tool = tool
         self.client = TestClient(build_app(root, specs=(tool.spec,), graph=graph), base_url=BASE_URL)
 
     def get(self, path: str, status: int = 200, **params: Any) -> Any:

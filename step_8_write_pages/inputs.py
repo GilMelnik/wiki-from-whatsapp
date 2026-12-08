@@ -41,7 +41,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from step_7_assign.rules import claims_on_page
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_6_plan.model import find_node, validation_errors, PlanError
 from step_5_same_complaint.release import withheld_ids
@@ -140,6 +139,7 @@ class Corpus:
     skipped: list[str] = field(default_factory=list)
     withheld: frozenset[str] = frozenset()
     entity_names: dict[str, list[str]] = field(default_factory=dict)
+    _built: tuple[Any, ...] | None = field(default=None, init=False, repr=False, compare=False)
 
     @classmethod
     def load(cls, sources: ClaimSources = ClaimSources(), plan_path: Path | None = None,
@@ -161,13 +161,31 @@ class Corpus:
 
     @property
     def as_of(self) -> str:
-        return max((claim["last_date"] for claim in self.claims.values()), default="")
+        return self._index()[2]
+
+    def _index(self) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]], str]:
+        """The placed assignment records, by page the short ids on it in C6 order (as
+        ``step_7_assign.rules.claims_on_page`` lists them) and the newest ``last_date``,
+        worked out once: again only when the claims, the assignments or the withheld set is
+        replaced by another object (``replace`` makes a new corpus). The corpus's dicts are
+        not changed in place once it is loaded."""
+        key = (self.claims, self.assignments, self.withheld)
+        built = self._built
+        if built is None or any(old is not new for old, new in zip(built[0], key)):
+            placed = {sid: rec for sid, rec in self.assignments.items()
+                      if sid in self.claims and sid not in self.withheld}
+            on_page: dict[str, list[str]] = {}
+            for sid, rec in placed.items():
+                for page_id in dict.fromkeys(rec["pages"]):
+                    on_page.setdefault(page_id, []).append(sid)
+            as_of = max((claim["last_date"] for claim in self.claims.values()), default="")
+            built = self._built = (key, placed, on_page, as_of)
+        return built[1], built[2], built[3]
 
     def placed(self) -> dict[str, dict[str, Any]]:
         """Assignment records of current claims only (stale ids in C8 and withheld claims are
         ignored)."""
-        return {sid: rec for sid, rec in self.assignments.items()
-                if sid in self.claims and sid not in self.withheld}
+        return dict(self._index()[0])
 
     def _assigned_page(self, short_id: str) -> str | None:
         record = self.assignments.get(short_id)
@@ -199,7 +217,7 @@ class Corpus:
 
     def page_claims(self, page_id: str) -> list[str]:
         """The short ids of the claims on the page (main and mention), in C6 order."""
-        return claims_on_page(self.placed(), page_id)
+        return list(self._index()[1].get(page_id, ()))
 
     def catalogue(self) -> str:
         """Every page (``id | title | description``) and label (``label:id | title | kind``)."""
