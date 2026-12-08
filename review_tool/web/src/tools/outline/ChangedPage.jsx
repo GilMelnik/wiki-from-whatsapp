@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { ADDED_CLASS, Bidi, countText, DELETED_CLASS } from "@shell";
+import { ADDED_CLASS, Bidi, countText, DELETED_CLASS, useStoredState } from "@shell";
 import { ARRIVES, LEAVES, shownParts } from "./changes.js";
 import { CHANGE_LOOKS, ChangeLabel, Markdown } from "./Markdown.jsx";
+import { TOOL_ID } from "./outline.js";
 
 // One page of a move preview as the move changes it, from the parts the server marked: the
 // text that leaves (red, struck through, "Leaves this page") or arrives (green, bold, "Arrives
 // here") in its place, the sentences that change in place highlighted with a word, and every
 // run of unchanged text folded to its headings ("Show the whole page" opens them all). The
-// legend says what each colour means; each highlight carries a word or a mark too.
+// legend (one folded row of samples, opened to a line each) says what each colour means; each
+// highlight carries a word or a mark too.
 
 // Text longer than this is cut to a few lines until the owner opens it.
 const LONG_TEXT = 700;
@@ -99,13 +101,17 @@ function Sample({ className, children }) {
   );
 }
 
-/** What each colour of the preview means (`counts`: changes.legendCounts; a line per kind shown). */
+/** What each colour of the preview means (`counts`: changes.legendCounts; a line per kind
+ *  shown). Folded to one row of samples with a word or two each; opened, a line per kind. Open
+ *  or folded is remembered in the browser. */
 export function Legend({ counts }) {
+  const [open, setOpen] = useStoredState(TOOL_ID, "legendOpen", false);
   const rows = [
-    counts.leaves > 0 && { key: "leaves", sample: <Sample className={DELETED_CLASS}>טקסט</Sample>, text: "Struck through in red, “Leaves this page”: the text that leaves the page it is on." },
-    counts.arrives > 0 && { key: "arrives", sample: <Sample className={ADDED_CLASS}>טקסט</Sample>, text: "Bold in green, “Arrives here”: the text as it arrives on the target page, under its heading." },
+    counts.leaves > 0 && { key: "leaves", short: "leaves", sample: <Sample className={DELETED_CLASS}>טקסט</Sample>, text: "Struck through in red, “Leaves this page”: the text that leaves the page it is on." },
+    counts.arrives > 0 && { key: "arrives", short: "arrives", sample: <Sample className={ADDED_CLASS}>טקסט</Sample>, text: "Bold in green, “Arrives here”: the text as it arrives on the target page, under its heading." },
     counts.loses > 0 && {
       key: "loses",
+      short: "loses a ref",
       sample: <Sample className={CHANGE_LOOKS.loses.text}>משפט</Sample>,
       text: (
         <>
@@ -116,6 +122,7 @@ export function Legend({ counts }) {
     },
     counts.bare > 0 && {
       key: "bare",
+      short: "no ref left",
       sample: <Sample className={CHANGE_LOOKS.bare.text}>משפט</Sample>,
       text: (
         <>
@@ -125,6 +132,7 @@ export function Legend({ counts }) {
     },
     counts.unlinked > 0 && {
       key: "unlinked",
+      short: "link → text",
       sample: <Sample className={CHANGE_LOOKS.unlinked.text}>קישור</Sample>,
       text: (
         <>
@@ -134,15 +142,29 @@ export function Legend({ counts }) {
     },
   ].filter(Boolean);
   return (
-    <div className="card space-y-1.5 text-xs text-slate-600">
-      <p className="font-semibold text-slate-500">What the colours mean</p>
-      {rows.map((row) => (
-        <p key={row.key} className="flex items-start gap-2">
-          {row.sample}
-          <span>{row.text}</span>
-        </p>
-      ))}
-      <p>Plain text does not change; runs of it are folded to their headings.</p>
+    <div className="card space-y-1.5 p-2 text-xs text-slate-600">
+      <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-start" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="font-semibold text-slate-500">
+          <span aria-hidden>{open ? "▾" : "▸"}</span> Colours
+        </span>
+        {rows.map((row) => (
+          <span key={row.key} className="flex items-center gap-1">
+            {row.sample}
+            <span>{row.short}</span>
+          </span>
+        ))}
+      </button>
+      {open && (
+        <>
+          {rows.map((row) => (
+            <p key={row.key} className="flex items-start gap-2">
+              {row.sample}
+              <span>{row.text}</span>
+            </p>
+          ))}
+          <p>Plain text does not change; runs of it are folded to their headings.</p>
+        </>
+      )}
     </div>
   );
 }
