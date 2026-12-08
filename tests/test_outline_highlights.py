@@ -10,6 +10,7 @@ import pytest
 
 from review_tool.tools.outline.highlights import (
     ARRIVES,
+    OPEN,
     BARE,
     CHANGED,
     GONE,
@@ -17,11 +18,12 @@ from review_tool.tools.outline.highlights import (
     LOSES,
     SAME,
     UNLINKED,
+    marked_sentence,
     plain,
     wrapped,
 )
 from step_8_write_pages.paragraphs import blocks_in
-from step_8_write_pages.sections import Place, arrival_span, inserted, mark_changes, strip_marks
+from step_8_write_pages.sections import Place, SentenceChange, arrival_span, inserted, mark_changes, strip_marks
 from tests.pages_fixtures import IDS
 from tests.test_outline_paragraphs import PRICES, RUN, _move
 from tests.test_outline_tool import CHOICE, Setup
@@ -98,3 +100,34 @@ def test_a_paragraph_move_marks_its_run_and_its_new_heading_at_its_place(tmp_pat
     assert names[arrives].startswith("### מה כלול\n\nהמחיר כולל:")
     assert names[arrives - 2:arrives] == ["## בדיקות", f"משפט על בדיקות.[^{IDS[6]}]"]
     assert names[arrives + 1] == "## תורים"
+
+
+@pytest.mark.parametrize("line", [
+    "## כותרת.[^g-00000002]", "#### כותרת.[^g-00000002]", "- פריט.[^g-00000002]",
+    "> - פריט.[^g-00000002]", "1. פריט.[^g-00000002]"])
+def test_a_line_s_heading_list_or_quote_marker_stays_outside_the_change(line: str) -> None:
+    lead, _, rest = line.partition(" ")
+    if lead == ">":
+        lead, rest = "> -", rest.removeprefix("- ")
+    change = SentenceChange(line, "", True)
+    marked = marked_sentence(line, change, {"g-00000002"}, line_start=True)
+    assert marked == f"{lead} " + wrapped(BARE, rest.removesuffix("[^g-00000002]")
+                                          + wrapped(GONE, "[^g-00000002]"))
+    # in the middle of a line nothing is a marker
+    assert marked_sentence("- א.[^g-00000002]", change, {"g-00000002"}, line_start=False).startswith(
+        wrapped(BARE, "- א.")[:3])
+
+
+def test_a_heading_that_cites_a_moved_claim_stays_a_heading(tmp_path: Path) -> None:
+    setup = Setup(tmp_path)
+    setup.ws.edit_page("agencies", "## סיכום\n", f"## סיכום{mark(4)}\n")
+    source = setup.post("/preview", _section_move())["highlights"]["agencies"]
+    heading = next(part["text"] for part in source if plain(part["text"]).startswith("## סיכום"))
+    assert heading == "## " + wrapped(BARE, "סיכום" + wrapped(GONE, mark(4)))
+
+
+def test_a_page_that_holds_the_mark_characters_gets_no_highlights(tmp_path: Path) -> None:
+    setup = Setup(tmp_path)
+    setup.ws.edit_page("agencies", "פתיח על סוכנויות.", f"פתיח {OPEN}Bעל סוכנויות.")
+    preview = setup.post("/preview", _section_move())
+    assert preview["highlights"] is None and preview["digest"]

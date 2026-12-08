@@ -11,7 +11,8 @@ the move. Each page is a list of PARTS in reading order, ``{"kind", "text"}``:
 - ``same``: a block the move leaves as it is.
 
 Inside a part's markdown, a change is wrapped in two private-use characters: ``OPEN`` and a
-kind letter before it, ``CLOSE`` after it (they never occur in a page). The kinds:
+kind letter before it, ``CLOSE`` after it (a page that already holds either character gets no highlights: both
+pages are checked to read exactly as the plan's text once the marks are taken out). The kinds:
 ``LOSES``, a sentence elsewhere on the source that loses a reference mark; ``BARE``, such a
 sentence left with no mark at all (it needs a hand edit); ``GONE``, inside one of those, a mark
 that goes; ``UNLINKED``, in the arriving text, a wiki link to the target that becomes plain
@@ -21,6 +22,7 @@ the same characters.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
@@ -41,8 +43,10 @@ from utils.wiki_links import WikiLink
 OPEN, CLOSE = "", ""
 LOSES, BARE, GONE, UNLINKED = "L", "B", "G", "U"
 SAME, CHANGED, LEAVES, ARRIVES = "same", "changed", "leaves", "arrives"
-# Where a line's own text starts after a block quote's marks (a sentence keeps them outside).
-_LINE_LEAD = "> \t"
+# What a line starts with before its own text: block quote marks, then a heading's or a list
+# item's marker. A sentence that starts its line keeps them outside its change, so the line
+# still reads as a heading, a list item or a quote.
+_LINE_LEAD = re.compile(r"(?:[ \t]*>)*[ \t]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+)?")
 
 Edit = tuple[int, int, str]  # replace body[start:end] by the text
 
@@ -65,10 +69,11 @@ def plain(text: str) -> str:
     return "".join(out)
 
 
-def _sentence(text: str, change: SentenceChange, claims: Collection[str]) -> str:
+def marked_sentence(text: str, change: SentenceChange, claims: Collection[str],
+                    line_start: bool) -> str:
     """A sentence that loses marks: its gone marks marked ``GONE``, the whole ``LOSES`` or
-    ``BARE`` (after any block quote marks it starts with)."""
-    lead = len(text) - len(text.lstrip(_LINE_LEAD))
+    ``BARE``; ``line_start``: it starts its line, so the line's markers stay outside."""
+    lead = _LINE_LEAD.match(text).end() if line_start else 0
     out, last = [], lead
     for match in CITATION.finditer(text, lead):
         if match.group(1) in claims:
@@ -106,6 +111,15 @@ def _parts(body: str, span: tuple[int, int], kind: str, edits: Collection[Edit] 
             *blocks(end, len(body))]
 
 
+def _checked(marked: str, text: str, page_id: str) -> None:
+    """``ValueError`` unless ``marked`` without its change marks is exactly ``text`` (it is
+    not when the page itself holds the characters of the marks)."""
+    if plain(marked) != text:
+        raise ValueError(f"The marked text of {page_id} is not the text of the move's plan: "
+                         "the page holds the characters of the change marks, or the highlights "
+                         "are out of step with the move.")
+
+
 def source_parts(plan: MovePlan) -> list[dict[str, str]]:
     """The source page before the move, with what leaves it and the sentences that lose a
     reference mark."""
@@ -115,9 +129,11 @@ def source_parts(plan: MovePlan) -> list[dict[str, str]]:
     span = ((unit.start, unit.end) if request.paragraph is None
             else find_run(body, unit, request.paragraph.blocks))
     claims = set(plan.claims)
-    edits = [(start, end, _sentence(body[start:end], change, claims))
+    edits = [(start, end, marked_sentence(body[start:end], change, claims,
+                                          not body[body.rfind("\n", 0, start) + 1:start].strip()))
              for start, end, change in mark_changes(body, claims)
              if end <= span[0] or start >= span[1]]
+    _checked(_edited(body, 0, len(body), edits)[0], body, request.source)
     return _parts(body, span, LEAVES, edits)
 
 
@@ -134,9 +150,7 @@ def target_parts(plan: MovePlan, wiki_plan: Mapping[str, Any]) -> list[dict[str,
     text, _ = unlinked(part.text, request.target, visible)
     before = plan.pages[request.target].before
     body, moved = inserted(before, text, part.level, part.has_subsections, request.place)
-    if plain(body) != plan.pages[request.target].after:
-        raise ValueError(f"The marked text of {request.target} is not the text the move "
-                         "writes: the highlights are out of step with the move.")
+    _checked(body, plan.pages[request.target].after, request.target)
     return _parts(body, arrival_span(before, moved, request.place), ARRIVES)
 
 
