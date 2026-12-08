@@ -19,7 +19,9 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
   (its text after them: its sub-sections); no ``heading``: the page's lead (no paragraphs)
 - ``POST /preview``      a ``MoveBody`` (``paragraph: {blocks, heading}`` to move a paragraph
   of the section as a new section with that heading) → the move's plan
-  (``MovePlan.summary``, with its ``digest``), nothing stored
+  (``MovePlan.summary``, with its ``digest``) and ``highlights``: each page whose text the
+  move changes, as the parts the reader draws (``highlights``; ``null`` when they cannot be
+  worked out, a bug that is logged), nothing stored
 - ``POST /move``         a ``MoveBody`` with the preview's ``digest`` and ``accept_problems``
   → the stored move (the plan with ``id``, ``at`` and ``backups``); refused when the plan made under
   the locks is not the previewed one; every suggested item whose text the move took off its
@@ -38,7 +40,12 @@ preview, an undo of a move that is not the last or whose files changed since) �
 English; a page or unit the outline does not have → 404; the files locked by another writer →
 423; while a step rewrites the pages or the assignments the frame answers 423 to every write.
 The move takes the file locks itself (``SectionStore``), so no ``StoreHandle.mutate`` is held
-here; the outline reloads when any file it reads changed.
+here; the outline reloads when any file it reads changed. A preview is worked out on the
+outline's snapshot of the files (``OutlineView``: the wiki read and what step 8 would do per
+page, neither changed by a plan), so ``watched`` must name every file a move reads (the
+toolset passes them all); a file changed since makes the snapshot load again first. The stored
+move is planned again by the store on the files as they are then, under its locks, and must
+come out as the previewed one (its digest).
 """
 
 from __future__ import annotations
@@ -54,6 +61,7 @@ from pydantic import BaseModel
 
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
+from review_tool.tools.outline.highlights import highlights
 from review_tool.tools.outline.suggestions import (
     DISMISSED,
     STATES,
@@ -231,8 +239,16 @@ class OutlineTool:
             raise HTTPException(status_code=404, detail=exc.args[0]) from exc
 
     def preview(self, body: MoveBody) -> dict[str, Any]:
+        view = self._get()
         with _as_http_errors():
-            return self.mover().plan(body.request()).summary()
+            plan = self.mover().plan(body.request(), view.wiki, view.jobs)
+        try:
+            marked = highlights(plan, view.plan)
+        except ValueError as exc:
+            logger.error(f"The highlights of the move of {plan.request.describe()} could not be "
+                         f"worked out: {exc}")
+            marked = None
+        return {**plan.summary(), "highlights": marked}
 
     # ------------------------------------------------------------------ writes
 

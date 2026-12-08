@@ -109,9 +109,15 @@ def own_end(body: str, unit: Section) -> int:
 
 def own_blocks(body: str, unit: Section) -> list[Block]:
     """The blocks of the unit's own text, in order."""
+    return blocks_in(body, unit.text_start, own_end(body, unit))
+
+
+def blocks_in(body: str, begin: int, finish: int) -> list[Block]:
+    """The blocks of ``body[begin:finish]`` (cut at blank lines outside code fences, as a
+    unit's own text is), in order; ``begin`` is at the start of a line."""
     found: list[Block] = []
-    offset, start, end, fenced = unit.text_start, None, None, False
-    for line in body[unit.text_start:own_end(body, unit)].splitlines(keepends=True):
+    offset, start, end, fenced = begin, None, None, False
+    for line in body[begin:finish].splitlines(keepends=True):
         if FENCE.match(line):
             fenced = not fenced
         if line.strip() or fenced:

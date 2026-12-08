@@ -1,305 +1,277 @@
-import { useMemo, useState } from "react";
-import { Bidi, countText, createApi, formatCount, Layout, PanelState, useResource, useStoredState, useToast } from "@shell";
-import { Markdown } from "./Markdown.jsx";
-import { ChooseDialog, PreviewDialog, UndoDialog } from "./MoveDialogs.jsx";
-import { countsText, isMarked, LEAD, outlineRows, paragraphRows, readsByParagraph, shownPages, splitMarks, TOOL_ID, unitKey } from "./outline.js";
-import { SuggestionsPanel } from "./Suggestions.jsx";
+import { useEffect, useMemo, useState } from "react";
+import { Bidi, countText, formatCount, Layout, Panel, PanelState, useResource, useStoredState, useToast } from "@shell";
+import { api } from "./api.js";
+import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
+import { OutlineList } from "./OutlineList.jsx";
+import { suggestionCounts, TOOL_ID } from "./outline.js";
+import { PageOutline } from "./PageOutline.jsx";
+import {
+  DETAIL_SCREEN,
+  findItem,
+  foldOf,
+  initialView,
+  itemKey,
+  LIST_SCREEN,
+  nextAfterDecision,
+  shownScreen,
+  SUGGESTIONS_VIEW,
+  suggestionRows,
+  toggledFolds,
+  waitingCount,
+  waitingNeighbour,
+} from "./selection.js";
+import { UndoDialog } from "./UndoDialog.jsx";
 
-// Outline: the written wiki as every page's headings, in the plan's order under its
-// categories, with the words and claims of each section. The owner taps a heading to read the
-// section (Hebrew, right to left, sized for a phone) and moves it to another page with
-// "Move…": a target page, a place on it, a preview of both pages, then the move. Code does the
-// move (no model, no rewriting); "Undo this move" puts the files back exactly as they were
-// before the last move, while nothing has changed them since. Sections the placement check
-// suggests moving carry a mark with its note; the owner moves them as suggested, to another
-// page, or dismisses the suggestion. Each paragraph of a section's own text can move alone
-// ("Move this paragraph…"): on the target it becomes a section under a heading the owner
-// types; a suggested paragraph is marked where it stands, with its recommended heading.
+// Outline: the written wiki as every page's headings, and the suggested moves of its sections
+// and paragraphs, built as the Plan tool is: the shared Layout with a list on the left and the
+// chosen item alone in the main panel. The list has two views (a switch at its top): the
+// suggestions (the default while any waits), by group, and the pages, by category. A
+// suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
+// it, the text where it stands, and the preview of both pages with the changes in colour, then
+// "Move", "Dismiss", "Previous", "Next"); after a move or a dismissal the next waiting one
+// shows. A page shows its outline (PageOutline.jsx); moving a section or a paragraph from there
+// opens the same panel with empty controls. Code does every move (no model, no rewriting);
+// "Undo this move" puts the files back exactly as they were before the last move. The view and
+// the choice are remembered in the browser. On a phone (the Layout has no narrow form) the
+// list and the chosen item are two screens, with a way back.
 
-const api = createApi(TOOL_ID);
+const NARROW_QUERY = "(max-width: 767px)";
 
-function MarkBadges({ marks }) {
-  return marks.map((mark) => (
-    <span key={mark.group_id + mark.target_page_id + (mark.blocks ?? []).join()} className="badge badge-amber whitespace-normal text-start">
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW_QUERY).matches ?? false);
+  useEffect(() => {
+    const media = window.matchMedia?.(NARROW_QUERY);
+    if (!media) return undefined;
+    const change = () => setNarrow(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  return narrow;
+}
+
+function LastMove({ move, busy, onUndo, onClose }) {
+  return (
+    <div className="note note-success m-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <span>
-        {mark.blocks ? "Suggested: move a paragraph to " : "Suggested: move to "}
-        <Bidi>{mark.target_title ?? mark.target_page_id}</Bidi>
-        {mark.blocks && (
+        Last move: {move.request.paragraph && <>a paragraph of </>}
+        <Bidi className="font-semibold">{move.request.unit.heading}</Bidi>
+        {move.request.paragraph && (
           <>
-            {" "}as <Bidi>{mark.new_heading}</Bidi>
+            {" "}as <Bidi className="font-semibold">{move.request.paragraph.heading}</Bidi>
           </>
-        )}
-        {mark.note && <> · {mark.note}</>}
+        )}{" "}
+        from <Bidi>{move.title}</Bidi> to <Bidi>{move.target_title}</Bidi>
+        {move.cut ? " (cut)" : ""}.
       </span>
-    </span>
-  ));
-}
-
-/** A section's text, paragraph by paragraph: each paragraph of its own text with "Move this
- *  paragraph…", a suggested run marked with its suggestion; then its sub-sections. */
-function Paragraphs({ unit, page, titles, marksShown, marks, onMove, onDismiss }) {
-  return (
-    <div className="space-y-3">
-      <Markdown text={`${"#".repeat(unit.level)} ${unit.heading}`} titles={titles} marks={marksShown} />
-      {paragraphRows(unit.paragraphs, marks).map(({ paragraph, index, mark, last }) => (
-        <div key={paragraph.id + index} className={mark ? "rounded-sm border-s-4 border-amber-400 ps-2" : ""}>
-          <Markdown text={paragraph.text} titles={titles} marks={marksShown} />
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            {mark && last && (
-              <>
-                <MarkBadges marks={[mark]} />
-                <button type="button" className="btn btn-sm btn-primary" disabled={page.due} onClick={() => onMove(index, mark)}>
-                  Move as suggested…
-                </button>
-                <button type="button" className="btn btn-sm" onClick={() => onDismiss(mark)}>
-                  Dismiss
-                </button>
-              </>
-            )}
-            <button type="button" className="btn btn-sm btn-quiet" disabled={page.due} onClick={() => onMove(index, null)}>
-              Move this paragraph…
-            </button>
-          </div>
-        </div>
-      ))}
-      {unit.after && <Markdown text={unit.after} titles={titles} marks={marksShown} />}
+      <span className="flex gap-2">
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={onUndo}>
+          Undo this move
+        </button>
+        <button type="button" className="btn btn-sm btn-quiet" onClick={onClose}>
+          Close
+        </button>
+      </span>
     </div>
   );
 }
 
-function Reader({ page, unit, section, titles, marksShown, onMove, onMoveParagraph, onDismiss }) {
-  const text = useResource(
-    () => api.get("/unit", { page_id: page.id, heading: unit.heading ?? undefined, parent: unit.parent ?? undefined }),
-    [page.id, unit.heading, unit.parent]
-  );
-  const marks = splitMarks(section?.marks);
-  const byParagraph = Boolean(section) && readsByParagraph(text.data);
+/** The main panel of the Suggestions view when no suggestion is chosen. */
+function SuggestionsOverview({ suggestions, back, onOpen }) {
+  const first = waitingNeighbour(suggestions, null, 1);
   return (
-    <div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
-      <PanelState loading={text.loading} error={text.error} hasData={Boolean(text.data)} onRetry={text.reload}>
-        {text.data &&
-          (byParagraph ? (
-            <Paragraphs unit={text.data} page={page} titles={titles} marksShown={marksShown} marks={marks.paragraph} onMove={(index, mark) => onMoveParagraph(text.data, index, mark)} onDismiss={onDismiss} />
-          ) : (
-            <Markdown text={text.data.text} titles={titles} marks={marksShown} />
-          ))}
-      </PanelState>
-      {section && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {marks.unit.map((mark) => (
-            <span key={mark.group_id} className="flex flex-wrap gap-2">
-              <button type="button" className="btn btn-primary" disabled={page.due} onClick={() => onMove(text.data, mark)}>
-                Move as suggested…
-              </button>
-              <button type="button" className="btn" onClick={() => onDismiss(mark)}>
-                Dismiss the suggestion
-              </button>
-            </span>
-          ))}
-          <button type="button" className={`btn ${marks.unit.length ? "" : "btn-primary"}`} disabled={!text.data || page.due} onClick={() => onMove(text.data, null)}>
-            {byParagraph ? "Move the whole section…" : "Move…"}
+    <Panel title="Suggested moves" subtitle={suggestions?.exists ? suggestionCounts(suggestions.counts) : null} actions={back}>
+      <div className="max-w-4xl space-y-4 p-4 text-sm">
+        {suggestions?.problem && <p className="note note-danger">{suggestions.problem}</p>}
+        {!suggestions?.exists && !suggestions?.problem && <p className="text-slate-500">There is no file of suggested moves; move sections from the Pages view.</p>}
+        {suggestions?.exists && !first && <p className="note note-success">No suggestion waits: every one is moved, dismissed or cannot be used.</p>}
+        {first && (
+          <button type="button" className="btn btn-primary" onClick={() => onOpen(first)}>
+            Open the first waiting suggestion
           </button>
-          {page.due && <span className="text-xs text-slate-500">Run step 8 first: this page is due for it.</span>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function UnitRow({ label, counts, level = 2, marks = [], open, onToggle }) {
-  return (
-    <button type="button" className={`list-row py-3 ${open ? "list-row-selected" : ""}`} aria-expanded={open} onClick={onToggle}>
-      <span className={`flex flex-col gap-1 ${level === 3 ? "ps-5" : ""}`}>
-        <span className="flex items-baseline justify-between gap-3">
-          {label}
-          <span className="shrink-0 text-xs text-slate-500">{countsText(counts)}</span>
-        </span>
-        {marks.length > 0 && (
-          <span className="flex flex-wrap gap-1">
-            <MarkBadges marks={marks} />
-          </span>
         )}
-      </span>
-    </button>
-  );
-}
-
-function PageCard({ page, openKey, onOpen, children }) {
-  const leadKey = unitKey(page.id, LEAD);
-  return (
-    <article className="card overflow-hidden p-0" id={`outline-${page.id}`}>
-      <header className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2">
-        <Bidi as="h2" className="text-lg font-semibold">
-          {page.title}
-        </Bidi>
-        <span className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          {page.written ? countsText(page) : <span className="badge badge-slate">Not written yet</span>}
-          {page.due && <span className="badge badge-sky">Due for step 8</span>}
-        </span>
-      </header>
-      {page.written && (
-        <ul className="divide-y divide-slate-100 border-t border-slate-100">
-          <li>
-            <UnitRow label={<span className="text-sm italic text-slate-600">Lead</span>} counts={page.lead} open={openKey === leadKey} onToggle={() => onOpen(leadKey)} />
-            {openKey === leadKey && children({ heading: null, parent: null }, null)}
-          </li>
-          {page.sections.map((section) => {
-            const key = unitKey(page.id, section.heading, section.parent);
-            return (
-              <li key={key}>
-                <UnitRow
-                  label={<Bidi className={section.level === 2 ? "font-medium" : ""}>{section.heading}</Bidi>}
-                  counts={section}
-                  level={section.level}
-                  marks={section.marks}
-                  open={openKey === key}
-                  onToggle={() => onOpen(key)}
-                />
-                {openKey === key && children(section, section)}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </article>
+        {(suggestions?.groups ?? []).map((group) => (
+          <section key={group.id} className="card space-y-1">
+            <p className="font-semibold">
+              {group.title} <span className="font-normal text-slate-500">· {formatCount(waitingCount(group))} waiting</span>
+            </p>
+            <p className="whitespace-pre-line text-slate-600">{group.why}</p>
+          </section>
+        ))}
+      </div>
+    </Panel>
   );
 }
 
 function OutlineTool({ tool }) {
   const toast = useToast();
+  const narrow = useNarrow();
+  const outline = useResource(() => api.get("/outline"), [], { watch: tool.reads });
+  const data = outline.data;
+  const pages = useMemo(() => data?.pages ?? [], [data]);
+  const suggestions = data?.suggestions ?? null;
+  const titles = useMemo(() => Object.fromEntries(pages.map((page) => [page.id, page.title])), [pages]);
+  const [storedView, setView] = useStoredState(TOOL_ID, "view", null);
+  const [storedKey, setSelectedKey] = useStoredState(TOOL_ID, "item", null);
+  const [pageId, setPageId] = useStoredState(TOOL_ID, "page", null);
+  const [freeMove, setFreeMove] = useStoredState(TOOL_ID, "freeMove", null);
+  const [openFolds, setOpenFolds] = useStoredState(TOOL_ID, "openFolds", []);
+  const [screen, setScreen] = useStoredState(TOOL_ID, "screen", LIST_SCREEN);
+  const [marks, setMarks] = useStoredState(TOOL_ID, "marksShown", true);
   const [query, setQuery] = useState("");
-  const [markedOnly, setMarkedOnly] = useStoredState(TOOL_ID, "markedOnly", false);
-  const [marksShown, setMarksShown] = useStoredState(TOOL_ID, "marksShown", true);
-  const [openKey, setOpenKey] = useState(null);
-  const [choosing, setChoosing] = useState(null);
-  const [preview, setPreview] = useState(null);
   const [hiddenMove, setHiddenMove] = useState(null);
   const [undoing, setUndoing] = useState(false);
-  const outline = useResource(() => api.get("/outline"), [], { watch: tool.reads });
+  // A move or a dismissal on its way: the owner stays where they pressed it until it is done.
+  const [busy, setBusy] = useState(false);
 
-  const pages = outline.data?.pages ?? [];
-  const titles = useMemo(() => Object.fromEntries(pages.map((page) => [page.id, page.title])), [pages]);
-  const rows = outlineRows(shownPages(pages, { markedOnly, query }));
-  const marked = pages.filter(isMarked).length;
-  const lastMove = outline.data?.last_move ?? null;
+  const view = storedView ?? (data ? initialView(suggestions) : SUGGESTIONS_VIEW);
+  // On a desktop the first waiting suggestion shows until the owner chooses one.
+  const selectedKey = storedKey ?? (narrow ? null : waitingNeighbour(suggestions, null, 1));
+  const entry = findItem(suggestions, selectedKey);
+  const lastMove = data?.last_move ?? null;
 
-  const onOpen = (key) => setOpenKey((current) => (current === key ? null : key));
-  const onPreview = async (body, target) => {
-    const plan = await api.post("/preview", body);
-    setPreview({ plan, body, target });
+  const showItem = (key) => {
+    if (busy) return;
+    setSelectedKey(key);
+    setScreen(DETAIL_SCREEN);
   };
-  const onMove = async (body) => {
-    await api.post("/move", body);
-    setPreview(null);
-    setOpenKey(null);
-    setHiddenMove(null);
+  const onSelectRow = (key) => {
+    const group = foldOf(key);
+    if (group) setOpenFolds(toggledFolds(openFolds, group));
+    else showItem(key);
+  };
+  const onPage = (id) => {
+    if (busy) return;
+    setPageId(id);
+    setFreeMove(null);
+    setScreen(DETAIL_SCREEN);
+  };
+  const onView = (next) => {
+    if (!busy) setView(next);
+  };
+  const openSuggestion = (item) => {
+    if (busy) return;
+    setView(SUGGESTIONS_VIEW);
+    showItem(itemKey(item));
+  };
+  const onMoved = async () => {
     toast.success("Moved");
-    outline.reload();
+    setHiddenMove(null);
+    const fresh = await api.get("/outline");
+    outline.setData(fresh);
+    if (view === SUGGESTIONS_VIEW) setSelectedKey(nextAfterDecision(fresh.suggestions, selectedKey));
+    else setFreeMove(null);
+  };
+  const onDecide = async (route, item) => {
+    setBusy(true);
+    try {
+      const fresh = await api.post(`/suggestions/${route}`, { page_id: item.page_id, heading: item.heading, parent: item.parent ?? null, blocks: item.blocks ?? null });
+      outline.setData(fresh);
+      toast.success(route === "dismiss" ? "Suggestion dismissed" : "Suggestion restored");
+      if (route === "dismiss") setSelectedKey(nextAfterDecision(fresh.suggestions, itemKey(item)));
+    } catch (error) {
+      toast.error(error);
+    } finally {
+      setBusy(false);
+    }
   };
   const onUndo = async () => {
     await api.post("/undo", { id: lastMove.id });
     toast.success("Move undone");
     outline.reload();
   };
-  const onDecide = async (route, item) => {
-    try {
-      outline.setData(await api.post(`/suggestions/${route}`, { page_id: item.page_id, heading: item.heading, parent: item.parent ?? null, blocks: item.blocks ?? null }));
-      toast.success(route === "dismiss" ? "Suggestion dismissed" : "Suggestion restored");
-    } catch (error) {
-      toast.error(error);
-    }
-  };
 
+  const toList = narrow ? (
+    <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
+      ‹ {view === SUGGESTIONS_VIEW ? "Suggestions" : "Pages"}
+    </button>
+  ) : null;
+  const nav = entry && {
+    previous: waitingNeighbour(suggestions, entry.key, -1),
+    next: waitingNeighbour(suggestions, entry.key, 1),
+    onPrevious: () => showItem(waitingNeighbour(suggestions, entry.key, -1)),
+    onNext: () => showItem(waitingNeighbour(suggestions, entry.key, 1)),
+  };
+  const shared = { pages, titles, marks, onMoved, busy, onBusy: setBusy };
+
+  let main;
+  const page = pages.find((item) => item.id === pageId) ?? null;
+  if (!data) {
+    main = (
+      <Panel title="Outline" actions={toList}>
+        <PanelState loading={outline.loading} error={outline.error} onRetry={outline.reload} />
+      </Panel>
+    );
+  }
+  else if (view === SUGGESTIONS_VIEW) {
+    if (!entry) main = <SuggestionsOverview suggestions={suggestions} back={toList} onOpen={showItem} />;
+    else if (entry.item.state === "waiting") {
+      main = <MovePanel key={entry.key} source={entry.item} suggestion={entry.item} group={entry.group} nav={nav} back={toList} onDismiss={(item) => onDecide("dismiss", item)} {...shared} />;
+    } else main = <DecidedSuggestion entry={entry} titles={titles} nav={nav} back={toList} busy={busy} onRestore={(item) => onDecide("restore", item)} />;
+  } else if (page && freeMove?.page_id === page.id) {
+    const back = (
+      <button type="button" className="btn btn-sm" onClick={() => setFreeMove(null)}>
+        ‹ The page
+      </button>
+    );
+    const gone = () => {
+      setFreeMove(null);
+      toast.info("That paragraph is no longer in its section: choose it again on the page.");
+    };
+    main = <MovePanel key={JSON.stringify(freeMove)} source={freeMove} startBlock={freeMove.paragraph ?? null} onGone={gone} back={back} {...shared} />;
+  } else if (page) {
+    main = <PageOutline page={page} titles={titles} marks={marks} back={toList} onMove={setFreeMove} onOpen={openSuggestion} />;
+  } else {
+    main = (
+      <Panel title="Pages" actions={toList}>
+        <PanelState empty emptyText="Choose a page in the list." />
+      </Panel>
+    );
+  }
+
+  const list = (
+    <PanelState loading={outline.loading} error={outline.error} hasData={Boolean(data)} onRetry={outline.reload}>
+      <OutlineList
+        view={view}
+        onView={onView}
+        busy={busy}
+        suggestions={suggestions}
+        rows={suggestionRows(suggestions, openFolds)}
+        selectedKey={selectedKey}
+        onSelect={onSelectRow}
+        pages={pages}
+        pageId={pageId}
+        onPage={onPage}
+        query={query}
+        onQuery={setQuery}
+      />
+    </PanelState>
+  );
+  const shown = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {lastMove && lastMove.id !== hiddenMove && <LastMove move={lastMove} busy={busy} onUndo={() => setUndoing(true)} onClose={() => setHiddenMove(lastMove.id)} />}
+      {main}
+    </div>
+  );
   const toolbar = (
     <>
-      <input type="search" dir="auto" className="field w-48 text-base" placeholder="Find a page or heading…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      {suggestions?.exists && !narrow && <span className="text-xs text-slate-500">Suggestions: {suggestionCounts(suggestions.counts)}</span>}
+      <span className="text-xs text-slate-500">
+        {countText(pages.length, "page")} · {countText(data?.moves ?? 0, "move")} stored
+      </span>
       <label className="flex items-center gap-1">
-        <input type="checkbox" checked={markedOnly} onChange={(event) => setMarkedOnly(event.target.checked)} />
-        Only marked ({formatCount(marked)})
-      </label>
-      <label className="flex items-center gap-1">
-        <input type="checkbox" checked={marksShown} onChange={(event) => setMarksShown(event.target.checked)} />
+        <input type="checkbox" checked={marks} onChange={(event) => setMarks(event.target.checked)} />
         Reference marks
       </label>
-      <span className="text-xs text-slate-500">
-        {countText(pages.length, "page")} · {countText(outline.data?.moves ?? 0, "move")} stored
-      </span>
     </>
-  );
-
-  const main = (
-    <PanelState loading={outline.loading} error={outline.error} hasData={Boolean(outline.data)} onRetry={outline.reload} empty={pages.length === 0} emptyText="No page in the plan.">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-3xl space-y-3 p-3">
-          {lastMove && lastMove.id !== hiddenMove && (
-            <div className="note note-success flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Last move: {lastMove.request.paragraph && <>a paragraph of </>}
-                <Bidi className="font-semibold">{lastMove.request.unit.heading}</Bidi>
-                {lastMove.request.paragraph && (
-                  <>
-                    {" "}as <Bidi className="font-semibold">{lastMove.request.paragraph.heading}</Bidi>
-                  </>
-                )}{" "}
-                from <Bidi>{lastMove.title}</Bidi> to <Bidi>{lastMove.target_title}</Bidi>
-                {lastMove.cut ? " (cut)" : ""}.
-              </span>
-              <span className="flex gap-2">
-                <button type="button" className="btn btn-sm" onClick={() => setUndoing(true)}>
-                  Undo this move
-                </button>
-                <button type="button" className="btn btn-sm btn-quiet" onClick={() => setHiddenMove(lastMove.id)}>
-                  Close
-                </button>
-              </span>
-            </div>
-          )}
-          <SuggestionsPanel suggestions={outline.data?.suggestions} onRestore={(item) => onDecide("restore", item)} onShow={(item) => {
-              setOpenKey(unitKey(item.page_id, item.heading, item.parent ?? null));
-              document.getElementById(`outline-${item.page_id}`)?.scrollIntoView({ block: "start" });
-            }} />
-          {rows.map((row) =>
-            row.kind === "divider" ? (
-              <Bidi as="p" key={row.key} className="list-section rounded">
-                {row.path.join(" › ")}
-              </Bidi>
-            ) : (
-              <PageCard key={row.key} page={row.page} openKey={openKey} onOpen={onOpen}>
-                {(unit, section) => (
-                  <Reader
-                    page={row.page}
-                    unit={unit}
-                    section={section}
-                    titles={titles}
-                    marksShown={marksShown}
-                    onMove={(text, mark) => setChoosing({ unit: { ...text, page_id: row.page.id }, suggestion: mark, paragraph: null })}
-                    onMoveParagraph={(text, index, mark) => setChoosing({ unit: { ...text, page_id: row.page.id }, suggestion: mark, paragraph: { index } })}
-                    onDismiss={(mark) => onDecide("dismiss", mark)}
-                  />
-                )}
-              </PageCard>
-            )
-          )}
-          {rows.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No page matches.</p>}
-        </div>
-      </div>
-    </PanelState>
   );
 
   return (
     <>
-      <Layout toolId={tool.id} toolbar={toolbar} main={main} />
-      <ChooseDialog
-        open={Boolean(choosing)}
-        unit={choosing?.unit}
-        pages={pages}
-        suggestion={choosing?.suggestion}
-        paragraph={choosing?.paragraph}
-        titles={titles}
-        onClose={() => setChoosing(null)}
-        onPreview={onPreview}
-      />
-      <PreviewDialog preview={preview} titles={titles} onClose={() => setPreview(null)} onMove={onMove} />
+      {narrow ? (
+        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId }) === DETAIL_SCREEN ? shown : list} />
+      ) : (
+        <Layout toolId={tool.id} toolbar={toolbar} list={list} main={shown} listWidth={{ initial: 340 }} />
+      )}
       <UndoDialog open={undoing} move={lastMove} onClose={() => setUndoing(false)} onUndo={onUndo} />
     </>
   );
