@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 import { Bidi, countText, createApi, formatCount, Layout, PanelState, useResource, useStoredState, useToast } from "@shell";
 import { Markdown } from "./Markdown.jsx";
-import { ChooseDialog, PreviewDialog } from "./MoveDialogs.jsx";
-import { countsText, isMarked, LEAD, outlineRows, reverseBody, shownPages, TOOL_ID, unitKey } from "./outline.js";
+import { ChooseDialog, PreviewDialog, UndoDialog } from "./MoveDialogs.jsx";
+import { countsText, isMarked, LEAD, outlineRows, shownPages, TOOL_ID, unitKey } from "./outline.js";
 import { SuggestionsPanel } from "./Suggestions.jsx";
 
 // Outline: the written wiki as every page's headings, in the plan's order under its
 // categories, with the words and claims of each section. The owner taps a heading to read the
 // section (Hebrew, right to left, sized for a phone) and moves it to another page with
 // "Move…": a target page, a place on it, a preview of both pages, then the move. Code does the
-// move (no model, no rewriting); "Move it back" undoes it. Sections the placement check
+// move (no model, no rewriting); "Undo this move" puts the files back exactly as they were
+// before the last move, while nothing has changed them since. Sections the placement check
 // suggests moving carry a mark with its note; the owner moves them as suggested, to another
 // page, or dismisses the suggestion.
 
@@ -123,13 +124,15 @@ function OutlineTool({ tool }) {
   const [openKey, setOpenKey] = useState(null);
   const [choosing, setChoosing] = useState(null);
   const [preview, setPreview] = useState(null);
-  const [lastMove, setLastMove] = useState(null);
+  const [hiddenMove, setHiddenMove] = useState(null);
+  const [undoing, setUndoing] = useState(false);
   const outline = useResource(() => api.get("/outline"), [], { watch: tool.reads });
 
   const pages = outline.data?.pages ?? [];
   const titles = useMemo(() => Object.fromEntries(pages.map((page) => [page.id, page.title])), [pages]);
   const rows = outlineRows(shownPages(pages, { markedOnly, query }));
   const marked = pages.filter(isMarked).length;
+  const lastMove = outline.data?.last_move ?? null;
 
   const onOpen = (key) => setOpenKey((current) => (current === key ? null : key));
   const onPreview = async (body, target) => {
@@ -137,22 +140,17 @@ function OutlineTool({ tool }) {
     setPreview({ plan, body, target });
   };
   const onMove = async (body) => {
-    const stored = await api.post("/move", body);
+    await api.post("/move", body);
     setPreview(null);
     setOpenKey(null);
-    setLastMove({ ...stored, title: titles[body.target] ?? body.target });
+    setHiddenMove(null);
     toast.success("Moved");
     outline.reload();
   };
-  const onBack = async () => {
-    try {
-      await api.post("/move", reverseBody(lastMove.reverse));
-      toast.success("Moved back");
-      setLastMove(null);
-      outline.reload();
-    } catch (error) {
-      toast.error(error);
-    }
+  const onUndo = async () => {
+    await api.post("/undo", { id: lastMove.id });
+    toast.success("Move undone");
+    outline.reload();
   };
   const onDecide = async (route, item) => {
     try {
@@ -184,18 +182,17 @@ function OutlineTool({ tool }) {
     <PanelState loading={outline.loading} error={outline.error} hasData={Boolean(outline.data)} onRetry={outline.reload} empty={pages.length === 0} emptyText="No page in the plan.">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-3 p-3">
-          {lastMove && (
+          {lastMove && lastMove.id !== hiddenMove && (
             <div className="note note-success flex flex-wrap items-center justify-between gap-2">
               <span>
-                Moved <Bidi className="font-semibold">{lastMove.request.unit.heading}</Bidi> to <Bidi>{lastMove.title}</Bidi>.
+                Last move: <Bidi className="font-semibold">{lastMove.request.unit.heading}</Bidi> from <Bidi>{lastMove.title}</Bidi> to <Bidi>{lastMove.target_title}</Bidi>
+                {lastMove.cut ? " (cut)" : ""}.
               </span>
               <span className="flex gap-2">
-                {lastMove.reverse && (
-                  <button type="button" className="btn btn-sm" onClick={onBack}>
-                    Move it back
-                  </button>
-                )}
-                <button type="button" className="btn btn-sm btn-quiet" onClick={() => setLastMove(null)}>
+                <button type="button" className="btn btn-sm" onClick={() => setUndoing(true)}>
+                  Undo this move
+                </button>
+                <button type="button" className="btn btn-sm btn-quiet" onClick={() => setHiddenMove(lastMove.id)}>
                   Close
                 </button>
               </span>
@@ -237,6 +234,7 @@ function OutlineTool({ tool }) {
       <Layout toolId={tool.id} toolbar={toolbar} main={main} />
       <ChooseDialog open={Boolean(choosing)} unit={choosing?.unit} pages={pages} suggestion={choosing?.suggestion} onClose={() => setChoosing(null)} onPreview={onPreview} />
       <PreviewDialog preview={preview} titles={titles} onClose={() => setPreview(null)} onMove={onMove} />
+      <UndoDialog open={undoing} move={lastMove} onClose={() => setUndoing(false)} onUndo={onUndo} />
     </>
   );
 }

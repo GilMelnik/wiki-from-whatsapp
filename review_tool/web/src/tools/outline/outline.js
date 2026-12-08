@@ -92,22 +92,25 @@ export function moveBody(unit, targetId, place, acceptProblems = false) {
   return { source: unit.page_id, heading: unit.heading, parent: unit.parent ?? null, target: targetId, place, accept_problems: acceptProblems };
 }
 
-/** The body that moves a stored move's unit back (its `reverse`). */
-export function reverseBody(reverse) {
-  return { source: reverse.source, heading: reverse.unit.heading, parent: reverse.unit.parent, target: reverse.target, place: reverse.place };
+/** The body of POST /move: the previewed move, with the preview's digest. */
+export function storeBody(body, plan, acceptProblems) {
+  return { ...body, digest: plan.digest, accept_problems: acceptProblems };
 }
 
-/** The lines that say what a preview will do, in English (`titles`: page id → title). */
-export function previewLines(plan, titles = {}) {
-  const dropped = plan.sentences.filter((change) => change.after === null).length;
-  const changed = plan.sentences.length - dropped;
+/** How a sentence outside the section is changed by the move. */
+export function sentenceLabel(change) {
+  return change.unreferenced ? "left without a reference: edit by hand after the move" : "loses a reference";
+}
+
+/** The lines that say what a preview will do, in English. */
+export function previewLines(plan) {
+  const bare = plan.sentences.filter((change) => change.unreferenced).length;
   const lines = [`${countText(plan.claims.length, "claim")} and ${countText(plan.points.length, "point")} move with the section.`];
-  if (dropped || changed) {
-    lines.push(`Outside the section, on the page it leaves: ${countText(dropped, "sentence")} dropped (they cite only claims that move), ${countText(changed, "sentence")} kept without the marks of the claims that move.`);
+  if (plan.sentences.length) {
+    lines.push(`Outside the section, on the page it leaves, every word stays: ${countText(plan.sentences.length, "sentence")} lose${plan.sentences.length === 1 ? "s" : ""} a reference, ${formatCount(bare)} of them left without any.`);
   }
   if (plan.split_points.length) lines.push(`${countText(plan.split_points.length, "point")} with claims on both sides: each page keeps its own share of it.`);
   if (plan.unlinked) lines.push(`${countText(plan.unlinked, "link")} to the target page became plain text.`);
-  if (plan.others.length) lines.push(`Other pages that mention a claim that moves keep their text: ${plan.others.map((id) => titles[id] ?? id).join(", ")}.`);
   if (plan.cut) lines.push("Cut: the text goes nowhere; step 8 writes the target page with these claims (a paid call).");
   return lines;
 }

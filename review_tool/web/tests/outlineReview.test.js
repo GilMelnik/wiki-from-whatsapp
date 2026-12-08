@@ -10,8 +10,9 @@ import {
   outlineRows,
   placeOptions,
   previewLines,
-  reverseBody,
+  sentenceLabel,
   shownPages,
+  storeBody,
   suggestionCounts,
   targetPages,
   unitKey,
@@ -64,30 +65,30 @@ test("the places on a target follow the level of the section", () => {
   assert.equal(optionOf(options, null), options[0]);
 });
 
-test("the request bodies of a move and of moving it back", () => {
+test("the request bodies of a preview and of the previewed move", () => {
   const unit = { page_id: "a", heading: "תת", parent: "פרק" };
   assert.deepEqual(moveBody(unit, "b", { at: "last" }), {
     source: "a", heading: "תת", parent: "פרק", target: "b", place: { at: "last" }, accept_problems: false,
   });
-  const reverse = { source: "b", unit: { heading: "תת", parent: null }, target: "a", place: { at: "start_of", heading: "פרק", parent: null } };
-  assert.deepEqual(reverseBody(reverse), { source: "b", heading: "תת", parent: null, target: "a", place: reverse.place });
+  assert.deepEqual(storeBody({ source: "a" }, { digest: "d1" }, true), { source: "a", digest: "d1", accept_problems: true });
   assert.equal(unitKey("a", "תת", "פרק"), '["a","תת","פרק"]');
 });
 
 test("the preview says what moves and what changes outside the section", () => {
   const plan = {
     claims: ["g-1", "g-2"], points: [{}], split_points: [{}], unlinked: 1, others: ["c"], cut: false,
-    sentences: [{ before: "x", after: null }, { before: "y", after: "z" }],
+    sentences: [{ before: "x", after: "x0", unreferenced: true }, { before: "y", after: "z", unreferenced: false }],
     new_problems: { b: ["one"] },
   };
   assert.deepEqual(previewLines(plan), [
     "2 claims and 1 point move with the section.",
-    "Outside the section, on the page it leaves: 1 sentence dropped (they cite only claims that move), 1 sentence kept without the marks of the claims that move.",
+    "Outside the section, on the page it leaves, every word stays: 2 sentences lose a reference, 1 of them left without any.",
     "1 point with claims on both sides: each page keeps its own share of it.",
     "1 link to the target page became plain text.",
-    "Other pages that mention a claim that moves keep their text: c.",
   ]);
   assert.deepEqual(newProblems(plan), [{ pageId: "b", problems: ["one"] }]);
+  assert.equal(sentenceLabel(plan.sentences[0]), "left without a reference: edit by hand after the move");
+  assert.equal(sentenceLabel(plan.sentences[1]), "loses a reference");
   assert.match(previewLines({ ...plan, sentences: [], split_points: [], unlinked: 0, others: [], cut: true }).at(-1), /Cut/);
 });
 
