@@ -21,7 +21,8 @@ first | last | after | start_of | end_of, with ``heading`` / ``parent`` for the 
 Whoever writes the file writes everything except ``status`` / ``moved_to``, which only the
 tool writes: ``"dismissed"`` when the owner dismisses the item (removed again on "restore"),
 ``"moved"`` with ``moved_to`` (the page it went to) when a stored move took that unit off its
-page, whichever page the owner chose. A key the tool does not know is refused.
+page, whichever page the owner chose (removed again when that move is undone). Every change
+is read, made and written under the file's lock. A key the tool does not know is refused.
 
 What an item is now, worked out on every read against the outline: ``dismissed`` and
 ``moved`` as stored; ``unusable`` (the page or the target is not in the plan, or the page has
@@ -31,13 +32,14 @@ no such unit now), else ``waiting``.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from step_8_write_pages.sections import PLACES, SectionError, UnitRef, find_unit
+from utils.file_lock import file_lock
 from utils.json_io import read_json_file, read_json_if_present, write_json_file
 from utils.reconcile import backup_file
 
@@ -134,25 +136,53 @@ class SuggestionsFile:
         return next((item for group in self.groups() for item in group.items if item.key == key),
                     None)
 
+    def _change(self, key: tuple[str, str, str | None], change: Callable[[dict[str, Any]], bool]
+                ) -> bool:
+        """Apply ``change`` to the item named ``key`` under the file's lock, and write the file
+        (after a backup) when it says it changed something; returns whether it did."""
+        with file_lock(self.path):
+            data = read_json_file(self.path)
+            changed = [change(item) for group in data["groups"] for item in group["items"]
+                       if (item["page_id"], item["heading"], item.get("parent")) == key]
+            if not any(changed):
+                return False
+            backup_file(self.path)
+            write_json_file(data, self.path)
+        return True
+
     def set_status(self, page_id: str, heading: str, parent: str | None, status: str | None,
                    moved_to: str | None = None) -> None:
-        """Write (or remove, ``status`` ``None``) one item's ``status`` and ``moved_to``,
-        after backing the file up. The caller has checked that the item exists."""
-        data = read_json_file(self.path)
-        for group in data["groups"]:
-            for item in group["items"]:
-                if (item["page_id"], item["heading"], item.get("parent")) == (page_id, heading,
-                                                                               parent):
-                    item.pop("status", None)
-                    item.pop("moved_to", None)
-                    if status is not None:
-                        item["status"] = status
-                    if moved_to is not None:
-                        item["moved_to"] = moved_to
-        backup_file(self.path)
-        write_json_file(data, self.path)
+        """Write (or remove, ``status`` ``None``) one item's ``status`` and ``moved_to``. The
+        caller has checked that the item exists."""
+
+        def change(item: dict[str, Any]) -> bool:
+            item.pop("status", None)
+            item.pop("moved_to", None)
+            item.update({key: value for key, value in (("status", status), ("moved_to", moved_to))
+                         if value is not None})
+            return True
+
+        self._change((page_id, heading, parent), change)
         logger.info(f"Suggested section move of «{heading}» on {page_id}: "
                     f"{status or 'restored'}; saved {self.path}")
+
+    def unmark_moved(self, page_id: str, heading: str, parent: str | None, moved_to: str) -> bool:
+        """Set the item back to waiting when a move to ``moved_to`` had marked it moved (the
+        move was undone); returns whether it did."""
+
+        def change(item: dict[str, Any]) -> bool:
+            if item.get("status") != MOVED or item.get("moved_to") != moved_to:
+                return False
+            item.pop("status")
+            item.pop("moved_to")
+            return True
+
+        done = self.find(page_id, heading, parent) is not None and self._change(
+            (page_id, heading, parent), change)
+        if done:
+            logger.info(f"Suggested section move of «{heading}» on {page_id}: waiting again "
+                        "(its move was undone)")
+        return done
 
 
 def item_state(item: Item, plan: dict[str, Any], bodies: dict[str, str | None]) -> tuple[str, str | None]:

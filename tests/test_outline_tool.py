@@ -83,24 +83,30 @@ def test_preview_then_move_then_the_outline_shows_it(setup: Setup) -> None:
     assert setup.ws.artifact.original.read_bytes() == before
     assert preview["claims"] == [IDS[4], IDS[8]] and preview["new_problems"] == {}
     assert preview["pages"]["agencies"]["before"] == body_of("agencies")
-    stored = setup.post("/move", _move())
+    setup.post("/move", _move(), status=422)  # only with the preview's digest
+    stored = setup.post("/move", _move(digest=preview["digest"]))
     assert stored["backups"]["pages"]
-    clinics = next(page for page in setup.get("/outline")["pages"] if page["id"] == "clinics")
+    outline = setup.get("/outline")
+    clinics = next(page for page in outline["pages"] if page["id"] == "clinics")
     assert [s["heading"] for s in clinics["sections"]][-2:] == [CHOICE, "שאלות לסוכנות"]
-    assert setup.get("/outline")["moves"] == 1
-    back = stored["reverse"]
-    setup.post("/move", {"source": back["source"], "heading": back["unit"]["heading"],
-                         "parent": back["unit"]["parent"], "target": back["target"],
-                         "place": back["place"]})
+    assert outline["moves"] == 1 and outline["last_move"]["id"] == stored["id"]
+    setup.post("/undo", {"id": stored["id"] + 1}, status=409)
+    setup.post("/undo", {"id": stored["id"]})
     assert setup.ws.pages()["pages"]["clinics"]["body_md"] == body_of("clinics")
+    assert setup.ws.artifact.original.read_bytes() == before
+    assert setup.get("/outline")["last_move"] is None
 
 
 def test_a_refused_move_says_why(setup: Setup) -> None:
     detail = setup.post("/preview", _move(heading="אין כזה"), status=409)["detail"]
     assert "no section" in detail
-    detail = setup.post("/move", _move(place={"at": "after", "heading": "אין כזה"}),
+    detail = setup.post("/move", _move(place={"at": "after", "heading": "אין כזה"}, digest="x"),
                         status=409)["detail"]
     assert "no section" in detail
+    digest = setup.post("/preview", _move())["digest"]
+    setup.ws.edit_page("agencies", "סיכום של הבחירה", "סיכום מתוקן של הבחירה")
+    detail = setup.post("/move", _move(digest=digest), status=409)["detail"]
+    assert "preview again" in detail
     setup.post("/preview", _move(place={"at": "after"}), status=409)
 
 
@@ -123,10 +129,15 @@ def test_suggested_moves_show_as_marks_and_record_the_decision(setup: Setup) -> 
     setup.post("/suggestions/dismiss", {"page_id": "costs", "heading": "תשלומים"}, status=409)
     setup.post("/suggestions/restore", {"page_id": "costs", "heading": "תשלומים"})
     setup.post("/suggestions/restore", {"page_id": "costs", "heading": "תשלומים"}, status=409)
-    setup.post("/move", _move(target="hospital"))  # another page than the suggested one
+    digest = setup.post("/preview", _move(target="hospital"))["digest"]
+    stored = setup.post("/move", _move(target="hospital", digest=digest))  # not the suggested page
     item = read_json_file(setup.suggestions)["groups"][0]["items"][0]
     assert (item["status"], item["moved_to"]) == ("moved", "hospital")
     assert setup.get("/outline")["suggestions"]["counts"]["moved"] == 1
+    setup.post("/undo", {"id": stored["id"]})
+    item = read_json_file(setup.suggestions)["groups"][0]["items"][0]
+    assert "status" not in item and "moved_to" not in item
+    assert setup.get("/outline")["suggestions"]["counts"]["waiting"] == 2
 
 
 def test_a_broken_suggestions_file_is_named_not_fatal(setup: Setup) -> None:

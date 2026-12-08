@@ -9,18 +9,26 @@ sections the placement check suggests moving carry a mark (``suggestions``). End
 
 - ``GET  /outline``      ``{pages: [view.OutlineView page + marks per section], suggestions:
   {file, exists, problem, counts, groups: [{id, title, why, items: [item + state, reason,
-  target_title]}]}, moves}``; a section's ``marks`` are the waiting items naming it; ``moves``
-  how many moves are stored
+  target_title]}]}, moves, last_move}``; a section's ``marks`` are the waiting items naming
+  it; ``moves`` how many moves are stored (not undone); ``last_move`` the last one not undone
+  (``{id, at, request, cut, claims, title, target_title}``, ``null``: none), the one ``/undo`` can undo
 - ``GET  /unit?page_id=&heading=&parent=``  one section's markdown with its counts (no
   ``heading``: the page's lead)
-- ``POST /preview``      a ``MoveBody`` → the move's plan (``MovePlan.summary``), nothing stored
-- ``POST /move``         a ``MoveBody`` with ``accept_problems`` → the stored move (the plan
-  with ``backups``); the suggested item naming that unit, if any, is marked ``moved``
+- ``POST /preview``      a ``MoveBody`` → the move's plan (``MovePlan.summary``, with its
+  ``digest``), nothing stored
+- ``POST /move``         a ``MoveBody`` with the preview's ``digest`` and ``accept_problems``
+  → the stored move (the plan with ``id``, ``at`` and ``backups``); refused when the plan made under
+  the locks is not the previewed one; the suggested item naming that unit, if any, is marked
+  ``moved``
+- ``POST /undo``         ``{id}`` → the move's log entry: the files of the last move put back
+  exactly as they were before it (``SectionStore.undo``); its suggestion, if the move marked
+  one ``moved``, waits again
 - ``POST /suggestions/dismiss`` | ``/suggestions/restore``  ``{page_id, heading, parent}`` →
   the listing of ``GET /outline``
 
 A move that cannot be made (``MoveRefused``: a section that is not there, a page that is due for
-step 8, a heading the target has already, new problems not accepted) → 409 with the reason in
+step 8, a heading the target has already, new problems not accepted, pages changed since the
+preview, an undo of a move that is not the last or whose files changed since) → 409 with the reason in
 English; a page or unit the outline does not have → 404; the files locked by another writer →
 423; while a step rewrites the pages or the assignments the frame answers 423 to every write.
 The move takes the file locks itself (``SectionStore``), so no ``StoreHandle.mutate`` is held
@@ -59,6 +67,10 @@ from utils.json_io import read_json_if_present
 logger = logging.getLogger(__name__)
 
 
+class UndoBody(BaseModel):
+    id: int
+
+
 class UnitBody(BaseModel):
     page_id: str
     heading: str
@@ -71,6 +83,7 @@ class MoveBody(BaseModel):
     parent: str | None = None
     target: str
     place: PlaceModel | None = None
+    digest: str | None = None
     accept_problems: bool = False
 
     def request(self) -> MoveRequest:
@@ -107,6 +120,7 @@ class OutlineTool:
         router.add_api_route("/unit", self.unit, methods=["GET"])
         router.add_api_route("/preview", self.preview, methods=["POST"])
         router.add_api_route("/move", self.move, methods=["POST"])
+        router.add_api_route("/undo", self.undo, methods=["POST"])
         router.add_api_route("/suggestions/dismiss", self.dismiss, methods=["POST"])
         router.add_api_route("/suggestions/restore", self.restore, methods=["POST"])
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
@@ -158,7 +172,15 @@ class OutlineTool:
             {**section, "marks": marks.get((page["id"], section["heading"], section["parent"]), [])}
             for section in page["sections"]]} for page in view.pages()]
         moves = (read_json_if_present(self.moves) or {}).get("moves") or []
-        return {"pages": pages, "suggestions": suggestions, "moves": len(moves)}
+        last = next((entry for entry in reversed(moves) if not entry.get("undone")), None)
+        titles = {pid: page["title_he"] for pid, page in view.plan["pages"].items()}
+        last_move = None if last is None else {
+            key: last.get(key) for key in ("id", "at", "request", "cut", "claims")} | {
+            "title": titles.get(last["request"]["source"]),
+            "target_title": titles.get(last["request"]["target"])}
+        return {"pages": pages, "suggestions": suggestions,
+                "moves": sum(1 for entry in moves if not entry.get("undone")),
+                "last_move": last_move}
 
     def unit(self, page_id: str, heading: str | None = None,
              parent: str | None = None) -> dict[str, Any]:
@@ -177,17 +199,31 @@ class OutlineTool:
     # ------------------------------------------------------------------ writes
 
     def move(self, body: MoveBody) -> dict[str, Any]:
-        mover = self.mover()
+        if body.digest is None:
+            raise HTTPException(status_code=422, detail="Preview the move first: a move is stored "
+                                                        "only with its preview's digest.")
         with _as_http_errors():
-            stored = SectionStore(mover, self.moves).store(body.request(),
-                                                          accept_problems=body.accept_problems)
+            stored = SectionStore(self.mover(), self.moves).store(
+                body.request(), body.digest, accept_problems=body.accept_problems)
         try:
             if self.suggestions.find(body.source, body.heading, body.parent) is not None:
                 self.suggestions.set_status(body.source, body.heading, body.parent, "moved",
                                             moved_to=body.target)
-        except SuggestionsError as exc:
+        except (SuggestionsError, TimeoutError) as exc:
             logger.warning(f"The move is stored; its suggestion could not be marked: {exc}")
         return stored
+
+    def undo(self, body: UndoBody) -> dict[str, Any]:
+        with _as_http_errors():
+            entry = SectionStore(self.mover(), self.moves).undo(body.id)
+        request = entry["request"]
+        unit = request["unit"]
+        try:
+            self.suggestions.unmark_moved(request["source"], unit["heading"], unit["parent"],
+                                          request["target"])
+        except (SuggestionsError, TimeoutError) as exc:
+            logger.warning(f"The move is undone; its suggestion could not be set back: {exc}")
+        return entry
 
     def _decide(self, body: UnitBody, dismiss: bool) -> dict[str, Any]:
         try:
@@ -201,8 +237,9 @@ class OutlineTool:
             raise HTTPException(status_code=409, detail=f"That suggestion is already {item.status}.")
         if not dismiss and item.status != DISMISSED:
             raise HTTPException(status_code=409, detail="That suggestion is not dismissed.")
-        self.suggestions.set_status(body.page_id, body.heading, body.parent,
-                                    DISMISSED if dismiss else None)
+        with _as_http_errors():
+            self.suggestions.set_status(body.page_id, body.heading, body.parent,
+                                        DISMISSED if dismiss else None)
         return self.outline()
 
     def dismiss(self, body: UnitBody) -> dict[str, Any]:
