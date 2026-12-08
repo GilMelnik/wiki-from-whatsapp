@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Bidi, Panel, PanelState, useResource } from "@shell";
 import { api } from "./api.js";
 import { Markdown } from "./Markdown.jsx";
-import { countsText, LEAD, paragraphRows, readsByParagraph, splitMarks, unitKey } from "./outline.js";
+import { countsText, LEAD, paragraphRuns, readsByParagraph, splitMarks, unitKey } from "./outline.js";
 
 // The Pages view's main panel: one page's outline alone (its lead and its ## / ### sections
 // with their words and claims). A section that holds a waiting suggestion is marked, with a
@@ -37,16 +37,22 @@ function Paragraphs({ unit, page, titles, marks, suggested, onMove, onOpen }) {
   return (
     <div className="space-y-3">
       <Markdown text={`${"#".repeat(unit.level)} ${unit.heading}`} titles={titles} marks={marks} />
-      {paragraphRows(unit.paragraphs, suggested).map(({ paragraph, index, mark, first, last }) => (
-        <div key={paragraph.id + index} className={mark ? "space-y-1 rounded border-s-4 border-amber-400 bg-amber-50 p-2" : ""}>
-          {mark && first && <span className="badge badge-amber">Suggested to move</span>}
-          <Markdown text={paragraph.text} titles={titles} marks={marks} />
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            {mark && last && <MarkButtons marks={[mark]} onOpen={onOpen} />}
-            <button type="button" className="btn btn-sm btn-quiet" disabled={page.due} onClick={() => onMove(index)}>
-              Move this paragraph…
-            </button>
-          </div>
+      {paragraphRuns(unit.paragraphs, suggested).map(({ mark, rows }) => (
+        <div key={rows[0].paragraph.id + rows[0].index} className={mark ? "space-y-2 rounded border-s-4 border-amber-400 bg-amber-50 p-2" : "space-y-2"}>
+          {mark && <span className="badge badge-amber">Suggested to move</span>}
+          {rows.map(({ paragraph, index }) => (
+            <div key={paragraph.id + index}>
+              <Markdown text={paragraph.text} titles={titles} marks={marks} />
+              <button type="button" className="btn btn-sm btn-quiet mt-1" disabled={page.due} onClick={() => onMove(index)}>
+                Move this paragraph…
+              </button>
+            </div>
+          ))}
+          {mark && (
+            <p className="flex flex-wrap gap-1">
+              <MarkButtons marks={[mark]} onOpen={onOpen} />
+            </p>
+          )}
         </div>
       ))}
       {unit.after && <Markdown text={unit.after} titles={titles} marks={marks} />}

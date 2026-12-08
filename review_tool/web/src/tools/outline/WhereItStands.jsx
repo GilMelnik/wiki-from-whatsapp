@@ -39,19 +39,20 @@ export function WhereItStands({ unit, run, sections, titles, marks }) {
       </div>
     );
   }
-  const last = run.index + run.count - 1;
+  const muted = (paragraphs) =>
+    paragraphs.map((paragraph, index) => <Markdown key={paragraph.id + index} text={paragraph.text} titles={titles} marks={marks} className="text-slate-500" />);
+  const end = run.index + run.count;
   return (
     <div className="space-y-3">
       <Markdown text={`${"#".repeat(unit.level)} ${unit.heading}`} titles={titles} marks={marks} />
-      {unit.paragraphs.map((paragraph, index) => {
-        const moves = index >= run.index && index <= last;
-        return (
-          <div key={paragraph.id + index} className={moves ? MOVES_BOX : ""}>
-            {moves && index === run.index && <MovesBadge />}
-            <Markdown text={paragraph.text} titles={titles} marks={marks} className={moves ? "text-slate-900" : "text-slate-500"} />
-          </div>
-        );
-      })}
+      {muted(unit.paragraphs.slice(0, run.index))}
+      <div className={MOVES_BOX}>
+        <MovesBadge />
+        {unit.paragraphs.slice(run.index, end).map((paragraph, index) => (
+          <Markdown key={paragraph.id + index} text={paragraph.text} titles={titles} marks={marks} />
+        ))}
+      </div>
+      {muted(unit.paragraphs.slice(end))}
       {unit.after && (
         <details>
           <summary className="cursor-pointer text-xs text-slate-500">The rest of the section (its sub-sections, which stay)</summary>

@@ -33,18 +33,25 @@ export function readsByParagraph(unit) {
   return Boolean(unit?.paragraphs?.length > 1 || (unit?.paragraphs?.length === 1 && unit.after));
 }
 
-/** The paragraphs of a section as rows to show: {paragraph, index, mark, first, last}; `mark`
- *  is the waiting paragraph suggestion whose run of blocks holds it (null: none), `first` and
- *  `last` whether it starts and ends that run. */
-export function paragraphRows(paragraphs = [], marks = []) {
+/** The paragraphs of a section as runs to show: [{mark, rows: [{paragraph, index}]}]; `mark`
+ *  is the waiting paragraph suggestion whose blocks the run is (null: one paragraph no
+ *  suggestion names). */
+export function paragraphRuns(paragraphs = [], marks = []) {
   const ids = paragraphs.map((paragraph) => paragraph.id);
   const owner = new Map();
   for (const mark of marks) {
     const first = ids.indexOf(mark.blocks?.[0]);
     if (first < 0 || mark.blocks.some((id, offset) => ids[first + offset] !== id)) continue;
-    mark.blocks.forEach((id, offset) => owner.set(first + offset, { mark, first: offset === 0, last: offset === mark.blocks.length - 1 }));
+    mark.blocks.forEach((id, offset) => owner.set(first + offset, mark));
   }
-  return paragraphs.map((paragraph, index) => ({ paragraph, index, mark: owner.get(index)?.mark ?? null, first: owner.get(index)?.first ?? false, last: owner.get(index)?.last ?? false }));
+  const runs = [];
+  paragraphs.forEach((paragraph, index) => {
+    const mark = owner.get(index) ?? null;
+    const last = runs[runs.length - 1];
+    if (mark && last?.mark === mark) last.rows.push({ paragraph, index });
+    else runs.push({ mark, rows: [{ paragraph, index }] });
+  });
+  return runs;
 }
 
 /** Where a paragraph move starts and how many blocks it takes: a suggestion's run, else the

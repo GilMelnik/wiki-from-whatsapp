@@ -9,7 +9,7 @@ import {
   newProblems,
   optionOf,
   paragraphBody,
-  paragraphRows,
+  paragraphRuns,
   paragraphRun,
   placeOptions,
   readsByParagraph,
@@ -96,16 +96,16 @@ test("a section's paragraphs carry the suggestion whose run holds them", () => {
   const run = { blocks: ["p-2", "p-3"], new_heading: "כותרת" };
   const stale = { blocks: ["p-3", "p-1"] };
   assert.deepEqual(splitMarks([whole, run, stale]), { unit: [whole], paragraph: [run, stale] });
-  const rows = paragraphRows([{ id: "p-1" }, { id: "p-2" }, { id: "p-3" }], [run, stale]);
+  const runs = paragraphRuns([{ id: "p-1" }, { id: "p-2" }, { id: "p-3" }, { id: "p-4" }], [run, stale]);
   assert.deepEqual(
-    rows.map(({ index, mark, first, last }) => [index, mark?.new_heading ?? null, first, last]),
+    runs.map(({ mark, rows }) => [mark?.new_heading ?? null, rows.map((row) => row.index)]),
     [
-      [0, null, false, false],
-      [1, "כותרת", true, false],
-      [2, "כותרת", false, true],
+      [null, [0]],
+      ["כותרת", [1, 2]],
+      [null, [3]],
     ]
   );
-  assert.deepEqual(paragraphRows(undefined, [run]), []);
+  assert.deepEqual(paragraphRuns(undefined, [run]), []);
   // a section whose one paragraph is all its text moves only whole
   assert.equal(readsByParagraph({ paragraphs: [{ id: "p-1" }], after: "" }), false);
   assert.equal(readsByParagraph({ paragraphs: [{ id: "p-1" }], after: "### תת\n" }), true);

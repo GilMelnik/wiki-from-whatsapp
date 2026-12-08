@@ -75,13 +75,13 @@ function WhatItIs({ source, page, suggestion, group, paragraph }) {
   );
 }
 
-/** Why "Move" cannot be pressed yet, or what it does. */
-function statusText({ body, typing, preview, blocked }) {
+/** Why "Move" cannot be pressed yet. */
+function statusText({ body, typing, preview, due }) {
+  if (due) return "The page is due for step 8: run step 8 first.";
   if (!body) return "Choose a target page (and, for a paragraph, type its heading).";
   if (typing || preview.loading) return "Working out the move…";
   if (preview.error) return "This move cannot be made as chosen: see why below.";
-  if (blocked) return "New problems: tick “Move anyway” to move.";
-  return "“Move” stores exactly the preview below.";
+  return "New problems: tick “Move anyway” to move.";
 }
 
 /**
@@ -154,7 +154,7 @@ export function MovePanel({ source, suggestion = null, group = null, startParagr
           </button>
         </span>
       )}
-      <p className="w-full text-xs text-slate-500">{statusText({ body, typing, preview, blocked })}</p>
+      {!canMove && !moving && <p className="w-full text-xs text-slate-500">{statusText({ body, typing, preview, due: page?.due })}</p>}
     </div>
   );
 

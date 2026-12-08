@@ -214,7 +214,7 @@ function OutlineTool({ tool }) {
   );
   const toolbar = (
     <>
-      {suggestions?.exists && <span className="text-xs text-slate-500">Suggestions: {suggestionCounts(suggestions.counts)}</span>}
+      {suggestions?.exists && !narrow && <span className="text-xs text-slate-500">Suggestions: {suggestionCounts(suggestions.counts)}</span>}
       <span className="text-xs text-slate-500">
         {countText(pages.length, "page")} · {countText(data?.moves ?? 0, "move")} stored
       </span>
