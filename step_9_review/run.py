@@ -8,9 +8,12 @@ sections and sub-sections with the first sentence of each paragraph (``outline``
 the units and paragraphs that belong on another page by the two pages' scopes, with the target
 page, a unit there to stand next to, a Hebrew heading for paragraphs, how sure it is and why
 (``prompt``). Code checks every finding (``prompt.checked``) and keeps every one, usable or
-not, with its problem. The owner then decides in the review site's Outline tool, where code
-moves a section or a paragraph with its references (``step_8_write_pages.section_move``); no
-model rewrites a page.
+not, with its problem, in the step's record. The usable findings of the pages a run checked
+become the step's three groups of the Outline tool's suggestions file (``suggest``: one group
+per certainty, replacing the step's earlier items about those pages; the hand-written groups
+are never touched). The owner then decides in the review site's Outline tool, where code moves
+a section or a paragraph with its references (``step_8_write_pages.section_move``); no model
+rewrites a page.
 
 The pages a run sends go, in the plan's order, into requests of ``placement.pages_per_request``
 pages; every request holds the whole plan and every page's headings. All requests of a run are
@@ -50,27 +53,30 @@ Every run appends to ``runs`` and its findings to ``findings`` (a rebuild too: t
 every finding of every run); ``problem`` is "" for a usable finding. ``paragraphs`` and
 ``blocks`` (the block ids of ``step_8_write_pages.paragraphs`` at the time of the run) are
 empty for a whole unit; ``near`` is ``null`` when the model named no unit of the target page.
-The file is written under its lock after a backup.
+The file is written under its lock after a backup (``write_record``, which also writes a
+record made by hand with given claims, findings and run rows).
 """
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from step_8_write_pages.checks import cited_ids
+from step_8_write_pages.checks import cited_ids, strip_definitions
 from step_9_review.inputs import batch_available, effective_pages, effective_plan
 from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput
 from step_9_review.prompt import SCHEMA, SYSTEM, checked
+from step_9_review.suggest import write_suggestions
+from step_9_review.suggestions_file import SuggestionsFile
 from utils.config import LLM_CONFIG
 from utils.json_io import read_json_if_present
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
-from utils.paths import PLACEMENT_PATH, STEP_9, WIKI_PAGES, Artifact
+from utils.paths import PLACEMENT_PATH, SECTION_SUGGESTIONS_PATH, STEP_9, WIKI_PAGES, Artifact
 from utils.reconcile import guarded_write
 from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
@@ -141,21 +147,27 @@ class PlacementRun:
                           "model": model, "pages_due": len(self.due), "requests": rows}
 
 
-def _metadata(model: str, sources: Mapping[str, Path], payload: Mapping[str, Any]
-              ) -> dict[str, Any]:
-    findings = payload["findings"]
-    return {
+def write_record(path: Path, *, claims_seen: Collection[str], findings: Sequence[Mapping[str, Any]],
+                 runs: Sequence[Mapping[str, Any]], sources: Mapping[str, Path],
+                 model: str | None = None) -> Path | None:
+    """Write the step's record (the shape of the module docstring) with its metadata, under its
+    lock after a backup; returns the backup (``None``: there was no file). ``model``: the
+    stage's model by default. A run writes its record with it; so can a hand-made record."""
+    findings = list(findings)
+    payload = {"claims_seen": sorted(set(claims_seen)), "findings": findings, "runs": list(runs)}
+    payload["metadata"] = {
         "stage": STAGE,
-        "model": model,
+        "model": model or stage_model(STAGE),
         "effort": LLM_CONFIG["stages"][STAGE].get("thinking_param"),
         "config": PLACEMENT_CONFIG,
         "git_commit": git_commit(),
         "generated_at": utc_now_z(),
-        "sources": {name: str(path) for name, path in sources.items()},
+        "sources": {name: str(source) for name, source in sources.items()},
         "summary": {"runs": len(payload["runs"]), "findings": len(findings),
                     "usable": sum(1 for finding in findings if not finding["problem"]),
                     "claims_seen": len(payload["claims_seen"])},
     }
+    return guarded_write(path, payload, backup=True)
 
 
 def _current(path: Path, sources: Sequence[Path]) -> bool:
@@ -167,6 +179,7 @@ def _current(path: Path, sources: Sequence[Path]) -> bool:
 def run(
     *,
     path: Path = PLACEMENT_PATH,
+    suggestions_path: Path = SECTION_SUGGESTIONS_PATH,
     pages_artifact: Artifact = WIKI_PAGES,
     plan_path: Path | None = None,
     rebuild: bool = False,
@@ -182,8 +195,9 @@ def run(
     ``pages_due``, ``input_tokens``, ``batch`` and ``usd``. ``use_batch=False`` (``--sync``):
     one call per request. ``llm`` defaults to the stage's client, ``count_tokens`` (estimate
     only) to the free counting endpoint. Returns ``pages_due``, ``calls``, ``batch``,
-    ``findings`` and ``usable`` (this run's), ``failed`` (request numbers), ``written`` and
-    ``backup``.
+    ``findings`` and ``usable`` (this run's), ``failed`` (request numbers), ``written``,
+    ``backup`` and, after model calls, ``suggestions`` (``suggest.write_suggestions``). A
+    suggestions file that cannot be read stops the run before any call (``SuggestionsError``).
     """
     logger = setup_step_logging(STEP_9)
     pages, pages_path = effective_pages(pages_artifact)
@@ -211,29 +225,37 @@ def run(
             logger.info("No page is due and the record is current; no call, nothing written")
             return {**result, "findings": 0, "usable": 0, "failed": [], "written": False,
                     "backup": None}
-        payload = {key: record[key] for key in ("claims_seen", "findings", "runs")}
         logger.info("No page is due; the record is written again for its metadata (no call)")
-    else:
-        llm = llm or LLMClient.for_stage(STAGE, logger=logger,
-                                         max_tokens=PLACEMENT_CONFIG["max_output_tokens"])
-        answers = ask_json(llm, job.batch_requests(), batch=batch, logger=logger, resumable=True)
-        number = len(record["runs"]) + 1
-        findings, row = job.outcome(answers, number, utc_now_z(), batch=batch, model=model)
-        for request in row["requests"]:
-            if request["failed"]:
-                logger.warning(f"Request {request['request']} ({request['pages']}) failed and "
-                               f"its pages are sent again next run: {request['failed']}")
-        payload = {"claims_seen": sorted(job.seen), "findings": [*record["findings"], *findings],
-                   "runs": [*record["runs"], row]}
-        result.update(findings=len(findings),
-                      usable=sum(1 for finding in findings if not finding["problem"]),
-                      failed=[r["request"] for r in row["requests"] if r["failed"]])
-        logger.info(f"Placement check: {len(job.requests)} requests, {result['findings']} "
-                    f"findings ({result['usable']} usable), failed requests {result['failed']}")
-    backup = guarded_write(path, {**payload, "metadata": _metadata(model, sources, payload)},
-                           backup=True)
-    return {"findings": 0, "usable": 0, "failed": [], **result, "written": True,
-            "backup": str(backup) if backup else None}
+        backup = write_record(path, claims_seen=record["claims_seen"],
+                              findings=record["findings"], runs=record["runs"], sources=sources,
+                              model=model)
+        return {**result, "findings": 0, "usable": 0, "failed": [], "written": True,
+                "backup": str(backup) if backup else None}
+    SuggestionsFile(suggestions_path).groups()  # one the step could not write: before paying
+    llm = llm or LLMClient.for_stage(STAGE, logger=logger,
+                                     max_tokens=PLACEMENT_CONFIG["max_output_tokens"])
+    answers = ask_json(llm, job.batch_requests(), batch=batch, logger=logger, resumable=True)
+    number = len(record["runs"]) + 1
+    findings, row = job.outcome(answers, number, utc_now_z(), batch=batch, model=model)
+    for request in row["requests"]:
+        if request["failed"]:
+            logger.warning(f"Request {request['request']} ({request['pages']}) failed and "
+                           f"its pages are sent again next run: {request['failed']}")
+    result.update(findings=len(findings),
+                  usable=sum(1 for finding in findings if not finding["problem"]),
+                  failed=[r["request"] for r in row["requests"] if r["failed"]])
+    logger.info(f"Placement check: {len(job.requests)} requests, {result['findings']} "
+                f"findings ({result['usable']} usable), failed requests {result['failed']}")
+    backup = write_record(path, claims_seen=job.seen, findings=[*record["findings"], *findings],
+                          runs=[*record["runs"], row], sources=sources, model=model)
+    checked_pages = [page_id for request in row["requests"] if request["answered"]
+                     for page_id in request["pages"]]
+    now, _ = effective_pages(pages_artifact)
+    bodies = {page_id: strip_definitions(page["body_md"])
+              for page_id, page in (now.get("pages") or {}).items()}
+    suggestions = write_suggestions(suggestions_path, findings, checked_pages, bodies, logger)
+    return {**result, "written": True, "backup": str(backup) if backup else None,
+            "suggestions": suggestions}
 
 
 def main(argv: list[str] | None = None) -> None:

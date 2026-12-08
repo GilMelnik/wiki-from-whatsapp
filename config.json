@@ -411,7 +411,24 @@
     "pages_per_request": 14,
     "max_findings": 20,
     "max_output_tokens": 64000,
-    "sentence_words": 40
+    "sentence_words": 40,
+    "suggestion_groups": {
+      "high": {
+        "id": "placement-high",
+        "title": "Placement check: the scopes decide it",
+        "why": "The placement check found these on the wrong page with high certainty: the two pages' scopes leave no doubt. Each note is the model's reason."
+      },
+      "medium": {
+        "id": "placement-medium",
+        "title": "Placement check: the scopes point to another page",
+        "why": "The placement check found these with medium certainty: the scopes point to the other page, but a reader could defend either. Each note is the model's reason."
+      },
+      "low": {
+        "id": "placement-low",
+        "title": "Placement check: in doubt",
+        "why": "The placement check was in doubt about these and listed them so that none stays hidden; expect to dismiss many. Each note is the model's reason."
+      }
+    }
   },
   "review": {
     "host": "127.0.0.1",

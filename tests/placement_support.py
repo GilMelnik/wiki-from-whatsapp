@@ -70,6 +70,7 @@ class FakePlacer:
 def place(root: Path, pages: Artifact, plan_path: Path, llm: FakePlacer | None = None,
           **kwargs: Any) -> dict[str, Any]:
     """Step 9 on the files of a synthetic workspace, its record in ``root``."""
-    return run(path=root / "placement.json", pages_artifact=pages, plan_path=plan_path,
+    return run(path=root / "placement.json", suggestions_path=root / "section_suggestions.json",
+               pages_artifact=pages, plan_path=plan_path,
                llm=llm or FakePlacer(), count_tokens=kwargs.pop("count_tokens", count_tokens),
                **kwargs)
