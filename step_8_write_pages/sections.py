@@ -209,6 +209,14 @@ def inserted(body: str, text: str, level: int, has_subsections: bool, place: Pla
     return joined(body[:position], moved, body[position:]), moved
 
 
+def arrival_span(body: str, moved: str, place: Place) -> tuple[int, int]:
+    """Where the unit's text as it now reads (``moved``, the second value of ``inserted``)
+    starts and ends in the body ``inserted`` made of ``body``."""
+    position, _ = _position(body, place)
+    end = len(joined(body[:position], moved, "")) - 1  # joined ends with one newline
+    return end - len(moved.strip("\n")), end
+
+
 def unlinked(text: str, page_id: str, visible: Callable[[WikiLink], str | None]
              ) -> tuple[str, int]:
     """``text`` with every wiki link to the page ``page_id`` turned into plain text (what
@@ -249,19 +257,31 @@ def without_marks(text: str, gone: Collection[str]) -> str:
     return _SPACED_MARK.sub(drop, text)
 
 
-def strip_marks(body: str, claims: Collection[str]) -> tuple[str, list[SentenceChange]]:
-    """``body`` without the marks of ``claims``, every word kept, and each sentence that lost
-    a mark (see ``SentenceChange``)."""
+def mark_changes(body: str, claims: Collection[str]) -> list[tuple[int, int, SentenceChange]]:
+    """Each sentence of ``body`` that cites one of ``claims`` (see ``SentenceChange``): where
+    its text (``SentenceChange.before``) starts and ends in ``body``, and how it changes."""
     gone = set(claims)
-    changes: list[SentenceChange] = []
+    changes: list[tuple[int, int, SentenceChange]] = []
+    offset = 0
     for line in body.split("\n"):
         start = 0
         for group in _MARK_GROUP.finditer(line):
             marker = _LIST_MARK.match(line) if start == 0 else None  # a list item's bullet
-            piece, start = line[marker.end() if marker else start:group.end()], group.end()
+            begin = marker.end() if marker else start
+            piece, start = line[begin:group.end()], group.end()
             if not gone.intersection(CITATION.findall(piece)):
                 continue
             before = piece.strip()
             after = without_marks(before, gone)
-            changes.append(SentenceChange(before, after, not CITATION.search(after)))
-    return without_marks(body, gone), changes
+            where = offset + begin + len(piece) - len(piece.lstrip())
+            changes.append((where, where + len(before),
+                            SentenceChange(before, after, not CITATION.search(after))))
+        offset += len(line) + 1
+    return changes
+
+
+def strip_marks(body: str, claims: Collection[str]) -> tuple[str, list[SentenceChange]]:
+    """``body`` without the marks of ``claims``, every word kept, and each sentence that lost
+    a mark (see ``SentenceChange``)."""
+    return (without_marks(body, set(claims)),
+            [change for _, _, change in mark_changes(body, claims)])
