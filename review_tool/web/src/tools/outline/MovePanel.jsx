@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Bidi, Panel, PanelState, useResource, useToast } from "@shell";
 import { api } from "./api.js";
 import { ParagraphFields, PlaceField, TargetPicker } from "./MoveControls.jsx";
-import { AS_PARAGRAPH, headingHasText, moveBody, newProblems, optionOf, paragraphBody, paragraphRun, placeOptions, storeBody } from "./outline.js";
+import { acceptKey, AS_PARAGRAPH, headingHasText, moveBody, newProblems, optionOf, paragraphBody, paragraphRun, placeOptions, storeBody } from "./outline.js";
 import { PreviewResult } from "./PreviewResult.jsx";
 import { itemKind } from "./selection.js";
 import { WhereItStands } from "./WhereItStands.jsx";
@@ -86,25 +86,30 @@ function statusText({ body, typing, preview, due }) {
 
 /**
  * One move. `source`: {page_id, heading, parent} of the unit; `suggestion` (a list item with
- * its group) or null; `startParagraph`: for a paragraph the owner chose, its index (else
- * null); `nav`: {previous, next, onPrevious, onNext} or null; `onMoved(stored)`;
- * `onDismiss(item)` or null; `back`: a node shown in the header (the way back), or null.
+ * its group) or null; `startBlock`: for a paragraph the owner chose, its block id (else null);
+ * `onGone()`: that block is no longer in the section; `nav`: {previous, next, onPrevious,
+ * onNext} or null; `onMoved(stored)` (awaited); `onDismiss(item)` or null; `back`: a node
+ * shown in the header (the way back), or null. `busy`: a move or a dismissal is on its way
+ * (`onBusy(flag)` says so for a move): nothing else can be pressed meanwhile.
  */
-export function MovePanel({ source, suggestion = null, group = null, startParagraph = null, pages, titles, marks, nav = null, back = null, onMoved, onDismiss = null }) {
+export function MovePanel({ source, suggestion = null, group = null, startBlock = null, onGone = null, pages, titles, marks, nav = null, back = null, busy, onBusy, onMoved, onDismiss = null }) {
   const toast = useToast();
   const unit = useResource(() => api.get("/unit", { page_id: source.page_id, heading: source.heading, parent: source.parent ?? undefined }), [source.page_id, source.heading, source.parent]);
-  const paragraph = Boolean(suggestion?.blocks) || startParagraph !== null;
+  const paragraph = Boolean(suggestion?.blocks) || startBlock !== null;
   const [run, setRun] = useState(null);
   const [heading, setHeading] = useState(suggestion?.new_heading ?? "");
   const typed = useSettled(heading, HEADING_WAIT_MS);
   const [targetId, setTargetId] = useState(suggestion?.target_page_id ?? null);
   const [placeValue, setPlaceValue] = useState(null);
-  const [accept, setAccept] = useState(false);
-  const [moving, setMoving] = useState(false);
+  const [acceptedFor, setAcceptedFor] = useState(null);
 
   const data = unit.data;
   const page = pages.find((item) => item.id === source.page_id) ?? null;
-  const shownRun = paragraph && data ? (run ?? paragraphRun(data.paragraphs, startParagraph ?? 0, suggestion)) : null;
+  const shownRun = paragraph && data ? (run ?? paragraphRun(data.paragraphs, startBlock, suggestion)) : null;
+  const lost = paragraph && Boolean(data) && !shownRun;
+  useEffect(() => {
+    if (lost && onGone) onGone();
+  }, [lost]);
   const target = pages.find((item) => item.id === targetId) ?? null;
   const options = target && data ? placeOptions(target, paragraph ? AS_PARAGRAPH : data) : [];
   const fallback = target && suggestion?.target_page_id === target.id ? optionOf(options, suggestion.place) : options[0];
@@ -114,47 +119,39 @@ export function MovePanel({ source, suggestion = null, group = null, startParagr
   const body = ready ? moveBody(data, target.id, option.place, moved) : null;
   const bodyKey = body ? JSON.stringify(body) : null;
   const preview = useResource(() => (body ? api.post("/preview", body) : Promise.resolve(null)), [bodyKey]);
-  useEffect(() => setAccept(false), [bodyKey]);
 
-  const plan = preview.data ?? null;
+  // A preview that failed (also a quiet one after a refused move) leaves no plan to store.
+  const plan = preview.error ? null : (preview.data ?? null);
   const typing = paragraph && heading !== typed;
+  const accept = Boolean(plan) && acceptedFor === acceptKey(bodyKey, plan);
   const blocked = Boolean(plan) && newProblems(plan).length > 0 && !accept;
-  const canMove = Boolean(body && plan) && !typing && !preview.loading && !blocked && !moving && !page?.due;
+  const canMove = Boolean(body && plan) && !typing && !preview.loading && !blocked && !busy && !page?.due;
   const kind = paragraph ? "paragraph" : "section";
 
   const move = async () => {
-    setMoving(true);
+    onBusy(true);
     try {
-      onMoved(await api.post("/move", storeBody(body, plan, accept)));
+      await onMoved(await api.post("/move", storeBody(body, plan, accept)));
     } catch (error) {
       toast.error(error);
       preview.reload();
     } finally {
-      setMoving(false);
+      onBusy(false);
     }
   };
 
   const footer = (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className="btn btn-primary" disabled={!canMove} onClick={move}>
-        {moving ? "Moving…" : `Move the ${kind}`}
+        {busy ? "Working…" : `Move the ${kind}`}
       </button>
       {onDismiss && suggestion && (
-        <button type="button" className="btn" disabled={moving} onClick={() => onDismiss(suggestion)}>
+        <button type="button" className="btn" disabled={busy} onClick={() => onDismiss(suggestion)}>
           Dismiss
         </button>
       )}
-      {nav && (
-        <span className="ms-auto flex gap-2">
-          <button type="button" className="btn" disabled={!nav.previous} onClick={nav.onPrevious}>
-            ‹ Previous
-          </button>
-          <button type="button" className="btn" disabled={!nav.next} onClick={nav.onNext}>
-            Next ›
-          </button>
-        </span>
-      )}
-      {!canMove && !moving && <p className="w-full text-xs text-slate-500">{statusText({ body, typing, preview, due: page?.due })}</p>}
+      {nav && <NavButtons nav={nav} busy={busy} />}
+      {!canMove && !busy && <p className="w-full text-xs text-slate-500">{statusText({ body, typing, preview, due: page?.due })}</p>}
     </div>
   );
 
@@ -164,6 +161,7 @@ export function MovePanel({ source, suggestion = null, group = null, startParagr
         {data && (
           <div className="max-w-4xl space-y-6 p-4 text-sm">
             <WhatItIs source={source} page={page} suggestion={suggestion} group={group} paragraph={paragraph} />
+            {lost && <p className="note note-warning">The paragraph chosen is no longer in this section (a move changed it): choose it again on the page.</p>}
             <Section title="Where it goes">
               {paragraph && (
                 <ParagraphFields heading={heading} onHeading={setHeading} run={shownRun} total={data.paragraphs.length} onRun={setRun} fixed={Boolean(suggestion?.blocks)} />
@@ -187,7 +185,9 @@ export function MovePanel({ source, suggestion = null, group = null, startParagr
               {!body && <p className="text-slate-500">Choose a target page{paragraph ? " and type a heading" : ""}: the preview of both pages shows here.</p>}
               {body && (
                 <PanelState loading={preview.loading || typing} error={preview.error} hasData={Boolean(plan) && !typing} loadingText="Working out the move…" onRetry={preview.reload}>
-                  {plan && <PreviewResult plan={plan} body={body} titles={titles} marks={marks} accept={accept} onAccept={setAccept} />}
+                  {plan && (
+                    <PreviewResult plan={plan} body={body} titles={titles} marks={marks} accept={accept} onAccept={(checked) => setAcceptedFor(checked ? acceptKey(bodyKey, plan) : null)} />
+                  )}
                 </PanelState>
               )}
             </Section>
@@ -198,10 +198,24 @@ export function MovePanel({ source, suggestion = null, group = null, startParagr
   );
 }
 
+/** Previous and Next through the waiting suggestions (not while something is on its way). */
+function NavButtons({ nav, busy }) {
+  return (
+    <span className="ms-auto flex gap-2">
+      <button type="button" className="btn" disabled={busy || !nav.previous} onClick={nav.onPrevious}>
+        ‹ Previous
+      </button>
+      <button type="button" className="btn" disabled={busy || !nav.next} onClick={nav.onNext}>
+        Next ›
+      </button>
+    </span>
+  );
+}
+
 const DECIDED = { moved: "Moved", dismissed: "Dismissed", unusable: "Cannot be used" };
 
 /** A suggestion that does not wait (moved, dismissed, cannot be used): what it was and why. */
-export function DecidedSuggestion({ entry, titles, nav, back = null, onRestore }) {
+export function DecidedSuggestion({ entry, titles, nav, back = null, busy, onRestore }) {
   const { item, group } = entry;
   return (
     <Panel
@@ -211,18 +225,11 @@ export function DecidedSuggestion({ entry, titles, nav, back = null, onRestore }
       footer={
         <div className="flex flex-wrap gap-2">
           {item.state === "dismissed" && (
-            <button type="button" className="btn" onClick={() => onRestore(item)}>
+            <button type="button" className="btn" disabled={busy} onClick={() => onRestore(item)}>
               Restore
             </button>
           )}
-          <span className="ms-auto flex gap-2">
-            <button type="button" className="btn" disabled={!nav.previous} onClick={nav.onPrevious}>
-              ‹ Previous
-            </button>
-            <button type="button" className="btn" disabled={!nav.next} onClick={nav.onNext}>
-              Next ›
-            </button>
-          </span>
+          <NavButtons nav={nav} busy={busy} />
         </div>
       }
     >

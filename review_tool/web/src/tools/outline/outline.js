@@ -54,12 +54,13 @@ export function paragraphRuns(paragraphs = [], marks = []) {
   return runs;
 }
 
-/** Where a paragraph move starts and how many blocks it takes: a suggestion's run, else the
- *  tapped paragraph alone. */
-export function paragraphRun(paragraphs, index, suggestion = null) {
-  if (!suggestion?.blocks) return { index, count: 1 };
-  const first = paragraphs.findIndex((paragraph) => paragraph.id === suggestion.blocks[0]);
-  return { index: first < 0 ? index : first, count: suggestion.blocks.length };
+/** Where a paragraph move starts and how many blocks it takes: a suggestion's run (from its
+ *  first block), else the paragraph whose block id is `blockId`, alone; null when the
+ *  section no longer holds that block (the section changed since it was chosen). */
+export function paragraphRun(paragraphs, blockId, suggestion = null) {
+  const first = paragraphs.findIndex((paragraph) => paragraph.id === (suggestion?.blocks?.[0] ?? blockId));
+  if (first < 0) return null;
+  return { index: first, count: suggestion?.blocks?.length ?? 1 };
 }
 
 /** Whether a typed heading has something to read: a letter or a digit (the server refuses a
@@ -142,6 +143,13 @@ export function moveBody(unit, targetId, place, paragraph = null) {
     ...(paragraph ? { paragraph } : {}),
     accept_problems: false,
   };
+}
+
+/** What a tick of "Move anyway" was given for: this request and these new problems. A new
+ *  plan of the same request with other problems (a preview again after a refused move) does
+ *  not carry the tick. */
+export function acceptKey(bodyKey, plan) {
+  return `${bodyKey}|${JSON.stringify(plan?.new_problems ?? {})}`;
 }
 
 /** The body of POST /move: the previewed move, with the preview's digest. */

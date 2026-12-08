@@ -5,6 +5,7 @@ import {
   countsText,
   headingHasText,
   movedKind,
+  acceptKey,
   moveBody,
   newProblems,
   optionOf,
@@ -85,10 +86,13 @@ test("a paragraph move names its blocks and the heading as typed", () => {
   assert.equal(headingHasText("\u200b\u200f\ufeff  "), false);
   assert.equal(headingHasText(" - "), false);
   assert.equal(movedKind({ unit: {} }), "section");
-  // a suggestion's run starts at its first block, whichever paragraph was tapped
-  assert.deepEqual(paragraphRun(paragraphs, 0, { blocks: ["p-2", "p-3"] }), { index: 1, count: 2 });
-  assert.deepEqual(paragraphRun(paragraphs, 2, null), { index: 2, count: 1 });
-  assert.deepEqual(paragraphRun(paragraphs, 2, { target_page_id: "b" }), { index: 2, count: 1 });
+  // a suggestion's run starts at its first block; a chosen paragraph is found by its block id
+  assert.deepEqual(paragraphRun(paragraphs, null, { blocks: ["p-2", "p-3"] }), { index: 1, count: 2 });
+  assert.deepEqual(paragraphRun(paragraphs, paragraphs[2].id, null), { index: 2, count: 1 });
+  assert.deepEqual(paragraphRun(paragraphs, paragraphs[2].id, { target_page_id: "b" }), { index: 2, count: 1 });
+  // a block the section no longer holds (another move changed it): nothing to start from
+  assert.equal(paragraphRun(paragraphs, "p-gone", null), null);
+  assert.equal(paragraphRun(paragraphs, null, { blocks: ["p-gone"] }), null);
 });
 
 test("a section's paragraphs carry the suggestion whose run holds them", () => {
@@ -169,4 +173,12 @@ test("marks, links and emphasis inside a line", () => {
     { type: "italic", text: "ג" },
     { type: "text", text: "." },
   ]);
+});
+
+test("a tick of Move anyway holds only for the problems it was given for", () => {
+  const plan = { new_problems: { a: ["one"] } };
+  assert.equal(acceptKey("body", plan), acceptKey("body", { new_problems: { a: ["one"] } }));
+  assert.notEqual(acceptKey("body", plan), acceptKey("body", { new_problems: { a: ["two"] } }));
+  assert.notEqual(acceptKey("body", plan), acceptKey("other", plan));
+  assert.equal(acceptKey("body", null), acceptKey("body", { new_problems: {} }));
 });
