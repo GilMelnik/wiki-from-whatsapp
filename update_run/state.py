@@ -15,7 +15,7 @@
 
 ``stopped.kind`` is ``review`` (a person must look; running the command again goes on),
 ``paid`` (the next step would spend money and was not allowed), ``busy`` (the review server
-was running a job or an apply) or ``through`` (``--through`` reached its step).
+was running a job) or ``through`` (``--through`` reached its step).
 """
 
 from __future__ import annotations

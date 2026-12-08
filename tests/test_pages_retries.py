@@ -94,21 +94,20 @@ def test_a_page_with_many_marks_per_sentence_is_written_in_one_call_and_untouche
     assert text.report["marks"] == 9
 
 
-def test_an_update_and_an_apply_leave_the_marks_of_a_new_sentence_alone(
+def test_an_update_leaves_the_marks_of_a_new_sentence_alone(
         page: tuple[Corpus, PageContext]) -> None:
     corpus, context = page
     current = {"body": LEAD + f"Old and heavy.{_m(1, 2, 3, 4)}\nStill the rest.{_m(5, 6, 7)}\n",
                "questions": ["q?"], "related": [], "left_out": [],
                "points": _points(("change", [1, 2, 3, 4, 6]), ("fact", [5, 7, 8, 9]))}
     body = current["body"] + f"A new sentence.{_m(9, 8, 7, 5, 1)}\n"
-    for request in ("", "fix the wording"):
-        llm = FakeWriter(respond=lambda system, user, task: {
-            **_answer(body, current["points"]), "no_change": False})
-        text = PageWriter(FakeWriter(), llm, corpus.plan, LOGGER).update(
-            context, current, ClaimDelta(new=(IDS[9],)), request=request)
-        assert len(llm.calls) == 1 and text.report["calls"] == 1
-        assert text.report["final_problems"] == [] and text.report["repairs"] == []
-        assert text.body == body
+    llm = FakeWriter(respond=lambda system, user, task: {
+        **_answer(body, current["points"]), "no_change": False})
+    text = PageWriter(FakeWriter(), llm, corpus.plan, LOGGER).update(
+        context, current, ClaimDelta(new=(IDS[9],)))
+    assert len(llm.calls) == 1 and text.report["calls"] == 1
+    assert text.report["final_problems"] == [] and text.report["repairs"] == []
+    assert text.body == body
 
 
 # ------------------------------------------------------------------ the cap per kind
@@ -219,7 +218,9 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     nothing tied to one place in one town, reason ``local``; more fixed spellings; the model
     writes no summary, so the update's ``<current_article>`` meta shows none). The sixth hash,
     the second ask by edits (task 92), was taken with ``pages.prompt_version`` 8; the whole
-    answer's second ask (the fifth) is unchanged since 71b."""
+    answer's second ask (the fifth) is unchanged since 71b. The fourth, the update's user prompt,
+    was retaken in task 97 without the editor request the old review's apply added (an update
+    step 8 sends never had one, so its text did not change)."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
@@ -227,7 +228,7 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     current = {"body": "גוף.\n", "questions": ["ש?"], "related": [], "points": [],
                "left_out": []}
     update_system, update_user = update_prompt(context, current, new=(), changed=(), removed=(),
-                                               brief_changed=False, request="תקן")
+                                               brief_changed=False)
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
     edits = edits_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
@@ -235,6 +236,6 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
         "b030e03aab91beead40f46cee20946b5b43f6aeb308904814fb202e3619ba42e",
         "f9ed74a09f3c6ed9d247d6d7180f1e9db380ab6bfa90129a8dd1a94769d07cc2",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
-        "cc6ef087867d862bd60cef0b6ecedada2763943e0c78578231c0b802f5282360",
+        "92e8d95060baec83e489c76c93f81ac6f5f9d020d839984fa333e7124e8ff8f2",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548",
         "5d6fb83484122e00de1f386e35392297da47a10c3dceeb6d080bbaba36210e11"]

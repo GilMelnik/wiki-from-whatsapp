@@ -21,7 +21,7 @@ from step_8_write_pages.inputs import (
     page_state,
     writer_fingerprint,
 )
-from step_8_write_pages.prompts import update_prompt, write_prompt
+from step_8_write_pages.prompts import write_prompt
 from step_8_write_pages.writer import ClaimDelta, PageWriter
 from tests.pages_fixtures import (
     IDS,
@@ -254,24 +254,6 @@ def test_update_sends_the_current_page_and_the_changes(corpus: Corpus) -> None:
     assert not text.changed and "עריכה ידנית של הבעלים." in text.body
     assert text.questions == ["ש?"]
     assert "summary" not in user
-
-
-def test_an_editor_request_goes_into_the_changes_and_leaves_other_updates_alone(corpus: Corpus) -> None:
-    context = _context(corpus)
-    current = {"body": article(sorted(context.ids), "agencies"),
-               "questions": [], "related": [], **points_of(context.main_ids)}
-    kwargs = {"new": (), "changed": (IDS[0],), "removed": (), "brief_changed": False}
-    plain = update_prompt(context, current, **kwargs)
-    assert update_prompt(context, current, request="", **kwargs) == plain
-    assert "editor request" not in _flatten(plain[1])
-    system, user = update_prompt(context, current, request="לתקן   את התאריך", **kwargs)
-    changes = _flatten(user).split("<changes>")[1].split("</changes>")[0]
-    assert system == plain[0] and f"changed: {IDS[0]} |" in changes
-    assert changes.rstrip().endswith("לתקן את התאריך") and "editor request" in changes
-    update = FakeWriter("fake-update")
-    PageWriter(FakeWriter(), update, corpus.plan, LOGGER).update(
-        context, current, ClaimDelta(), request="להוסיף את שני הצדדים")
-    assert "להוסיף את שני הצדדים" in _flatten(update.calls[0]["user"])
 
 
 # ------------------------------------------------------------------- front matter

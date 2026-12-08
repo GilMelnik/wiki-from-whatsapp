@@ -117,15 +117,14 @@ class PageWriter:
         return PageCall(self.write_llm, system, user, WRITE_SCHEMA, rules, context,
                         task=f"write:{context.page_id}", current=None)
 
-    def update_call(self, context: PageContext, current: Mapping[str, Any], delta: ClaimDelta,
-                    request: str = "") -> PageCall:
+    def update_call(self, context: PageContext, current: Mapping[str, Any], delta: ClaimDelta
+                    ) -> PageCall:
         """The call that updates the page from ``current`` (stage ``update``); see ``update``."""
         rules = rules_for(context.page_id, context.records, self.plan,
                           required=context.required_ids(), frozen=sentences(current["body"]),
                           withheld=context.withheld)
         system, user = update_prompt(context, current, new=delta.new, changed=delta.changed,
-                                     removed=delta.removed, brief_changed=delta.brief_changed,
-                                     request=request)
+                                     removed=delta.removed, brief_changed=delta.brief_changed)
         return PageCall(self.update_llm, system, user, UPDATE_SCHEMA, rules, context,
                         task=f"update:{context.page_id}", current=current)
 
@@ -133,8 +132,8 @@ class PageWriter:
         """The page in full from its claims (stage ``write``), by sync calls."""
         return self.complete(self.write_call(context))
 
-    def update(self, context: PageContext, current: Mapping[str, Any], delta: ClaimDelta,
-               request: str = "") -> PageText:
+    def update(self, context: PageContext, current: Mapping[str, Any], delta: ClaimDelta
+               ) -> PageText:
         """The page updated from ``current`` (stage ``update``), by sync calls.
 
         ``current``: the current EFFECTIVE page as ``current_text`` returns it (body with marks
@@ -145,11 +144,9 @@ class PageWriter:
         when the model answers "no change needed" the current text with ``changed=False`` and
         the points as the model returned them (a new claim that joined a point). Checks: those
         of a write over the whole page, except that sentences of the current body are not held
-        to the "told once" rule. ``request``: a free-text correction to carry
-        out (step 9 applies an accepted review suggestion with an empty ``delta`` and a
-        request); the checks are the same.
+        to the "told once" rule.
         """
-        return self.complete(self.update_call(context, current, delta, request))
+        return self.complete(self.update_call(context, current, delta))
 
     def complete(self, call: PageCall) -> PageText:
         """The page of ``call`` by sync calls: the answer, then ONE second ask naming its

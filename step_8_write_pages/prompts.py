@@ -400,14 +400,6 @@ def _current_block(current: Mapping[str, Any]) -> str:
     ])
 
 
-_REQUEST = (
-    "editor request (a correction the wiki's editor asks for after reviewing the whole wiki: "
-    "carry it out exactly and only where it applies, using only what <claims> say; change "
-    "nothing else, keep every other sentence word for word; if the claims do not support the "
-    "requested correction, set `no_change` to true): "
-)
-
-
 def point_line(point: Point) -> str:
     """One stored point as an update reads it: ``kind | statement | claims``."""
     return f"{point['kind']} | {point['statement']} | {', '.join(point['claims'])}"
@@ -424,8 +416,7 @@ def _points_block(points: Sequence[Point], left_out: Sequence[Mapping[str, str]]
 
 
 def _changes_block(context: PageContext, new: Sequence[str], changed: Sequence[str],
-                   removed: Sequence[str], gone: Sequence[Point], brief_changed: bool,
-                   request: str = "") -> str:
+                   removed: Sequence[str], gone: Sequence[Point], brief_changed: bool) -> str:
     by_id = {record["id"]: record for record in context.records}
     lines = [f"new: {claim_line(by_id[sid])}" for sid in new]
     lines += [f"changed: {claim_line(by_id[sid])}" for sid in changed]
@@ -433,26 +424,22 @@ def _changes_block(context: PageContext, new: Sequence[str], changed: Sequence[s
     lines += [f"point gone (its last claim left the page): {point_line(point)}" for point in gone]
     if brief_changed:
         lines.append("the page's title, description or scope changed (see <page>)")
-    if request:
-        lines.append(_REQUEST + " ".join(request.split()))
     return "<changes>\n" + "\n".join(lines) + "\n</changes>"
 
 
 def update_prompt(context: PageContext, current: Mapping[str, Any], *, new: Sequence[str],
                   changed: Sequence[str], removed: Sequence[str],
-                  brief_changed: bool, request: str = "") -> tuple[str, list[CacheSegment]]:
+                  brief_changed: bool) -> tuple[str, list[CacheSegment]]:
     """``(system, user)`` of an update. ``current``: body (marks, no definitions), questions,
     related, points and left_out of the current effective page (as
     ``writer.current_text`` gives them); the points are shown without the claims that are
-    no longer main claims of the page. ``request``: a free-text correction the editor asks
-    for (step 9 applies an accepted review suggestion this way); it goes into <changes> after
-    the claim changes, and an update without one is unchanged."""
+    no longer main claims of the page."""
     carried = tidy(current["points"], current["left_out"], context.main_ids)
     tail = "\n\n".join([
         _page_block(context),
         _current_block(current),
         _points_block(carried.points, carried.left_out),
-        _changes_block(context, new, changed, removed, carried.emptied, brief_changed, request),
+        _changes_block(context, new, changed, removed, carried.emptied, brief_changed),
         _claims_block(context.records),
         "Update the article.",
     ])
