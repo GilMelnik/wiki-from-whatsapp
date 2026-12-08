@@ -183,7 +183,7 @@ def test_about_page_names_the_models_of_config_and_the_two_links(
 ) -> None:
     html = _html(built_site, "about/index.html")
     stages = ROOT_CONFIG["llm_client"]["stages"]
-    for stage in ("extract", "plan", "write", "review", "apply", "propose"):
+    for stage in ("extract", "plan", "write", "review", "propose"):
         assert f"<code>{stages[stage]['model']}</code>" in html
     for path in (
         "classifier.stages.knowledge.model",
@@ -207,7 +207,7 @@ def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(bu
     numbered = article.split("<ol>", 1)[1].split("</ol>", 1)[0]
     items = re.split(r"<li>\s*<p><strong>", numbered)[1:]
     assert [item.split("</strong></p>", 1)[0] for item in items] == [step["title"] for step in steps]
-    assert [number for number, item in enumerate(items, 1) if "<ul>" in item] == [1, 7, 8, 9, 11]
+    assert [number for number, item in enumerate(items, 1) if "<ul>" in item] == [1, 7, 8, 11]
     for item, step in zip(items, steps):
         paragraphs = re.findall(r"<p>(.*?)</p>", item, re.S)
         label = SITE["about"]["models_label" if len(step["models"]) > 1 else "model_label"]
@@ -225,7 +225,7 @@ def test_about_page_percents_are_plain_numbers_before_the_sign(built_site: Path)
     the number: no tag between them, no isolation around it."""
     article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
     signs = [match.start() for match in re.finditer("%", article)]
-    assert len(signs) == sum(step["numbers"].count("%") for step in SITE["about"]["steps"]) == 5
+    assert len(signs) == sum(step["numbers"].count("%") for step in SITE["about"]["steps"]) == 4
     assert all(article[sign - 1].isdigit() for sign in signs)
     assert "(81%)" in article  # 1,000 of 1,234 claims, no decimal from 10 up
     assert "<bdi" not in article and " dir=" not in article
