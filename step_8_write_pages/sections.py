@@ -18,7 +18,8 @@ Removing and inserting keep the unit's text exactly as written and join the piec
 empty line (``joined``). ``strip_marks`` takes claims out of the text left on a page: it
 removes their marks only, every word stays, and reports each sentence that lost a mark, and
 whether it is left with none. ``unlinked`` turns the wiki links of a text to one page into
-plain text.
+plain text. One paragraph of a unit's own text, and what any move takes off the source page:
+``step_8_write_pages.paragraphs``.
 """
 
 from __future__ import annotations
