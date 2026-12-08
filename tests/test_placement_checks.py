@@ -108,3 +108,14 @@ def test_the_instructions_and_the_schema() -> None:
     assert list(item["properties"]) == ["unit", "whole", "paragraphs", "heading", "target",
                                         "near", "certainty", "reason"]
     assert item["properties"]["certainty"]["enum"] == ["high", "medium", "low"]
+
+
+def test_every_paragraph_of_a_unit_with_nothing_under_it_is_the_whole_unit(
+        wiki: PlacementInput) -> None:
+    (found,) = checked(wiki, ("costs",), {"findings": [
+        finding("S02.1", "agencies", whole=False, paragraphs=[1], heading="כותרת")]})
+    assert (found["whole"], found["paragraphs"], found["blocks"], found["heading"],
+            found["problem"]) == (True, [], [], "", "")
+    # a unit with a ### under it: all of its own paragraphs are not all of its text
+    found = one(wiki, finding("S01.1", "costs", whole=False, paragraphs=[1, 2, 3], heading="כותרת"))
+    assert found["whole"] is False and len(found["blocks"]) == 3 and found["problem"] == ""

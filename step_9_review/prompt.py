@@ -10,7 +10,9 @@ paragraphs on the page they belong on. ``{max_findings}`` is ``placement.max_fin
 not on a page of the request; a target that is not a written page; the unit's own page as the
 target; a paragraph number the unit does not have; a paragraph finding that names no
 paragraph; paragraphs that are not neighbours; a heading that cannot be one
-(``step_8_write_pages.paragraphs.checked_heading``). Only a finding without a problem makes a
+(``step_8_write_pages.paragraphs.checked_heading``). A paragraph finding that names every
+paragraph of a unit with no heading under it is recorded as a finding of the whole unit (moving
+all its text is moving the unit). Only a finding without a problem makes a
 suggestion; every finding is kept in the step's record.
 """
 
@@ -121,6 +123,13 @@ def _paragraph_problem(unit: Unit, numbers: Collection[int], heading: str) -> st
     return ""
 
 
+def _all_of(unit: Unit | None, finding: Mapping[str, Any]) -> bool:
+    """A paragraph finding that names every paragraph of a unit with nothing under it: moving
+    that is moving the unit."""
+    return (unit is not None and not finding["whole"] and unit.only_own
+            and sorted(set(finding["paragraphs"])) == list(range(1, len(unit.blocks) + 1)))
+
+
 def _problem(wiki: PlacementInput, pages: Collection[str], finding: Mapping[str, Any]) -> str:
     unit = wiki.units.get(finding["unit"])
     if unit is None:
@@ -150,8 +159,10 @@ def checked(wiki: PlacementInput, pages: Collection[str], answer: Mapping[str, A
     wiki and with its ``problem`` (see the module docstring)."""
     found = []
     for finding in answer["findings"][:PLACEMENT_CONFIG["max_findings"]]:
-        problem = _problem(wiki, pages, finding)
         unit = wiki.units.get(finding["unit"])
+        if _all_of(unit, finding):
+            finding = {**finding, "whole": True}
+        problem = _problem(wiki, pages, finding)
         whole = bool(finding["whole"])
         numbers = sorted(set(finding["paragraphs"])) if not whole else []
         blocks = ([unit.blocks[number - 1] for number in numbers]

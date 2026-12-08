@@ -19,6 +19,7 @@ import step_9_review.suggestions_file as suggestions_file
 from step_8_write_pages.paragraphs import own_blocks
 from step_8_write_pages.sections import UnitRef, find_unit
 from step_9_review.outline import PLACEMENT_CONFIG
+from step_9_review.run import write_record
 from step_9_review.suggest import place_of
 from step_9_review.suggestions_file import SuggestionsError
 from tests.pages_fixtures import IDS
@@ -96,6 +97,12 @@ def test_the_place_of_a_finding() -> None:
     assert place_of({**whole, "near": sub}) == {"at": "after", "heading": "תת", "parent": "אב"}
     assert place_of({**part, "near": sub}) == {"at": "after", "heading": "תת", "parent": "אב"}
     assert place_of({**part, "near": top}) == {"at": "end_of", "heading": "אב", "parent": None}
+    # a whole ## with sub-sections cannot become a ###: it goes after the ## of the hint
+    assert place_of({**whole, "near": sub}, nested=True) == {"at": "after", "heading": "אב",
+                                                             "parent": None}
+    assert place_of({**whole, "near": {**sub, "parent": None}}, nested=True) == {"at": "last"}
+    assert place_of({**whole, "near": top}, nested=True) == {"at": "after", "heading": "אב",
+                                                             "parent": None}
 
 
 def test_a_finding_already_listed_in_any_group_is_not_added(ws: SectionWorkspace) -> None:
@@ -206,3 +213,100 @@ def test_a_suggestions_file_that_cannot_be_read_stops_the_run_before_any_call(
     with pytest.raises(SuggestionsError, match="cannot be read"):
         place(ws.root, ws.artifact, ws.plan_path, placer)
     assert placer.requests == [] and not (ws.root / "placement.json").exists()
+
+
+def test_findings_never_lost_when_the_file_breaks_while_the_model_reads(ws: SectionWorkspace) -> None:
+    write_json_file({"groups": [HAND]}, path(ws))
+    placer = FakePlacer()
+
+    def broken_meanwhile(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        path(ws).write_text("{not json", encoding="utf-8")
+        return {"placement-1": {"findings": [finding("S03.2", "hospital")]}}
+
+    placer.complete_batch_json = broken_meanwhile  # type: ignore[method-assign]
+    with pytest.raises(SuggestionsError, match="cannot be read"):
+        place(ws.root, ws.artifact, ws.plan_path, placer)
+    record = read_json_file(ws.root / "placement.json")  # the record was written first
+    assert record["runs"][0]["suggestions_written"] is False and len(record["findings"]) == 1
+    write_json_file({"groups": [HAND]}, path(ws))  # the owner repairs the file
+    again = FakePlacer()
+    result = place(ws.root, ws.artifact, ws.plan_path, again)
+    assert again.requests == [] and result["calls"] == 0 and result["written"] is True
+    assert [item["heading"] for item in groups(ws)["placement-high"]] == ["תורים"]
+    assert read_json_file(ws.root / "placement.json")["runs"][0]["suggestions_written"] is True
+    assert place(ws.root, ws.artifact, ws.plan_path, again)["written"] is False
+
+
+def test_a_hand_made_row_says_whether_its_findings_are_written(ws: SectionWorkspace) -> None:
+    hand_finding = {"run": 1, "request": 1, "page_id": "clinics",
+                    "unit": {"ref": "S03.2", "heading": "תורים", "parent": None, "level": 2},
+                    "whole": True, "paragraphs": [], "blocks": [], "heading": "",
+                    "target": "hospital", "near": None, "certainty": "high", "reason": "Hand.",
+                    "problem": ""}
+    row = {"run": 1, "at": "2026-12-08T00:00:00Z", "rebuild": False, "batch": True,
+           "model": "hand", "pages_due": 4, "requests": [
+               {"request": 1, "pages": ["agencies", "costs", "clinics", "hospital"],
+                "answered": True, "findings": 1, "usable": 1, "failed": ""}]}
+    sources = {"plan": ws.plan_path, "pages": ws.artifact.original}
+    record_path = ws.root / "placement.json"
+    write_record(record_path, claims_seen=IDS[:11], findings=[hand_finding],
+                 runs=[{**row, "suggestions_written": True}], sources=sources)
+    placer = FakePlacer()
+    assert place(ws.root, ws.artifact, ws.plan_path, placer)["calls"] == 0
+    assert placer.requests == [] and not path(ws).exists()  # already written by hand: not again
+    write_record(record_path, claims_seen=IDS[:11], findings=[hand_finding], runs=[row],
+                 sources=sources)
+    place(ws.root, ws.artifact, ws.plan_path, placer)
+    assert [item["note"] for item in groups(ws)["placement-high"]] == ["Hand."]
+    assert placer.requests == []
+
+
+def test_a_section_and_its_sub_sections_are_one_when_listed(ws: SectionWorkspace) -> None:
+    write_json_file({"groups": [{**HAND, "items": [
+        {"page_id": "agencies", "heading": CHOICE, "target_page_id": "clinics"},  # the ##
+        {"page_id": "clinics", "heading": "תורים", "target_page_id": "costs"}]}]}, path(ws))
+    result = check(ws, {"placement-1": [finding("S01.1.1", "costs"),  # its ### under it
+                                        finding("S04.1", "costs")]})
+    assert result["suggestions"]["left_out"] == {"its ## or a ### under it is listed whole": 1}
+    write_json_file({"groups": [{**HAND, "items": [
+        {"page_id": "agencies", "heading": "שאלות לסוכנות", "parent": CHOICE,
+         "target_page_id": "clinics"}]}]}, path(ws))  # the ### listed whole
+    ws.edit_page("agencies", "משפט על הבחירה.", f"משפט על הבחירה.[^{IDS[11]}]")  # due again
+    result = check(ws, {"placement-1": [finding("S01.1", "costs")]})
+    assert result["suggestions"]["left_out"] == {"its ## or a ### under it is listed whole": 1}
+
+
+def test_items_with_the_owner_s_decision_stay_when_a_page_is_checked_again(
+        ws: SectionWorkspace) -> None:
+    check(ws, {"placement-1": [finding("S03.2", "hospital"), finding("S03.1", "hospital"),
+                               finding("S04.1", "clinics")]})
+    data = read_json_file(path(ws))
+    moved, dismissed, plain = data["groups"][0]["items"]
+    moved.update(status="moved", moved_to="hospital", moved_by=1)
+    dismissed["status"] = "dismissed"
+    write_json_file(data, path(ws))
+    ws.edit_page("clinics", "## תורים", "## תורים בעבר")  # as if the section had left
+    result = place(ws.root, ws.artifact, ws.plan_path, FakePlacer(), rebuild=True)
+    assert result["pages_due"] == 4
+    items = groups(ws)["placement-high"]
+    assert [(item["heading"], item.get("status")) for item in items] == [
+        ("תורים", "moved"), ("בדיקות", "dismissed")]  # the plain item of hospital is gone
+
+
+def test_a_whole_section_with_sub_sections_goes_after_the_section_above_the_hint(
+        ws: SectionWorkspace) -> None:
+    ws.edit_page("costs", "משפט על תשלומים.", "משפט על תשלומים.\n\n### פריסה\n\nמשפט על פריסה.")
+    check(ws, {"placement-1": [finding("S01.1", "costs", near="S02.2.1"),
+                               finding("S03.2", "costs", near="S02.2.1")]})
+    by_heading = {item["heading"]: item["place"] for item in groups(ws)["placement-high"]}
+    assert by_heading[CHOICE] == {"at": "after", "heading": "תשלומים", "parent": None}
+    assert by_heading["תורים"] == {"at": "after", "heading": "פריסה", "parent": "תשלומים"}
+
+
+def test_naming_every_paragraph_of_a_section_with_nothing_under_it_moves_the_section(
+        ws: SectionWorkspace) -> None:
+    result = check(ws, {"placement-1": [finding("S03.2", "hospital", whole=False, paragraphs=[1],
+                                                heading="תורים בבית החולים")]})
+    assert result["usable"] == 1 and result["suggestions"]["items"] == 1
+    (item,) = groups(ws)["placement-high"]
+    assert item["heading"] == "תורים" and "blocks" not in item and "new_heading" not in item

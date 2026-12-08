@@ -19,17 +19,25 @@ The pages a run sends go, in the plan's order, into requests of ``placement.page
 pages; every request holds the whole plan and every page's headings. All requests of a run are
 ONE resumable batch (half price) when the stage's provider has a batch API; ``--sync`` sends
 them one by one. A request without a usable answer loses only its own pages: their claims are
-not marked seen, so the next run sends them again.
+not marked seen, so the next run sends them again (unless every claim such a page cites is also
+cited on a page that was answered: then it is not due again).
 
 Which pages are due: a page is sent when it cites a claim (a ``[^g-…]`` mark of its effective
 body) that the step has not yet seen on any page; the record keeps every claim cited on a page
 whose request was answered (``claims_seen``). So a page is due when step 8 wrote it or an update
 brought it a new claim. A text that changed without a new claim (proofreading, a section or a
 paragraph moved by code, which carries its claims to a page they were seen on before, a hand
-fix) makes no page due, and neither does a change of the plan alone. ``--rebuild`` sends every
-page. When nothing is due the step calls no model; it writes nothing either, unless its record
-is older than the plan or the pages it read (then only ``metadata`` is refreshed, so the stale
-notice clears) or there is no record yet.
+fix) makes no page due, and neither does a change of the plan alone. A page that cites no claim
+is never due. ``--rebuild`` sends every page. When nothing is due the step calls no model; it
+writes nothing either, unless its record is older than the plan or the pages it read (then only
+``metadata`` is refreshed, so the stale notice clears) or there is no record yet.
+
+Findings are never lost between the two files: a run row says ``suggestions_written: true`` only
+once its findings are in the Outline's suggestions file. The record is written first (with
+``false``), then the suggestions, then the record again; a run that finds an earlier row without
+``true`` (the file broke while the model read, or the process died between the writes) writes
+that row's findings first, with no model call, also when nothing is due. A suggestions file that
+cannot be read stops the run before any model call.
 
     python -m step_9_review.run [--estimate] [--rebuild] [--sync]
 
@@ -44,7 +52,7 @@ Output (contract C12, the placement record; replaces the old review's suggestion
      "findings": [{run, request, page_id, unit: {ref, heading, parent, level}, whole,
                    paragraphs: [n], blocks: ["p-…"], heading, target,
                    near: {ref, heading, parent, level} | null, certainty, reason, problem}],
-     "runs": [{run, at, rebuild, batch, model, pages_due,
+     "runs": [{run, at, rebuild, batch, model, pages_due, suggestions_written,
                requests: [{request, pages, answered, findings, usable, failed}]}],
      "metadata": {stage, model, effort, config, git_commit, generated_at, sources: {plan,
                   pages}, summary: {runs, findings, usable, claims_seen}}}
@@ -54,12 +62,14 @@ every finding of every run); ``problem`` is "" for a usable finding. ``paragraph
 ``blocks`` (the block ids of ``step_8_write_pages.paragraphs`` at the time of the run) are
 empty for a whole unit; ``near`` is ``null`` when the model named no unit of the target page.
 The file is written under its lock after a backup (``write_record``, which also writes a
-record made by hand with given claims, findings and run rows).
+record made by hand with given claims, findings and run rows; a hand-made row whose findings are
+already in the suggestions file says ``suggestions_written: true``).
 """
 
 from __future__ import annotations
 
 import argparse
+import logging
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -82,6 +92,7 @@ from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
 STAGE = PLACEMENT_CONFIG["stage"]
+WRITTEN = "suggestions_written"
 NO_ANSWER = "no usable answer (the LLM failure log has the details)"
 
 
@@ -144,7 +155,8 @@ class PlacementRun:
                            usable=sum(1 for finding in found if not finding["problem"]))
             rows.append(row)
         return findings, {"run": number, "at": at, "rebuild": self.rebuild, "batch": batch,
-                          "model": model, "pages_due": len(self.due), "requests": rows}
+                          "model": model, "pages_due": len(self.due), WRITTEN: False,
+                          "requests": rows}
 
 
 def write_record(path: Path, *, claims_seen: Collection[str], findings: Sequence[Mapping[str, Any]],
@@ -174,6 +186,49 @@ def _current(path: Path, sources: Sequence[Path]) -> bool:
     """The record exists and is not older than anything the run read."""
     newest = max(source.stat().st_mtime_ns for source in sources)
     return path.is_file() and path.stat().st_mtime_ns >= newest
+
+
+class Writer:
+    """Writes a run's record and its suggestions in the safe order (see the module docstring)."""
+
+    def __init__(self, path: Path, suggestions_path: Path, pages_artifact: Artifact,
+                 sources: Mapping[str, Path], model: str, logger: logging.Logger) -> None:
+        self.path = path
+        self.suggestions_path = suggestions_path
+        self.pages_artifact = pages_artifact
+        self.sources = sources
+        self.model = model
+        self.logger = logger
+
+    def record(self, record: Mapping[str, Any]) -> Path | None:
+        return write_record(self.path, claims_seen=record["claims_seen"],
+                            findings=record["findings"], runs=record["runs"],
+                            sources=self.sources, model=self.model)
+
+    def suggestions(self, record: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+        """Write the findings of the run ``row`` into the suggestions file, then mark the row
+        and write the record again."""
+        pages, _ = effective_pages(self.pages_artifact)
+        bodies = {page_id: strip_definitions(page["body_md"])
+                  for page_id, page in (pages.get("pages") or {}).items()}
+        findings = [finding for finding in record["findings"] if finding["run"] == row["run"]]
+        checked_pages = [page_id for request in row["requests"] if request["answered"]
+                         for page_id in request["pages"]]
+        written = write_suggestions(self.suggestions_path, findings, checked_pages, bodies,
+                                    self.logger)
+        row[WRITTEN] = True
+        self.record(record)
+        return written
+
+    def earlier(self, record: dict[str, Any]) -> int:
+        """Write the findings of every earlier run whose row does not say they were written;
+        returns how many runs."""
+        pending = [row for row in record["runs"] if not row.get(WRITTEN)]
+        for row in pending:
+            self.logger.warning(f"The findings of run {row['run']} are not in the suggestions "
+                                "file yet: writing them now (no model call)")
+            self.suggestions(record, row)
+        return len(pending)
 
 
 def run(
@@ -220,15 +275,15 @@ def run(
                     f"input tokens, about ${price:.2f}{' at the batch price' if batch else ''}")
         return {**result, "estimate": rows, "input_tokens": tokens, "usd": price,
                 "written": False}
+    writer = Writer(path, suggestions_path, pages_artifact, sources, model, logger)
+    caught_up = writer.earlier(record)
     if not job.requests:
         if _current(path, list(sources.values())):
-            logger.info("No page is due and the record is current; no call, nothing written")
-            return {**result, "findings": 0, "usable": 0, "failed": [], "written": False,
-                    "backup": None}
+            logger.info("No page is due and the record is current; no call")
+            return {**result, "findings": 0, "usable": 0, "failed": [],
+                    "written": bool(caught_up), "backup": None}
         logger.info("No page is due; the record is written again for its metadata (no call)")
-        backup = write_record(path, claims_seen=record["claims_seen"],
-                              findings=record["findings"], runs=record["runs"], sources=sources,
-                              model=model)
+        backup = writer.record(record)
         return {**result, "findings": 0, "usable": 0, "failed": [], "written": True,
                 "backup": str(backup) if backup else None}
     SuggestionsFile(suggestions_path).groups()  # one the step could not write: before paying
@@ -246,14 +301,10 @@ def run(
                   failed=[r["request"] for r in row["requests"] if r["failed"]])
     logger.info(f"Placement check: {len(job.requests)} requests, {result['findings']} "
                 f"findings ({result['usable']} usable), failed requests {result['failed']}")
-    backup = write_record(path, claims_seen=job.seen, findings=[*record["findings"], *findings],
-                          runs=[*record["runs"], row], sources=sources, model=model)
-    checked_pages = [page_id for request in row["requests"] if request["answered"]
-                     for page_id in request["pages"]]
-    now, _ = effective_pages(pages_artifact)
-    bodies = {page_id: strip_definitions(page["body_md"])
-              for page_id, page in (now.get("pages") or {}).items()}
-    suggestions = write_suggestions(suggestions_path, findings, checked_pages, bodies, logger)
+    record = {"claims_seen": sorted(job.seen), "findings": [*record["findings"], *findings],
+              "runs": [*record["runs"], row]}
+    backup = writer.record(record)
+    suggestions = writer.suggestions(record, row)
     return {**result, "written": True, "backup": str(backup) if backup else None,
             "suggestions": suggestions}
 

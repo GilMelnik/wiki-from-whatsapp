@@ -7,7 +7,8 @@ not a unit), each with a reference: ``S03.2`` for the second ``##`` of page 3, `
 the first ``###`` under it. A unit's paragraphs are the blocks of its OWN text
 (``step_8_write_pages.paragraphs.own_blocks``: the text under its heading before its first
 sub-heading), numbered ``p1``, ``p2`` … in order, so a paragraph a finding names is a block id
-the Outline tool can move.
+the Outline tool can move. Text under a ``####`` heading counts in its unit's words but is not
+listed as paragraphs (the written pages have no such headings).
 
 Every request holds, in this order (``PlacementInput.user``):
 
@@ -35,7 +36,7 @@ from typing import Any
 
 from step_6_plan.model import iter_nodes
 from step_8_write_pages.checks import plain, sentence_spans, strip_definitions
-from step_8_write_pages.paragraphs import own_blocks
+from step_8_write_pages.paragraphs import own_blocks, own_end
 from step_8_write_pages.sections import TOP, outline, subsections
 from utils.config import section
 
@@ -56,6 +57,7 @@ class Unit:
     words: int                    # its own words (a ``##`` without its sub-sections)
     blocks: tuple[str, ...]       # the ids of its own text's blocks: p1 is ``blocks[0]``
     firsts: tuple[str, ...]       # the first sentence of each of those blocks
+    only_own: bool                # no heading of any level under it: its blocks are all its text
 
 
 def flat(text: str) -> str:
@@ -98,7 +100,8 @@ def units_of(page_id: str, number: int, body: str) -> list[Unit]:
         blocks = own_blocks(body, unit)
         units.append(Unit(ref, page_id, unit.level, unit.heading, unit.parent,
                           len(flat(own).split()), tuple(block.id for block in blocks),
-                          tuple(first_sentence(block.text) for block in blocks)))
+                          tuple(first_sentence(block.text) for block in blocks),
+                          own_end(body, unit) == unit.end))
     return units
 
 
