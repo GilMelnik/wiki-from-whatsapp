@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bidi, Dialog } from "@shell";
 import { Markdown } from "./Markdown.jsx";
-import { countsText, movedKind, moveBody, newProblems, optionOf, paragraphBody, paragraphRun, placeOptions, previewLines, sentenceLabel, storeBody, targetPages } from "./outline.js";
+import { countsText, headingHasText, movedKind, moveBody, newProblems, optionOf, paragraphBody, paragraphRun, placeOptions, previewLines, sentenceLabel, storeBody, targetPages } from "./outline.js";
 
 // Moving a section, or one paragraph of its own text, in two dialogs: first (for a paragraph)
 // its new heading and how many paragraphs go, then the target page (searchable by title) and
@@ -86,7 +86,7 @@ export function ChooseDialog({ open, unit, pages, suggestion, paragraph = null, 
       title={paragraph ? "Move the paragraph to…" : "Move the section to…"}
       size="lg"
       confirmLabel="Preview the move"
-      confirmDisabled={!target || !option || (moved !== null && !moved.heading)}
+      confirmDisabled={!target || !option || (moved !== null && !headingHasText(moved.heading))}
       onClose={onClose}
       onConfirm={() => onPreview(moveBody(unit, target.id, option.place, moved), target)}
     >

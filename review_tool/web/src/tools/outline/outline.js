@@ -53,6 +53,12 @@ export function paragraphRun(paragraphs, index, suggestion = null) {
   return { index: first < 0 ? index : first, count: suggestion.blocks.length };
 }
 
+/** Whether a typed heading has something to read: a letter or a digit (the server refuses a
+ *  heading of only spaces, marks of direction or zero-width characters). */
+export function headingHasText(text) {
+  return /[\p{L}\p{N}]/u.test(text ?? "");
+}
+
 /** The request's paragraph: the ids of `count` blocks from `index`, and the heading as typed
  *  (trimmed). */
 export function paragraphBody(paragraphs, index, count, heading) {

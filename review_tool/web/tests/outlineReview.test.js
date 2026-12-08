@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { blocks, inline } from "../src/tools/outline/markdown.js";
 import {
   countsText,
+  headingHasText,
   isMarked,
   movedKind,
   moveBody,
@@ -90,6 +91,10 @@ test("a paragraph move names its blocks and the heading as typed", () => {
   });
   assert.equal("paragraph" in moveBody(unit, "b", { at: "first" }), false);
   assert.equal(movedKind({ paragraph }), "paragraph");
+  assert.equal(headingHasText("כותרת"), true);
+  assert.equal(headingHasText("2025"), true);
+  assert.equal(headingHasText("\u200b\u200f\ufeff  "), false);
+  assert.equal(headingHasText(" - "), false);
   assert.equal(movedKind({ unit: {} }), "section");
   // a suggestion's run starts at its first block, whichever paragraph was tapped
   assert.deepEqual(paragraphRun(paragraphs, 0, { blocks: ["p-2", "p-3"] }), { index: 1, count: 2 });
