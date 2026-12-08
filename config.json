@@ -390,6 +390,11 @@
       "report_file": "consolidation_check.html"
     },
     "max_entities": 30,
+    "sections": {
+      "moves_file": "section_moves.json",
+      "suggestions_file": "section_suggestions.json",
+      "move_mode": "section_move"
+    },
     "default_relation": "see_also",
     "labels": {"min_claims": 3, "min_page_share": 0.2, "min_label_share": 0.2, "min_lift": 2.0},
     "hebrew_months": [
