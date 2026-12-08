@@ -1,7 +1,8 @@
 // Pure helpers of the Outline tool (no React): the rows of the outline (category dividers and
 // pages), the "only marked" and title filters, the places a section can go on a target page,
-// the request bodies of a preview and a move, and the wording of counts and of a preview.
-// The server (step 8's section move) decides every move; these only shape requests and texts.
+// a section's paragraphs with the suggestions that name them, the request bodies of a preview
+// and a move, and the wording of counts and of a preview. The server (step 8's section move)
+// decides every move; these only shape requests and texts.
 
 import { countText, formatCount } from "@shell";
 
@@ -16,6 +17,40 @@ export function countsText({ words = 0, claims = 0 } = {}) {
 /** The key of one unit of one page (the lead: heading null). */
 export function unitKey(pageId, heading = null, parent = null) {
   return JSON.stringify([pageId, heading, parent]);
+}
+
+/** A section's marks that name the whole section (`unit`) and those that name one of its
+ *  paragraphs (`paragraph`: the mark has `blocks`). */
+export function splitMarks(marks = []) {
+  return { unit: marks.filter((mark) => !mark.blocks), paragraph: marks.filter((mark) => mark.blocks) };
+}
+
+/** The paragraphs of a section as rows to show: {paragraph, index, mark, last}; `mark` is the
+ *  waiting paragraph suggestion whose run of blocks holds it (null: none), `last` whether it
+ *  ends that run (where the suggestion and its buttons go). */
+export function paragraphRows(paragraphs = [], marks = []) {
+  const ids = paragraphs.map((paragraph) => paragraph.id);
+  const owner = new Map();
+  for (const mark of marks) {
+    const first = ids.indexOf(mark.blocks?.[0]);
+    if (first < 0 || mark.blocks.some((id, offset) => ids[first + offset] !== id)) continue;
+    mark.blocks.forEach((id, offset) => owner.set(first + offset, { mark, last: offset === mark.blocks.length - 1 }));
+  }
+  return paragraphs.map((paragraph, index) => ({ paragraph, index, mark: owner.get(index)?.mark ?? null, last: owner.get(index)?.last ?? false }));
+}
+
+/** Where a paragraph move starts and how many blocks it takes: a suggestion's run, else the
+ *  tapped paragraph alone. */
+export function paragraphRun(paragraphs, index, suggestion = null) {
+  if (!suggestion?.blocks) return { index, count: 1 };
+  const first = paragraphs.findIndex((paragraph) => paragraph.id === suggestion.blocks[0]);
+  return { index: first < 0 ? index : first, count: suggestion.blocks.length };
+}
+
+/** The request's paragraph: the ids of `count` blocks from `index`, and the heading as typed
+ *  (trimmed). */
+export function paragraphBody(paragraphs, index, count, heading) {
+  return { blocks: paragraphs.slice(index, index + count).map((paragraph) => paragraph.id), heading: heading.trim() };
 }
 
 /** Whether a page has a section with a suggestion mark. */
@@ -87,9 +122,18 @@ export function optionOf(options, place) {
   return options.find((option) => option.value === wanted) ?? options[0];
 }
 
-/** The body of POST /preview and /move. */
-export function moveBody(unit, targetId, place, acceptProblems = false) {
-  return { source: unit.page_id, heading: unit.heading, parent: unit.parent ?? null, target: targetId, place, accept_problems: acceptProblems };
+/** The body of POST /preview and /move; `paragraph` ({blocks, heading}): move only that
+ *  paragraph of the section, as a new section with that heading. */
+export function moveBody(unit, targetId, place, paragraph = null) {
+  return {
+    source: unit.page_id,
+    heading: unit.heading,
+    parent: unit.parent ?? null,
+    target: targetId,
+    place,
+    ...(paragraph ? { paragraph } : {}),
+    accept_problems: false,
+  };
 }
 
 /** The body of POST /move: the previewed move, with the preview's digest. */
@@ -102,12 +146,18 @@ export function sentenceLabel(change) {
   return change.unreferenced ? "left without a reference: edit by hand after the move" : "loses a reference";
 }
 
+/** What a move request moves, in English: "section" or "paragraph". */
+export function movedKind(request) {
+  return request?.paragraph ? "paragraph" : "section";
+}
+
 /** The lines that say what a preview will do, in English. */
 export function previewLines(plan) {
   const bare = plan.sentences.filter((change) => change.unreferenced).length;
-  const lines = [`${countText(plan.claims.length, "claim")} and ${countText(plan.points.length, "point")} move with the section.`];
+  const kind = movedKind(plan.request);
+  const lines = [`${countText(plan.claims.length, "claim")} and ${countText(plan.points.length, "point")} move with the ${kind}.`];
   if (plan.sentences.length) {
-    lines.push(`Outside the section, on the page it leaves, every word stays: ${countText(plan.sentences.length, "sentence")} lose${plan.sentences.length === 1 ? "s" : ""} a reference, ${formatCount(bare)} of them left without any.`);
+    lines.push(`Outside the ${kind}, on the page it leaves, every word stays: ${countText(plan.sentences.length, "sentence")} lose${plan.sentences.length === 1 ? "s" : ""} a reference, ${formatCount(bare)} of them left without any.`);
   }
   if (plan.split_points.length) lines.push(`${countText(plan.split_points.length, "point")} with claims on both sides: each page keeps its own share of it.`);
   if (plan.unlinked) lines.push(`${countText(plan.unlinked, "link")} to the target page became plain text.`);

@@ -4,14 +4,19 @@ import { blocks, inline } from "../src/tools/outline/markdown.js";
 import {
   countsText,
   isMarked,
+  movedKind,
   moveBody,
   newProblems,
   optionOf,
   outlineRows,
+  paragraphBody,
+  paragraphRows,
+  paragraphRun,
   placeOptions,
   previewLines,
   sentenceLabel,
   shownPages,
+  splitMarks,
   storeBody,
   suggestionCounts,
   targetPages,
@@ -74,6 +79,40 @@ test("the request bodies of a preview and of the previewed move", () => {
   assert.equal(unitKey("a", "תת", "פרק"), '["a","תת","פרק"]');
 });
 
+test("a paragraph move names its blocks and the heading as typed", () => {
+  const unit = { page_id: "a", heading: "פרק", parent: null };
+  const paragraphs = [{ id: "p-1" }, { id: "p-2" }, { id: "p-3" }];
+  const paragraph = paragraphBody(paragraphs, 1, 2, "  כותרת חדשה ");
+  assert.deepEqual(paragraph, { blocks: ["p-2", "p-3"], heading: "כותרת חדשה" });
+  assert.deepEqual(moveBody(unit, "b", { at: "first" }, paragraph), {
+    source: "a", heading: "פרק", parent: null, target: "b", place: { at: "first" }, paragraph, accept_problems: false,
+  });
+  assert.equal("paragraph" in moveBody(unit, "b", { at: "first" }), false);
+  assert.equal(movedKind({ paragraph }), "paragraph");
+  assert.equal(movedKind({ unit: {} }), "section");
+  // a suggestion's run starts at its first block, whichever paragraph was tapped
+  assert.deepEqual(paragraphRun(paragraphs, 0, { blocks: ["p-2", "p-3"] }), { index: 1, count: 2 });
+  assert.deepEqual(paragraphRun(paragraphs, 2, null), { index: 2, count: 1 });
+  assert.deepEqual(paragraphRun(paragraphs, 2, { target_page_id: "b" }), { index: 2, count: 1 });
+});
+
+test("a section's paragraphs carry the suggestion whose run holds them", () => {
+  const whole = { target_page_id: "b" };
+  const run = { blocks: ["p-2", "p-3"], new_heading: "כותרת" };
+  const stale = { blocks: ["p-3", "p-1"] };
+  assert.deepEqual(splitMarks([whole, run, stale]), { unit: [whole], paragraph: [run, stale] });
+  const rows = paragraphRows([{ id: "p-1" }, { id: "p-2" }, { id: "p-3" }], [run, stale]);
+  assert.deepEqual(
+    rows.map(({ index, mark, last }) => [index, mark?.new_heading ?? null, last]),
+    [
+      [0, null, false],
+      [1, "כותרת", false],
+      [2, "כותרת", true],
+    ]
+  );
+  assert.deepEqual(paragraphRows(undefined, [run]), []);
+});
+
 test("the preview says what moves and what changes outside the section", () => {
   const plan = {
     claims: ["g-1", "g-2"], points: [{}], split_points: [{}], unlinked: 1, others: ["c"], cut: false,
@@ -90,6 +129,9 @@ test("the preview says what moves and what changes outside the section", () => {
   assert.equal(sentenceLabel(plan.sentences[0]), "left without a reference: edit by hand after the move");
   assert.equal(sentenceLabel(plan.sentences[1]), "loses a reference");
   assert.match(previewLines({ ...plan, sentences: [], split_points: [], unlinked: 0, others: [], cut: true }).at(-1), /Cut/);
+  const paragraphPlan = { ...plan, request: { paragraph: { blocks: ["p-1"], heading: "כ" } } };
+  assert.equal(previewLines(paragraphPlan)[0], "2 claims and 1 point move with the paragraph.");
+  assert.match(previewLines(paragraphPlan)[1], /^Outside the paragraph, on the page it leaves/);
 });
 
 test("counts are worded", () => {

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Bidi, countText, createApi, formatCount, Layout, PanelState, useResource, useStoredState, useToast } from "@shell";
 import { Markdown } from "./Markdown.jsx";
 import { ChooseDialog, PreviewDialog, UndoDialog } from "./MoveDialogs.jsx";
-import { countsText, isMarked, LEAD, outlineRows, shownPages, TOOL_ID, unitKey } from "./outline.js";
+import { countsText, isMarked, LEAD, outlineRows, paragraphRows, shownPages, splitMarks, TOOL_ID, unitKey } from "./outline.js";
 import { SuggestionsPanel } from "./Suggestions.jsx";
 
 // Outline: the written wiki as every page's headings, in the plan's order under its
@@ -12,32 +12,78 @@ import { SuggestionsPanel } from "./Suggestions.jsx";
 // move (no model, no rewriting); "Undo this move" puts the files back exactly as they were
 // before the last move, while nothing has changed them since. Sections the placement check
 // suggests moving carry a mark with its note; the owner moves them as suggested, to another
-// page, or dismisses the suggestion.
+// page, or dismisses the suggestion. Each paragraph of a section's own text can move alone
+// ("Move this paragraph…"): on the target it becomes a section under a heading the owner
+// types; a suggested paragraph is marked where it stands, with its recommended heading.
 
 const api = createApi(TOOL_ID);
 
 function MarkBadges({ marks }) {
   return marks.map((mark) => (
-    <span key={mark.group_id + mark.target_page_id} className="badge badge-amber whitespace-normal text-start">
-      Suggested: move to&nbsp;<Bidi>{mark.target_title ?? mark.target_page_id}</Bidi>
+    <span key={mark.group_id + mark.target_page_id + (mark.blocks ?? []).join()} className="badge badge-amber whitespace-normal text-start">
+      {mark.blocks ? "Suggested: move a paragraph to" : "Suggested: move to"}&nbsp;<Bidi>{mark.target_title ?? mark.target_page_id}</Bidi>
+      {mark.blocks && (
+        <span>
+          &nbsp;as&nbsp;<Bidi>{mark.new_heading}</Bidi>
+        </span>
+      )}
       {mark.note && <span>&nbsp;· {mark.note}</span>}
     </span>
   ));
 }
 
-function Reader({ page, unit, section, titles, marksShown, onMove, onDismiss }) {
+/** A section's text, paragraph by paragraph: each paragraph of its own text with "Move this
+ *  paragraph…", a suggested run marked with its suggestion; then its sub-sections. */
+function Paragraphs({ unit, page, titles, marksShown, marks, onMove, onDismiss }) {
+  return (
+    <div className="space-y-3">
+      <Markdown text={`${"#".repeat(unit.level)} ${unit.heading}`} titles={titles} marks={marksShown} />
+      {paragraphRows(unit.paragraphs, marks).map(({ paragraph, index, mark, last }) => (
+        <div key={paragraph.id + index} className={mark ? "rounded-sm border-s-4 border-amber-400 ps-2" : ""}>
+          <Markdown text={paragraph.text} titles={titles} marks={marksShown} />
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {mark && last && (
+              <>
+                <MarkBadges marks={[mark]} />
+                <button type="button" className="btn btn-sm btn-primary" disabled={page.due} onClick={() => onMove(index, mark)}>
+                  Move as suggested…
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => onDismiss(mark)}>
+                  Dismiss
+                </button>
+              </>
+            )}
+            <button type="button" className="btn btn-sm btn-quiet" disabled={page.due} onClick={() => onMove(index, null)}>
+              Move this paragraph…
+            </button>
+          </div>
+        </div>
+      ))}
+      {unit.after && <Markdown text={unit.after} titles={titles} marks={marksShown} />}
+    </div>
+  );
+}
+
+function Reader({ page, unit, section, titles, marksShown, onMove, onMoveParagraph, onDismiss }) {
   const text = useResource(
     () => api.get("/unit", { page_id: page.id, heading: unit.heading ?? undefined, parent: unit.parent ?? undefined }),
     [page.id, unit.heading, unit.parent]
   );
+  const marks = splitMarks(section?.marks);
+  const byParagraph = section && text.data?.paragraphs.length > 0;
   return (
     <div className="border-t border-slate-200 bg-slate-50 px-4 py-3">
       <PanelState loading={text.loading} error={text.error} hasData={Boolean(text.data)} onRetry={text.reload}>
-        {text.data && <Markdown text={text.data.text} titles={titles} marks={marksShown} />}
+        {text.data &&
+          (byParagraph ? (
+            <Paragraphs unit={text.data} page={page} titles={titles} marksShown={marksShown} marks={marks.paragraph} onMove={(index, mark) => onMoveParagraph(text.data, index, mark)} onDismiss={onDismiss} />
+          ) : (
+            <Markdown text={text.data.text} titles={titles} marks={marksShown} />
+          ))}
       </PanelState>
       {section && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {section.marks.map((mark) => (
+          {marks.unit.map((mark) => (
             <span key={mark.group_id} className="flex flex-wrap gap-2">
               <button type="button" className="btn btn-primary" disabled={page.due} onClick={() => onMove(text.data, mark)}>
                 Move as suggested…
@@ -47,8 +93,8 @@ function Reader({ page, unit, section, titles, marksShown, onMove, onDismiss }) 
               </button>
             </span>
           ))}
-          <button type="button" className={`btn ${section.marks.length ? "" : "btn-primary"}`} disabled={!text.data || page.due} onClick={() => onMove(text.data, null)}>
-            Move…
+          <button type="button" className={`btn ${marks.unit.length ? "" : "btn-primary"}`} disabled={!text.data || page.due} onClick={() => onMove(text.data, null)}>
+            {byParagraph ? "Move the whole section…" : "Move…"}
           </button>
           {page.due && <span className="text-xs text-slate-500">Run step 8 first: this page is due for it.</span>}
         </div>
@@ -154,7 +200,7 @@ function OutlineTool({ tool }) {
   };
   const onDecide = async (route, item) => {
     try {
-      outline.setData(await api.post(`/suggestions/${route}`, { page_id: item.page_id, heading: item.heading, parent: item.parent ?? null }));
+      outline.setData(await api.post(`/suggestions/${route}`, { page_id: item.page_id, heading: item.heading, parent: item.parent ?? null, blocks: item.blocks ?? null }));
       toast.success(route === "dismiss" ? "Suggestion dismissed" : "Suggestion restored");
     } catch (error) {
       toast.error(error);
@@ -185,7 +231,14 @@ function OutlineTool({ tool }) {
           {lastMove && lastMove.id !== hiddenMove && (
             <div className="note note-success flex flex-wrap items-center justify-between gap-2">
               <span>
-                Last move: <Bidi className="font-semibold">{lastMove.request.unit.heading}</Bidi> from <Bidi>{lastMove.title}</Bidi> to <Bidi>{lastMove.target_title}</Bidi>
+                Last move: {lastMove.request.paragraph && <>a paragraph of </>}
+                <Bidi className="font-semibold">{lastMove.request.unit.heading}</Bidi>
+                {lastMove.request.paragraph && (
+                  <>
+                    {" "}as <Bidi className="font-semibold">{lastMove.request.paragraph.heading}</Bidi>
+                  </>
+                )}{" "}
+                from <Bidi>{lastMove.title}</Bidi> to <Bidi>{lastMove.target_title}</Bidi>
                 {lastMove.cut ? " (cut)" : ""}.
               </span>
               <span className="flex gap-2">
@@ -216,7 +269,8 @@ function OutlineTool({ tool }) {
                     section={section}
                     titles={titles}
                     marksShown={marksShown}
-                    onMove={(text, mark) => setChoosing({ unit: { ...text, page_id: row.page.id }, suggestion: mark })}
+                    onMove={(text, mark) => setChoosing({ unit: { ...text, page_id: row.page.id }, suggestion: mark, paragraph: null })}
+                    onMoveParagraph={(text, index, mark) => setChoosing({ unit: { ...text, page_id: row.page.id }, suggestion: mark, paragraph: { index } })}
                     onDismiss={(mark) => onDecide("dismiss", mark)}
                   />
                 )}
@@ -232,7 +286,16 @@ function OutlineTool({ tool }) {
   return (
     <>
       <Layout toolId={tool.id} toolbar={toolbar} main={main} />
-      <ChooseDialog open={Boolean(choosing)} unit={choosing?.unit} pages={pages} suggestion={choosing?.suggestion} onClose={() => setChoosing(null)} onPreview={onPreview} />
+      <ChooseDialog
+        open={Boolean(choosing)}
+        unit={choosing?.unit}
+        pages={pages}
+        suggestion={choosing?.suggestion}
+        paragraph={choosing?.paragraph}
+        titles={titles}
+        onClose={() => setChoosing(null)}
+        onPreview={onPreview}
+      />
       <PreviewDialog preview={preview} titles={titles} onClose={() => setPreview(null)} onMove={onMove} />
       <UndoDialog open={undoing} move={lastMove} onClose={() => setUndoing(false)} onUndo={onUndo} />
     </>
