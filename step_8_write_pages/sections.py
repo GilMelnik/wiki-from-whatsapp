@@ -15,7 +15,7 @@ headings move together: a ``###`` that becomes a ``##`` takes its ``####`` with 
 A ``##`` with sub-sections cannot become a ``###`` (the outline has two levels).
 
 Removing and inserting keep the unit's text exactly as written and join the pieces with one
-empty line (``_joined``). ``strip_marks`` takes claims out of the text left on a page: it
+empty line (``joined``). ``strip_marks`` takes claims out of the text left on a page: it
 removes their marks only, every word stays, and reports each sentence that lost a mark, and
 whether it is left with none. ``unlinked`` turns the wiki links of a text to one page into
 plain text.
@@ -34,7 +34,7 @@ TOP, SUB = 2, 3
 FIRST, LAST, AFTER, START_OF, END_OF = "first", "last", "after", "start_of", "end_of"
 PLACES = (FIRST, LAST, AFTER, START_OF, END_OF)
 _HEADING = re.compile(r"^(#{2,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
-_FENCE = re.compile(r"^ {0,3}(?:```|~~~)")
+FENCE = re.compile(r"^ {0,3}(?:```|~~~)")
 _LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")  # matched at a line's start
 # A run of marks with the punctuation right after it: where a sentence's references end.
 _MARK_GROUP = re.compile(rf"(?:{CITATION.pattern})+[.!?,;:)\]»\"']*")
@@ -97,11 +97,11 @@ class Section:
         return UnitRef(self.heading, self.parent)
 
 
-def _headings(body: str) -> list[tuple[int, int, str, int]]:
+def heading_lines(body: str) -> list[tuple[int, int, str, int]]:
     """``(level, start, heading, line end)`` of every heading line outside code fences."""
     found, offset, fenced = [], 0, False
     for line in body.splitlines(keepends=True):
-        if _FENCE.match(line):
+        if FENCE.match(line):
             fenced = not fenced
         elif not fenced and (match := _HEADING.match(line.rstrip("\n"))):
             found.append((len(match.group(1)), offset, match.group(2), offset + len(line)))
@@ -111,7 +111,7 @@ def _headings(body: str) -> list[tuple[int, int, str, int]]:
 
 def outline(body: str) -> list[Section]:
     """Every ``##`` and ``###`` of ``body`` in order."""
-    lines = _headings(body)
+    lines = heading_lines(body)
     sections, parent = [], None
     for index, (level, start, heading, line_end) in enumerate(lines):
         if level > SUB:
@@ -153,7 +153,7 @@ def unit_text(body: str, unit: Section) -> str:
     return body[unit.start:unit.end].strip("\n") + "\n"
 
 
-def _joined(before: str, middle: str, after: str) -> str:
+def joined(before: str, middle: str, after: str) -> str:
     """The non-empty pieces joined by one empty line, the body ending with one newline."""
     pieces = [piece.strip("\n") for piece in (before, middle, after)]
     return "\n\n".join(piece for piece in pieces if piece.strip()) + "\n"
@@ -161,7 +161,7 @@ def _joined(before: str, middle: str, after: str) -> str:
 
 def without_unit(body: str, unit: Section) -> str:
     """``body`` with the unit taken out."""
-    return _joined(body[:unit.start], "", body[unit.end:])
+    return joined(body[:unit.start], "", body[unit.end:])
 
 
 def shifted(text: str, levels: int) -> str:
@@ -169,7 +169,7 @@ def shifted(text: str, levels: int) -> str:
     (positive) or up (negative)."""
     if not levels:
         return text
-    starts = {start for _, start, _, _ in _headings(text)}
+    starts = {start for _, start, _, _ in heading_lines(text)}
     out, offset = [], 0
     for line in text.splitlines(keepends=True):
         hashes = len(line) - len(line.lstrip("#"))
@@ -205,7 +205,7 @@ def inserted(body: str, text: str, level: int, has_subsections: bool, place: Pla
         raise SectionError("a section with sub-sections cannot become a sub-section; put it "
                            "first, last or after a ## section")
     moved = shifted(text, wanted - level)
-    return _joined(body[:position], moved, body[position:]), moved
+    return joined(body[:position], moved, body[position:]), moved
 
 
 def unlinked(text: str, page_id: str, visible: Callable[[WikiLink], str | None]
