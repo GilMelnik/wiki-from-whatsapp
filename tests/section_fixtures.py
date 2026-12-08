@@ -85,6 +85,11 @@ class SectionWorkspace(PagesWorkspace):
     def store(self) -> SectionStore:
         return SectionStore(self.mover(), self.moves_path)
 
+    def move(self, move: MoveRequest, *, accept_problems: bool = False) -> dict[str, Any]:
+        """Preview ``move``, then store the previewed plan."""
+        digest = self.mover().plan(move).digest
+        return self.store().store(move, digest, accept_problems=accept_problems)
+
     def effective_assignments(self) -> dict[str, Any]:
         return read_json_file(resolve(self.assignments_artifact))
 
