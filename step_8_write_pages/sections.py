@@ -15,9 +15,10 @@ headings move together: a ``###`` that becomes a ``##`` takes its ``####`` with 
 A ``##`` with sub-sections cannot become a ``###`` (the outline has two levels).
 
 Removing and inserting keep the unit's text exactly as written and join the pieces with one
-empty line (``_joined``). ``strip_marks`` takes claims out of the text left on a page: a
-sentence citing only those claims is dropped, a sentence citing others too keeps its text and
-loses their marks. ``unlinked`` turns the wiki links of a text to one page into plain text.
+empty line (``_joined``). ``strip_marks`` takes claims out of the text left on a page: it
+removes their marks only, every word stays, and reports each sentence that lost a mark, and
+whether it is left with none. ``unlinked`` turns the wiki links of a text to one page into
+plain text.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
-from step_8_write_pages.checks import CITATION, sentence_spans
+from step_8_write_pages.checks import CITATION
 from utils.wiki_links import WikiLink, replace_wiki_links
 
 TOP, SUB = 2, 3
@@ -35,7 +36,9 @@ PLACES = (FIRST, LAST, AFTER, START_OF, END_OF)
 _HEADING = re.compile(r"^(#{2,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 _FENCE = re.compile(r"^ {0,3}(?:```|~~~)")
 _LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")  # matched at a line's start
-_BLANK_RUN = re.compile(r"\n{3,}")
+# A run of marks with the punctuation right after it: where a sentence's references end.
+_MARK_GROUP = re.compile(rf"(?:{CITATION.pattern})+[.!?,;:)\]»\"']*")
+_SPACED_MARK = re.compile(rf"([ \t]*){CITATION.pattern}")
 
 
 class SectionError(ValueError):
@@ -223,46 +226,41 @@ def unlinked(text: str, page_id: str, visible: Callable[[WikiLink], str | None]
 
 @dataclass(frozen=True)
 class SentenceChange:
-    """A sentence outside the unit that cited moved claims: dropped (``after`` is ``None``)
-    or kept without their marks."""
+    """A sentence outside the unit that cited moved claims (the text a group of marks closes,
+    from the end of the marks before it on its line), before and after their marks were
+    taken out; ``unreferenced``: it is left with no mark at all."""
 
     before: str
-    after: str | None
+    after: str
+    unreferenced: bool
 
 
-def _cut(body: str, start: int, end: int) -> str:
-    """``body`` without ``[start, end)``, the spaces around it closed up; a line left empty
-    (or holding only a list marker) is removed."""
-    line_start = body.rfind("\n", 0, start) + 1
-    line_end = body.find("\n", end)
-    line_end = len(body) if line_end < 0 else line_end
-    marker = _LIST_MARK.match(body, line_start)
-    marker_len = marker.end() - line_start if marker else 0
-    start = max(start, line_start + marker_len)  # a list item keeps its marker
-    before, after = body[line_start:start], body[end:line_end].lstrip(" \t")
-    if not (before[marker_len:] + after).strip():  # nothing left on the line
-        return body[:line_start] + body[line_end + 1:]
-    if not after:
-        before = before.rstrip(" \t")
-    return body[:line_start] + before + after + body[line_end:]
+def _without_marks(text: str, gone: Collection[str]) -> str:
+    """``text`` without the marks of ``gone`` (and the spaces right before such a mark, unless
+    a word follows it); every word stays."""
+
+    def drop(match: re.Match[str]) -> str:
+        if match.group(2) not in gone:
+            return match.group(0)
+        following = match.string[match.end():match.end() + 1]
+        return match.group(1) if following.isalnum() else ""
+
+    return _SPACED_MARK.sub(drop, text)
 
 
 def strip_marks(body: str, claims: Collection[str]) -> tuple[str, list[SentenceChange]]:
-    """``body`` without the marks of ``claims``: a sentence citing only them is dropped, one
-    citing other claims too keeps its text without their marks (see ``SentenceChange``)."""
+    """``body`` without the marks of ``claims``, every word kept, and each sentence that lost
+    a mark (see ``SentenceChange``)."""
     gone = set(claims)
     changes: list[SentenceChange] = []
-    for start, end in reversed(sentence_spans(body)):
-        sentence = body[start:end]
-        marks = set(CITATION.findall(sentence))
-        if not marks & gone:
-            continue
-        if marks <= gone:
-            body = _cut(body, start, end)
-            changes.append(SentenceChange(sentence, None))
-        else:
-            kept = CITATION.sub(lambda m: "" if m.group(1) in gone else m.group(0), sentence)
-            body = body[:start] + kept + body[end:]
-            changes.append(SentenceChange(sentence, kept))
-    body = _BLANK_RUN.sub("\n\n", body).strip("\n") + "\n"
-    return body, changes[::-1]
+    for line in body.split("\n"):
+        start = 0
+        for group in _MARK_GROUP.finditer(line):
+            marker = _LIST_MARK.match(line) if start == 0 else None  # a list item's bullet
+            piece, start = line[marker.end() if marker else start:group.end()], group.end()
+            if not gone.intersection(CITATION.findall(piece)):
+                continue
+            before = piece.strip()
+            after = _without_marks(before, gone)
+            changes.append(SentenceChange(before, after, not CITATION.search(after)))
+    return _without_marks(body, gone), changes

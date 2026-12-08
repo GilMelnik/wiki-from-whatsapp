@@ -14,8 +14,10 @@ What moves (``MoveRequest``; the text work is ``step_8_write_pages.sections``):
 - the points whose claims all move; a point with moved and staying claims stays on the
   source with the staying ones, and a copy of it (same kind and statement) holding the moved
   ones goes to the target (``split_points``), so both pages account for every main claim;
-- on the source, outside the unit, a sentence citing only moved claims is dropped and a
-  sentence citing staying claims too keeps its text without the moved marks.
+- on the source, outside the unit, only the moved claims' marks are taken out: every word
+  stays. Each sentence that lost a mark is reported (``sentences``), flagged when it is left
+  with no mark at all, for the owner to edit by hand after the move (step 8's checks do not
+  require a mark on every sentence).
 
 ``cut`` (no place): the same on the source and in the assignments, but no text and no point
 reaches the target: its next step-8 run writes it (or updates it) with the claims, a paid
@@ -41,7 +43,8 @@ sentences the move changed.
 The checks: step 8's own (``checks.problems``) on both pages before and after, with the
 sentences each page held before (and, on the target, the moved ones) treated as kept text
 (``AnswerRules.frozen``) as an update treats them; a problem found after but not before is
-NEW. A plan lists the problems; the store refuses a plan with new problems unless told.
+NEW. A plan lists the problems; the store refuses a plan with new problems unless told, and
+any plan whose ``digest`` is not the one the owner previewed.
 """
 
 from __future__ import annotations
@@ -63,17 +66,14 @@ from step_8_write_pages.run import WRITE_CONFIG, Job, PagesRun
 from step_8_write_pages.sections import (
     AFTER,
     END_OF,
-    FIRST,
     START_OF,
     SUB,
     Place,
-    Section,
     SectionError,
     SentenceChange,
     UnitRef,
     find_unit,
     inserted,
-    outline,
     strip_marks,
     subsections,
     unit_text,
@@ -144,7 +144,6 @@ class MovePlan:
     pages: dict[str, PageChange]
     others: list[str]
     target_due: bool
-    reverse: MoveRequest | None
     records: dict[str, dict[str, Any]] = field(default_factory=dict)
     items: dict[str, dict[str, Any]] = field(default_factory=dict)
     states: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -154,8 +153,21 @@ class MovePlan:
         return {pid: change.new_problems for pid, change in self.pages.items()
                 if change.new_problems}
 
+    @property
+    def digest(self) -> str:
+        """A fingerprint of what the move writes and the preview shows: both pages' resulting
+        text, the sentence changes, the claims, the split points, the third pages and the new
+        problems. A store refuses a plan whose digest is not the previewed one."""
+        return fingerprint({
+            "request": self.request.as_dict(), "unit": self.unit, "claims": self.claims,
+            "pages": {pid: change.after for pid, change in self.pages.items()},
+            "sentences": [asdict(change) for change in self.sentences],
+            "split_points": self.split_points, "others": self.others,
+            "new_problems": self.new_problems})
+
     def summary(self) -> dict[str, Any]:
-        """The plan as the review site shows it (what a store writes left out)."""
+        """The plan as the review site shows it (what a store writes left out), with its
+        ``digest``."""
         return {
             "request": self.request.as_dict(), "cut": self.request.cut, "unit": self.unit,
             "claims": self.claims, "points": self.points, "split_points": self.split_points,
@@ -163,8 +175,7 @@ class MovePlan:
             "unlinked": self.unlinked, "others": self.others, "target_due": self.target_due,
             "pages": {pid: {**asdict(change), "new_problems": change.new_problems}
                       for pid, change in self.pages.items()},
-            "new_problems": self.new_problems,
-            "reverse": self.reverse.as_dict() if self.reverse else None,
+            "new_problems": self.new_problems, "digest": self.digest,
         }
 
 
@@ -198,18 +209,6 @@ def moved_record(record: Mapping[str, Any], source: str, target: str) -> dict[st
 def _checked_left_out(left_out: Collection[LeftOut]) -> list[LeftOut]:
     """``left_out`` as the writer answers it: without the withheld claims code adds."""
     return [dict(entry) for entry in left_out if entry["reason"] != WITHHELD]
-
-
-def _reverse_place(body: str, unit: Section) -> Place:
-    """Where ``unit`` stood on ``body``: after the unit before it at its level, else first
-    (a ``##``) or at the start of its ``##`` (a ``###``)."""
-    before = [section for section in outline(body) if section.start < unit.start
-              and section.level == unit.level and section.parent == unit.parent]
-    if before:
-        return Place(AFTER, before[-1].heading, before[-1].parent)
-    if unit.level == SUB and unit.parent is not None:
-        return Place(START_OF, unit.parent)
-    return Place(FIRST)
 
 
 class SectionMover:
@@ -333,7 +332,7 @@ class _Move:
                    for sid in claims}
         new_corpus = replace(corpus, assignments={**corpus.assignments, **records})
         texts = {request.source: (source, new_source)}
-        moved, count, reverse = raw, 0, None
+        moved, count = raw, 0
         if not request.cut:
             target = current_text(wiki.page(request.target))
             text, count = unlinked(raw, request.target,
@@ -350,8 +349,6 @@ class _Move:
                 "body": body, "points": [*target["points"], *go],
                 "left_out": [*_checked_left_out(target["left_out"]),
                              *(entry for entry in left if entry["claim"] in main)]})
-            reverse = MoveRequest(request.target, arrival, request.source,
-                                  _reverse_place(source["body"], unit))
         new_run, new_jobs = self.mover.runner(wiki, new_corpus)
         if new_jobs.get(request.source) is None:
             raise MoveRefused(f"The page {request.source} would have no claims left: change the "
@@ -359,7 +356,7 @@ class _Move:
         plan = MovePlan(request, moved, claims, go, split, changes, count, {},
                         [], bool(request.cut and request.target in new_jobs
                                  and new_jobs[request.target].mode != KEEP),
-                        reverse, records)
+                        records)
         for page_id, (before, after) in texts.items():
             self._page(plan, new_run, new_jobs[page_id], before, after,
                        frozen=sentences(before["body"]) + (sentences(moved) if page_id == request.target else []))

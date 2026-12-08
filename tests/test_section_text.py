@@ -88,19 +88,27 @@ def test_links_to_one_page_become_plain_text() -> None:
     assert count == 2
 
 
-def test_sentences_citing_only_moved_claims_are_dropped_the_others_lose_the_marks() -> None:
-    body = ("פתיח.[^g-0000000a] רק המועבר.[^g-0000000b] סוף הפתיח.[^g-0000000a]\n\n"
-            "## א\n\nמשפט מעורב.[^g-0000000b][^g-0000000a]\n\n"
-            "- פריט אחד.[^g-0000000b]\n- פריט שני.[^g-0000000a] ועוד.[^g-0000000b]\n\n"
-            "שורה של מועבר.[^g-0000000b]\n\nאחרון.[^g-0000000a]\n")
+def test_only_the_marks_of_the_moved_claims_go_every_word_stays() -> None:
+    a, b = "[^g-0000000a]", "[^g-0000000b]"
+    body = (f"פתיח.{a} רק המועבר.{b} סוף הפתיח.{a}\n\n"
+            f"## א\n\nמשפט מעורב.{b}{a}\n\n"
+            f"- פריט אחד.{b}\n- פריט שני.{a} ועוד.{b}\n\n"
+            f"כתובת www.example.co.il ומייל info@example.com לפרטים.{b} סוף.\n\n"
+            f"סימן רחוק מהנקודה {b}. ועוד משפט.{a}\n")
     out, changes = strip_marks(body, {"g-0000000b"})
-    assert out == ("פתיח.[^g-0000000a] סוף הפתיח.[^g-0000000a]\n\n"
-                   "## א\n\nמשפט מעורב.[^g-0000000a]\n\n"
-                   "- פריט שני.[^g-0000000a]\n\nאחרון.[^g-0000000a]\n")
-    assert [(c.before, c.after) for c in changes] == [
-        ("רק המועבר.[^g-0000000b]", None),
-        ("משפט מעורב.[^g-0000000b][^g-0000000a]", "משפט מעורב.[^g-0000000a]"),
-        ("- פריט אחד.[^g-0000000b]", None),
-        ("ועוד.[^g-0000000b]", None),
-        ("שורה של מועבר.[^g-0000000b]", None),
+    assert out == (f"פתיח.{a} רק המועבר. סוף הפתיח.{a}\n\n"
+                   f"## א\n\nמשפט מעורב.{a}\n\n"
+                   f"- פריט אחד.\n- פריט שני.{a} ועוד.\n\n"
+                   "כתובת www.example.co.il ומייל info@example.com לפרטים. סוף.\n\n"
+                   f"סימן רחוק מהנקודה. ועוד משפט.{a}\n")
+    assert out.replace(a, "").split() == body.replace(a, "").replace(f" {b}", "").replace(
+        b, "").split()  # the same words, in the same order
+    assert [(c.before, c.after, c.unreferenced) for c in changes] == [
+        (f"רק המועבר.{b}", "רק המועבר.", True),
+        (f"משפט מעורב.{b}{a}", f"משפט מעורב.{a}", False),
+        (f"פריט אחד.{b}", "פריט אחד.", True),
+        (f"ועוד.{b}", "ועוד.", True),
+        (f"כתובת www.example.co.il ומייל info@example.com לפרטים.{b}",
+         "כתובת www.example.co.il ומייל info@example.com לפרטים.", True),
+        (f"סימן רחוק מהנקודה {b}.", "סימן רחוק מהנקודה.", True),
     ]
