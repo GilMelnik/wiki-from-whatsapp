@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { Bidi, quote } from "@shell";
-import { ADDED_CLASS, affectedStages, DELETED_CLASS, visibleRows } from "./changeSets.js";
+import { ADDED_CLASS, Bidi, DELETED_CLASS, quote } from "@shell";
+import { affectedStages, visibleRows } from "./changeSets.js";
 
 // The wiki's navigation before the change (now, or after the earlier pending changes) next to
 // how the change leaves it. The stages the change

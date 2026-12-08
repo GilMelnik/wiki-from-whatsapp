@@ -10,10 +10,6 @@ const CHANGE_SET_PREFIX = "__change_set:";
 // The address: /plan?changes opens the list, /plan?changes=<set id> one set.
 export const LINK_PARAM = "changes";
 
-// How an added and a deleted word look: bold green, red struck through (never colour alone).
-export const ADDED_CLASS = "font-bold text-emerald-700 no-underline";
-export const DELETED_CLASS = "text-rose-700 line-through decoration-2";
-
 export const SET_STATUS_LABELS = { pending: "Pending", applied: "Applied", skipped: "Skipped" };
 export const FIELD_LABELS = { title_he: "Title", description: "Short description", scope: "Scope", aliases: "Aliases", kind: "Kind" };
 

@@ -4,19 +4,16 @@ import { blocks, inline } from "../src/tools/outline/markdown.js";
 import {
   countsText,
   headingHasText,
-  isMarked,
   movedKind,
   moveBody,
   newProblems,
   optionOf,
-  outlineRows,
   paragraphBody,
   paragraphRows,
   paragraphRun,
   placeOptions,
   readsByParagraph,
   previewLines,
-  sentenceLabel,
   shownPages,
   splitMarks,
   storeBody,
@@ -32,18 +29,10 @@ const PAGES = [
   { id: "c", title: "מרפאות", path: ["במהלך", "רפואי"], written: false, due: false, sections: [] },
 ];
 
-test("the outline puts a category divider before each new category", () => {
-  assert.deepEqual(
-    outlineRows(PAGES).map((row) => (row.kind === "divider" ? row.path.join("/") : row.page.id)),
-    ["לפני/בחירה", "a", "b", "במהלך/רפואי", "c"]
-  );
-});
-
-test("only marked pages, and pages found by title, id or heading", () => {
-  assert.equal(isMarked(PAGES[0]), true);
-  assert.deepEqual(shownPages(PAGES, { markedOnly: true }).map((page) => page.id), ["a"]);
+test("pages are found by title, id or heading", () => {
   assert.deepEqual(shownPages(PAGES, { query: "מחיר" }).map((page) => page.id), ["b"]);
   assert.deepEqual(shownPages(PAGES, { query: "C" }).map((page) => page.id), ["c"]);
+  assert.equal(shownPages(PAGES, { query: " " }), PAGES);
 });
 
 test("a section can move to any other written page", () => {
@@ -109,11 +98,11 @@ test("a section's paragraphs carry the suggestion whose run holds them", () => {
   assert.deepEqual(splitMarks([whole, run, stale]), { unit: [whole], paragraph: [run, stale] });
   const rows = paragraphRows([{ id: "p-1" }, { id: "p-2" }, { id: "p-3" }], [run, stale]);
   assert.deepEqual(
-    rows.map(({ index, mark, last }) => [index, mark?.new_heading ?? null, last]),
+    rows.map(({ index, mark, first, last }) => [index, mark?.new_heading ?? null, first, last]),
     [
-      [0, null, false],
-      [1, "כותרת", false],
-      [2, "כותרת", true],
+      [0, null, false, false],
+      [1, "כותרת", true, false],
+      [2, "כותרת", false, true],
     ]
   );
   assert.deepEqual(paragraphRows(undefined, [run]), []);
@@ -138,8 +127,6 @@ test("the preview says what moves and what changes outside the section", () => {
     "1 link to the target page became plain text.",
   ]);
   assert.deepEqual(newProblems(plan), [{ pageId: "b", problems: ["one"] }]);
-  assert.equal(sentenceLabel(plan.sentences[0]), "left without a reference: edit by hand after the move");
-  assert.equal(sentenceLabel(plan.sentences[1]), "loses a reference");
   assert.match(previewLines({ ...plan, sentences: [], split_points: [], unlinked: 0, others: [], cut: true }).at(-1), /Cut/);
   const paragraphPlan = { ...plan, request: { paragraph: { blocks: ["p-1"], heading: "כ" } } };
   assert.equal(previewLines(paragraphPlan)[0], "2 claims and 1 point move with the paragraph.");

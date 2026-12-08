@@ -1,5 +1,5 @@
-// Pure helpers of the Outline tool (no React): the rows of the outline (category dividers and
-// pages), the "only marked" and title filters, the places a section can go on a target page,
+// Pure helpers of the Outline tool (no React): the title filter of the pages, the
+// headings around a unit, the places a section can go on a target page,
 // a section's paragraphs with the suggestions that name them, the request bodies of a preview
 // and a move, and the wording of counts and of a preview. The server (step 8's section move)
 // decides every move; these only shape requests and texts.
@@ -8,6 +8,8 @@ import { countText, formatCount } from "@shell";
 
 export const TOOL_ID = "outline";
 export const LEAD = "__lead";
+// A paragraph arrives as a section without sub-sections: every place is open to it.
+export const AS_PARAGRAPH = { level: 3, subsections: 0 };
 
 /** "1,234 words · 5 claims". */
 export function countsText({ words = 0, claims = 0 } = {}) {
@@ -31,18 +33,18 @@ export function readsByParagraph(unit) {
   return Boolean(unit?.paragraphs?.length > 1 || (unit?.paragraphs?.length === 1 && unit.after));
 }
 
-/** The paragraphs of a section as rows to show: {paragraph, index, mark, last}; `mark` is the
- *  waiting paragraph suggestion whose run of blocks holds it (null: none), `last` whether it
- *  ends that run (where the suggestion and its buttons go). */
+/** The paragraphs of a section as rows to show: {paragraph, index, mark, first, last}; `mark`
+ *  is the waiting paragraph suggestion whose run of blocks holds it (null: none), `first` and
+ *  `last` whether it starts and ends that run. */
 export function paragraphRows(paragraphs = [], marks = []) {
   const ids = paragraphs.map((paragraph) => paragraph.id);
   const owner = new Map();
   for (const mark of marks) {
     const first = ids.indexOf(mark.blocks?.[0]);
     if (first < 0 || mark.blocks.some((id, offset) => ids[first + offset] !== id)) continue;
-    mark.blocks.forEach((id, offset) => owner.set(first + offset, { mark, last: offset === mark.blocks.length - 1 }));
+    mark.blocks.forEach((id, offset) => owner.set(first + offset, { mark, first: offset === 0, last: offset === mark.blocks.length - 1 }));
   }
-  return paragraphs.map((paragraph, index) => ({ paragraph, index, mark: owner.get(index)?.mark ?? null, last: owner.get(index)?.last ?? false }));
+  return paragraphs.map((paragraph, index) => ({ paragraph, index, mark: owner.get(index)?.mark ?? null, first: owner.get(index)?.first ?? false, last: owner.get(index)?.last ?? false }));
 }
 
 /** Where a paragraph move starts and how many blocks it takes: a suggestion's run, else the
@@ -65,34 +67,21 @@ export function paragraphBody(paragraphs, index, count, heading) {
   return { blocks: paragraphs.slice(index, index + count).map((paragraph) => paragraph.id), heading: heading.trim() };
 }
 
-/** Whether a page has a section with a suggestion mark. */
-export function isMarked(page) {
-  return page.sections.some((section) => section.marks.length > 0);
-}
-
-/** The pages to show: only those with a mark when `markedOnly`; whose title, id or a heading
- *  holds `query`. */
-export function shownPages(pages, { markedOnly = false, query = "" } = {}) {
+/** The pages whose title, id or a heading holds `query`. */
+export function shownPages(pages, { query = "" } = {}) {
   const wanted = query.trim().toLowerCase();
-  return pages.filter((page) => {
-    if (markedOnly && !isMarked(page)) return false;
-    if (!wanted) return true;
-    const texts = [page.title, page.id, ...page.sections.map((section) => section.heading)];
-    return texts.some((text) => text.toLowerCase().includes(wanted));
-  });
+  if (!wanted) return pages;
+  return pages.filter((page) => [page.title, page.id, ...page.sections.map((section) => section.heading)].some((text) => text.toLowerCase().includes(wanted)));
 }
 
-/** The outline's rows: a divider (the category path) whenever it changes, then the page. */
-export function outlineRows(pages) {
-  const rows = [];
-  let previous = null;
-  for (const page of pages) {
-    const path = page.path.join(" › ");
-    if (path !== previous) rows.push({ kind: "divider", key: `divider:${page.id}`, path: page.path });
-    rows.push({ kind: "page", key: page.id, page });
-    previous = path;
-  }
-  return rows;
+/** The units right before and after a unit of a page's outline (`sections`, in order): the
+ *  headings around it. After a ## comes the next unit outside its sub-sections. */
+export function neighbours(sections, heading, parent = null) {
+  const index = sections.findIndex((section) => section.heading === heading && (section.parent ?? null) === (parent ?? null));
+  if (index < 0) return { before: null, after: null };
+  const unit = sections[index];
+  const after = sections.slice(index + 1).find((section) => !(unit.level === 2 && section.level === 3 && section.parent === unit.heading));
+  return { before: sections[index - 1] ?? null, after: after ?? null };
 }
 
 /** The target pages a section of `sourceId` can go to, matching `query` (title or id). */
@@ -151,11 +140,6 @@ export function moveBody(unit, targetId, place, paragraph = null) {
 /** The body of POST /move: the previewed move, with the preview's digest. */
 export function storeBody(body, plan, acceptProblems) {
   return { ...body, digest: plan.digest, accept_problems: acceptProblems };
-}
-
-/** How a sentence outside the section is changed by the move. */
-export function sentenceLabel(change) {
-  return change.unreferenced ? "left without a reference: edit by hand after the move" : "loses a reference";
 }
 
 /** What a move request moves, in English: "section" or "paragraph". */

@@ -3,11 +3,23 @@
 // bullet and numbered lists, block quotes. Inline: **bold**, *italic*, the claims' reference
 // marks [^g-…] (shown small), the wiki's links [[page|text]] / [[label:id|text]] and markdown
 // links [text](url) (shown as their text). Anything else is plain text.
+//
+// A move preview marks what it changes inside the text (the server's
+// review_tool/tools/outline/highlights.py): CHANGE_OPEN and a kind letter before a change,
+// CHANGE_CLOSE after it, nested at most once (a reference mark that goes, inside a sentence that
+// loses it). Every inline piece carries the kinds of the changes it is inside (`changes`), and a
+// "label" piece follows the end of each change that is named in words (`LABELLED`).
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const LIST_ITEM = /^[ \t]*(?:([-*+])|(\d{1,9})[.)])[ \t]+(.*)$/;
 const QUOTE = /^[ \t]*>[ \t]?(.*)$/;
 const FENCE = /^ {0,3}(```|~~~)/;
+export const CHANGE_OPEN = "\uE000";
+export const CHANGE_CLOSE = "\uE001";
+// The kinds, by the letter the server writes.
+export const CHANGES = { L: "loses", B: "bare", G: "gone", U: "unlinked" };
+const LABELLED = new Set(["loses", "bare", "unlinked"]);
+const CHANGE_TOKEN = /\uE000([A-Z])|\uE001/g;
 const INLINE = /\[\^([^\]\s]+)\]|\[\[(label:)?([\w\-./]+)(?:\|([^\]\n]*))?\]\]|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*|\*([^*\n]+)\*/g;
 
 /** The blocks of a markdown text: {type: "heading", level, text} | {type: "paragraph", text}
@@ -26,7 +38,7 @@ export function blocks(markdown) {
   for (const line of String(markdown ?? "").split("\n")) {
     if (code) {
       if (FENCE.test(line)) {
-        out.push({ type: "code", text: code.join("\n") });
+        out.push({ type: "code", text: unmarked(code.join("\n")) });
         code = null;
       } else code.push(line);
       continue;
@@ -57,18 +69,21 @@ export function blocks(markdown) {
       paragraph.push(line.trim());
     }
   }
-  if (code) out.push({ type: "code", text: code.join("\n") });
+  if (code) out.push({ type: "code", text: unmarked(code.join("\n")) });
   flush();
   return out;
 }
 
-/** The inline pieces of a text: {type: "text"|"bold"|"italic", text} | {type: "mark", id}
- *  | {type: "link", text, target, kind: "page"|"label"|"url"}. A wiki link without its own
- *  text shows `titles[target]` (a page's or label's title), else its target. */
-export function inline(text, titles = {}) {
+/** `text` without the change marks of a move preview. */
+export function unmarked(text) {
+  return String(text ?? "").replace(CHANGE_TOKEN, "");
+}
+
+/** The pieces of one stretch of text with no change marks in it (see `inline`). */
+function plainPieces(text, titles) {
   const pieces = [];
   let last = 0;
-  for (const match of String(text ?? "").matchAll(INLINE)) {
+  for (const match of text.matchAll(INLINE)) {
     if (match.index > last) pieces.push({ type: "text", text: text.slice(last, match.index) });
     const [, mark, label, target, shown, urlText, url, bold, italic] = match;
     if (mark) pieces.push({ type: "mark", id: mark });
@@ -79,6 +94,33 @@ export function inline(text, titles = {}) {
     else pieces.push({ type: "italic", text: italic });
     last = match.index + match[0].length;
   }
-  if (last < String(text ?? "").length) pieces.push({ type: "text", text: text.slice(last) });
+  if (last < text.length) pieces.push({ type: "text", text: text.slice(last) });
+  return pieces;
+}
+
+/** The inline pieces of a text: {type: "text"|"bold"|"italic", text} | {type: "mark", id}
+ *  | {type: "link", text, target, kind: "page"|"label"|"url"}, each inside a change of a move
+ *  with `changes` (the kinds of those changes, outermost first), and {type: "label", change}
+ *  where a change named in words ends. A wiki link without its own text shows
+ *  `titles[target]` (a page's or label's title), else its target. */
+export function inline(text, titles = {}) {
+  const source = String(text ?? "");
+  const pieces = [];
+  const open = [];
+  let last = 0;
+  const within = (piece) => (open.length ? { ...piece, changes: [...open] } : piece);
+  const flush = (end) => {
+    if (end > last) pieces.push(...plainPieces(source.slice(last, end), titles).map(within));
+  };
+  for (const token of source.matchAll(CHANGE_TOKEN)) {
+    flush(token.index);
+    last = token.index + token[0].length;
+    if (token[1]) open.push(CHANGES[token[1]] ?? "changed");
+    else {
+      const closed = open.pop();
+      if (LABELLED.has(closed)) pieces.push(within({ type: "label", change: closed }));
+    }
+  }
+  flush(source.length);
   return pieces;
 }

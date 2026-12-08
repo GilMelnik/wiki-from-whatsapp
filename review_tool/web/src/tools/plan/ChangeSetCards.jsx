@@ -1,5 +1,5 @@
-import { Bidi, Ltr, titleOf } from "@shell";
-import { ADDED_CLASS, categoryKind, DELETED_CLASS, FIELD_LABELS, placeText } from "./changeSets.js";
+import { ADDED_CLASS, Bidi, DELETED_CLASS, Ltr, titleOf } from "@shell";
+import { categoryKind, FIELD_LABELS, placeText } from "./changeSets.js";
 import { listDiff, wordDiff } from "./wordDiff.js";
 
 // The cards of a proposed change: one per page, category or label whose text, place or

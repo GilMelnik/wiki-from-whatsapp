@@ -1,29 +1,69 @@
+import { DELETED_CLASS } from "@shell";
 import { blocks, inline } from "./markdown.js";
 
 // A written page's text, read comfortably on a phone: Hebrew, right to left, a large font with
 // room between the lines; reference marks small and quiet (or hidden), links as their text.
+// In a move preview, the changes the server marked are drawn in place, each with a colour AND a
+// word or a strike-through (never colour alone): a sentence that loses a reference mark, one
+// left with none (stronger: it needs a hand edit), the mark that goes, a link that becomes
+// plain text.
 
 const HEADING_SIZES = { 1: "text-xl", 2: "text-lg", 3: "text-base", 4: "text-base", 5: "text-sm", 6: "text-sm" };
 
-function Inline({ text, titles, marks }) {
-  return inline(text, titles).map((piece, index) => {
-    if (piece.type === "mark") {
-      return marks ? (
-        <sup key={index} className="mx-px font-sans text-[10px] text-slate-400" title={piece.id}>
-          •
-        </sup>
-      ) : null;
-    }
-    if (piece.type === "link") {
+// The look of the text inside a change, and the word that follows it.
+export const CHANGE_LOOKS = {
+  loses: { text: "rounded-sm bg-amber-100", badge: "badge-amber", label: "loses a reference" },
+  bare: { text: "rounded-sm bg-rose-100 font-semibold ring-2 ring-rose-400", badge: "badge-rose", label: "no reference left: edit by hand" },
+  unlinked: { text: "rounded-sm bg-sky-100 underline decoration-dashed underline-offset-4", badge: "badge-sky", label: "was a link to this page" },
+};
+
+/** The word that names a change, as a small badge (English, left to right). */
+export function ChangeLabel({ change }) {
+  const look = CHANGE_LOOKS[change];
+  return (
+    <span dir="ltr" className={`badge ${look.badge} mx-1 align-middle font-sans`}>
+      {look.label}
+    </span>
+  );
+}
+
+function Piece({ piece, marks }) {
+  if (piece.type === "label") return <ChangeLabel change={piece.change} />;
+  if (piece.type === "mark") {
+    if (piece.changes?.includes("gone")) {
       return (
-        <span key={index} className="text-blue-700 underline decoration-dotted underline-offset-4" title={piece.target}>
-          {piece.text}
-        </span>
+        <sup dir="ltr" className={`${DELETED_CLASS} mx-0.5 font-sans text-[11px]`} title={`This reference mark goes with the move (${piece.id})`}>
+          ref
+        </sup>
       );
     }
-    if (piece.type === "bold") return <strong key={index}>{piece.text}</strong>;
-    if (piece.type === "italic") return <em key={index}>{piece.text}</em>;
-    return <span key={index}>{piece.text}</span>;
+    return marks ? (
+      <sup className="mx-px font-sans text-[10px] text-slate-400" title={piece.id}>
+        •
+      </sup>
+    ) : null;
+  }
+  if (piece.type === "link") {
+    return (
+      <span className="text-blue-700 underline decoration-dotted underline-offset-4" title={piece.target}>
+        {piece.text}
+      </span>
+    );
+  }
+  if (piece.type === "bold") return <strong>{piece.text}</strong>;
+  if (piece.type === "italic") return <em>{piece.text}</em>;
+  return <span>{piece.text}</span>;
+}
+
+function Inline({ text, titles, marks }) {
+  return inline(text, titles).map((piece, index) => {
+    const look = CHANGE_LOOKS[piece.changes?.[0]];
+    if (!look || piece.type === "label") return <Piece key={index} piece={piece} marks={marks} />;
+    return (
+      <span key={index} className={look.text}>
+        <Piece piece={piece} marks={marks} />
+      </span>
+    );
   });
 }
 
