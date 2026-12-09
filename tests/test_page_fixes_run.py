@@ -7,6 +7,7 @@ with the fixes a test gives per page.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -200,3 +201,97 @@ def test_a_page_written_in_full_drops_its_waiting_fixes(moved: SectionWorkspace)
         fixes_path=moved.fixes_path, use_batch=False, only=["clinics"])
     assert "write:clinics" in write.tasks()
     assert read_fixes(moved.fixes_path)["pages"]["clinics"]["fixes"] == []
+
+
+# --- a page that only lost claims it never told is settled by code (task 99) ---------------
+
+UNTOLD = {"claim": IDS[11], "reason": "off_scope"}
+
+
+def leave_out_on_agencies(ws: SectionWorkspace) -> None:
+    """Claim 11 placed on agencies and left out there (no mark, in no point), by a fix the
+    owner accepted: agencies is current again."""
+    place_claim(ws, 11, "agencies")
+    step_8(ws, {"agencies": [{"kind": "new_claim", "why": "synthetic", "edits": [], "joins": [],
+                              "points": [], "left_out": [UNTOLD]}]})
+    assert FixStore(ws.mover()).accept("agencies")["finished"]
+    assert UNTOLD in ws.pages()["pages"]["agencies"]["left_out"]
+    assert step_8(ws, estimate=True)[0]["modes"] == {"keep": 4}
+
+
+@pytest.fixture()
+def untold(ws: SectionWorkspace) -> SectionWorkspace:
+    """Claim 11 left out on agencies, then moved to costs: agencies only lost a claim it
+    never told."""
+    leave_out_on_agencies(ws)
+    place_claim(ws, 11, "costs")
+    return ws
+
+
+def test_a_page_that_lost_only_untold_claims_is_settled_with_no_call(untold: SectionWorkspace
+                                                                      ) -> None:
+    before = untold.pages()["pages"]["agencies"]
+    result, update = step_8(untold)
+    assert update.tasks() == ["update:costs"] and result["settled"] == 1
+    page = untold.pages()["pages"]["agencies"]
+    assert page["body_md"] == before["body_md"]
+    assert UNTOLD not in page["left_out"] and page["points"] == before["points"]
+    assert len(read_fixes(untold.fixes_path)["pages"]["agencies"]["asks"]) == 1  # no new ask
+    estimate, _ = step_8(untold, estimate=True)
+    assert [row["page"] for row in estimate["estimate"]] == ["costs"]  # 11 is new there
+    assert "settle" not in estimate["modes"]
+
+
+def test_the_estimate_counts_a_settled_page_as_free_and_stores_nothing(
+        untold: SectionWorkspace, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    files = untold.files()
+    fixes = untold.fixes_path.read_bytes()
+    estimate, update = step_8(untold, estimate=True)
+    assert update.calls == [] and untold.files() == files
+    assert untold.fixes_path.read_bytes() == fixes
+    assert estimate["modes"] == {"settle": 1, "update": 1, "keep": 2}
+    assert [row["page"] for row in estimate["estimate"]] == ["costs"]
+    assert f"agencies: lost only claims it never told ({IDS[11]})" in caplog.text
+    assert "1 pages code settles at the run with no call (free) ['agencies']" in caplog.text
+
+
+def test_a_removed_claim_that_was_told_is_asked_as_before(untold: SectionWorkspace) -> None:
+    place_claim(untold, 8, "costs")  # cited on agencies: «משפט על שאלות.»
+    asked: list[str] = []
+    _, update = step_8(untold, asked=asked)
+    assert sorted(update.tasks()) == ["update:agencies", "update:costs"]
+    user = next(text for text in asked if "id: agencies" in text)
+    assert "sentence that lost a mark: «משפט על שאלות.»" in user
+    assert f"removed: {IDS[11]}" in user and f"removed: {IDS[8]}" in user
+
+
+def test_a_page_that_lost_untold_claims_and_has_a_move_due_is_asked(untold: SectionWorkspace
+                                                                     ) -> None:
+    untold.move(request("agencies", "סיכום", "hospital", Place("last")))  # agencies is movable
+    _, update = step_8(untold)
+    assert sorted(update.tasks()) == ["update:agencies", "update:costs", "update:hospital"]
+    assert UNTOLD not in untold.pages()["pages"]["agencies"]["left_out"]
+    estimate, _ = step_8(untold, estimate=True)
+    assert [row["page"] for row in estimate["estimate"]] == ["costs"]
+
+
+def test_a_settled_page_can_take_a_move_and_is_then_asked_about_it(untold: SectionWorkspace
+                                                                    ) -> None:
+    untold.move(request("hospital", "לידה", "agencies", Place("last")))
+    estimate, _ = step_8(untold, estimate=True)
+    agencies = next(row for row in estimate["estimate"] if row["page"] == "agencies")
+    assert agencies["reasons"] == ["claims", "moves"]  # the untold claim stays in its delta
+
+
+def test_a_settled_page_keeps_its_waiting_fixes(ws: SectionWorkspace) -> None:
+    leave_out_on_agencies(ws)
+    ws.move(request("hospital", "לידה", "agencies", Place("last")))
+    step_8(ws, {"agencies": [edit_fix(f"משפט על לידה.[^{IDS[7]}]", f"משפט על הלידה.[^{IDS[7]}]")]})
+    place_claim(ws, 11, "costs")
+    result, update = step_8(ws)
+    assert update.tasks() == ["update:costs"] and result["settled"] == 1
+    assert UNTOLD not in ws.pages()["pages"]["agencies"]["left_out"]
+    assert [fix["status"] for fix in read_fixes(ws.fixes_path)["pages"]["agencies"]["fixes"]
+            if fix["ask"] == 2] == [PROPOSED]
+    assert step_8(ws, estimate=True)[0]["modes"]["waiting"] == 1
