@@ -15,6 +15,7 @@ import pytest
 
 from review_tool.steps import SERVED_STEPS
 from step_8_write_pages import run as pages_run
+from step_8_write_pages.fixes_file import read_fixes
 from step_8_write_pages.inputs import PAGES_CONFIG
 from step_8_write_pages.run import UPDATE_CONFIG, WRITE_CONFIG
 from step_8_write_pages.prompts import WRITE_SCHEMA
@@ -29,6 +30,9 @@ PAGES = ["agencies", "costs", "clinics", "hospital"]
 WRITES = [f"write:{page_id}" for page_id in PAGES]
 STAMP = "2026-01-01T00:00:00Z"
 BAD_LINK = "[[no-such-page|דף שאינו בתוכנית]]\n"
+FIX = {"kind": "pointer", "why": "synthetic", "edits": [{"old": "פתיח קצר על הדף.",
+                                                         "new": "פתיח על הדף."}],
+       "joins": [], "points": [], "left_out": []}
 ROUTE_FREE = ("sources", "batch")  # the metadata that differs between the two routes
 
 
@@ -39,12 +43,12 @@ def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _respond(*, bad_once: Collection[str] = (), bad_always: Collection[str] = (),
              unusable_first: Collection[str] = (), unusable_retry: Collection[str] = (),
-             no_change: Collection[str] = (), empty_first: Collection[str] = ()
+             with_fix: Collection[str] = (), empty_first: Collection[str] = ()
              ) -> Callable[[Any, Any, str], dict[str, Any]]:
     """The fake model's answers by page: ``bad_once`` links a page outside the plan in its
     first answer and takes the link out by an edit when asked again; ``bad_always`` returns
     an edit that matches nothing; ``unusable_*`` answer with no body (the second ask: not
-    the shape of either answer); ``no_change`` answers an update with "no change needed";
+    the shape of either answer); an update gets no fix, ``with_fix`` one;
     ``empty_first`` answers first with an empty body (and is then asked for the whole
     answer)."""
     plain = FakeWriter()
@@ -54,6 +58,8 @@ def _respond(*, bad_once: Collection[str] = (), bad_always: Collection[str] = ()
         retry = "<previous_answer>" in _flatten(user)
         if page_id in (unusable_retry if retry else unusable_first):
             return {"summary": "no body"}
+        if task.startswith("update:"):
+            return {"fixes": [FIX] if page_id in with_fix else []}
         if retry and page_id not in empty_first:
             return edits_answer(("no such text", "") if page_id in bad_always else (BAD_LINK, ""))
         answer = plain.complete_json(system, user, task)
@@ -61,8 +67,6 @@ def _respond(*, bad_once: Collection[str] = (), bad_always: Collection[str] = ()
             answer["body"] = ""
         if page_id in bad_always or (page_id in bad_once and not retry):
             answer["body"] += BAD_LINK
-        if task.startswith("update:") and page_id in no_change:
-            answer["no_change"] = True
         return answer
 
     return respond
@@ -87,8 +91,8 @@ def _comparable(ws: PagesWorkspace) -> dict[str, Any]:
 
 
 def _scenario(ws: PagesWorkspace, *, batch: bool) -> list[tuple[str, str, str, str]]:
-    """Write every page (a retry, a page still wrong after it), then update three pages (a
-    retry, a "no change needed", a plain update); returns every request sent."""
+    """Write every page (a retry, a page still wrong after it), then ask three pages for fixes
+    (one gets a fix, two none: an update has no second ask); returns every request sent."""
     write, update = _models(batch, bad_once={"costs"}, bad_always={"clinics"})
     first = ws.run(write, update, use_batch=batch)
     assert first["batch"] is batch and first["failed"] == {}
@@ -99,13 +103,12 @@ def _scenario(ws: PagesWorkspace, *, batch: bool) -> list[tuple[str, str, str, s
     for index in (0, 1, 2):  # agencies, costs, clinics
         claims[index]["supporter_count"] += 1
     ws.write_claims(claims)
-    write_again, update_again = _models(batch, bad_once={"agencies"}, no_change={"costs"})
+    write_again, update_again = _models(batch, with_fix={"agencies"})
     second = ws.run(write_again, update_again, use_batch=batch)
-    assert second["update"] == 2 and second["no_change"] == 1 and second["failed"] == {}
+    assert second["asked"] == 3 and second["fixes"] == 1 and second["failed"] == {}
     if batch:
         assert write.batches == [WRITES, ["write:costs", "write:clinics"]]
-        assert update_again.batches == [["update:agencies", "update:costs", "update:clinics"],
-                                        ["update:agencies"]]
+        assert update_again.batches == [["update:agencies", "update:costs", "update:clinics"]]
     return _requests(write, update, write_again, update_again)
 
 
@@ -114,9 +117,11 @@ def test_both_routes_send_the_same_requests_and_write_the_same_pages(tmp_path: P
     assert _scenario(plain, batch=False) == _scenario(batch, batch=True)
     assert _comparable(plain) == _comparable(batch)
     assert (plain.pages()["metadata"]["batch"], batch.pages()["metadata"]["batch"]) == (False, True)
-    reports = batch.pages()["metadata"]["pages"]
-    assert reports["costs"]["report"]["calls"] == 1  # its update had no problem
-    assert reports["agencies"]["report"]["calls"] == 2  # its update was retried
+    states = batch.pages()["metadata"]["pages"]
+    assert states["costs"]["mode"] == "fixes"  # no fix: stored with the state it was asked
+    assert states["agencies"]["mode"] == "write"  # its fix waits for the owner
+    fixes = [read_fixes(ws.fixes_path)["pages"]["agencies"]["fixes"] for ws in (plain, batch)]
+    assert fixes[0] == fixes[1] and [fix["id"] for fix in fixes[0]] == ["agencies:1.1"]
 
 
 @pytest.mark.parametrize("batch", [False, True])
@@ -184,7 +189,7 @@ def test_an_unusable_update_keeps_the_old_page_and_is_asked_again(tmp_path: Path
     assert after["pages"]["agencies"] == before["pages"]["agencies"]
     assert after["metadata"]["pages"]["agencies"] == before["metadata"]["pages"]["agencies"]
     update = FakeWriter("fake-update", batch=batch)
-    assert ws.run(FakeWriter(batch=batch), update, use_batch=batch)["update"] == 1
+    assert ws.run(FakeWriter(batch=batch), update, use_batch=batch)["asked"] == 1
     assert update.tasks() == ["update:agencies"]
 
 

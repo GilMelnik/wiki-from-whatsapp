@@ -71,7 +71,7 @@ def test_a_stored_move_keeps_both_pages_and_leaves_nothing_to_ask(ws: SectionWor
     assert ws.pages()["metadata"]["pages"]["agencies"]["report"]["final_problems"] == []
     assert set(result["backups"]) == {"assignments", "pages"}
     assert result["backups"]["assignments"] is None  # there was no edited file before
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
     assert not ws.step_7_asks() & {IDS[4], IDS[8]}
     log = read_json_file(ws.moves_path)["moves"]
     assert [entry["claims"] for entry in log] == [[IDS[4], IDS[8]]]
@@ -93,7 +93,7 @@ def test_a_sub_section_moves_to_each_place(ws: SectionWorkspace, place: Place, l
     assert f"{level} שאלות לסוכנות\n\nמשפט על שאלות.[^{IDS[8]}]" in body
     assert parent is None or body.index(f"## {parent}") < body.index("### שאלות לסוכנות")
     assert "שאלות לסוכנות" not in ws.pages()["pages"]["agencies"]["body_md"]
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
 
 
 def test_after_a_sub_section_it_stays_one(ws: SectionWorkspace) -> None:
@@ -184,7 +184,7 @@ def test_a_point_with_moved_and_staying_claims_is_split(ws: SectionWorkspace) ->
     assert pages["hospital"]["points"][-2:] == [
         {"kind": "common_view", "statement": "נקודה משותפת", "claims": [IDS[4]]},
         {"kind": "fact", "statement": "נקודה", "claims": [IDS[8]]}]
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
 
 
 def test_the_owners_edits_are_the_text_that_moves_and_none_is_lost(ws: SectionWorkspace) -> None:
@@ -201,7 +201,7 @@ def test_the_owners_edits_are_the_text_that_moves_and_none_is_lost(ws: SectionWo
     assert ws.pages(edited=True)["pages"]["hospital"]["body_md"] == body_of("hospital").replace(
         "משפט על לידה.", "משפט מתוקן על לידה.")
     assert ws.pages()["pages"]["hospital"]["body_md"] == body_of("hospital")
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
 
 
 def test_proofread_sentences_stay_proofread_on_the_target(ws: SectionWorkspace) -> None:
@@ -218,7 +218,7 @@ def test_proofread_sentences_stay_proofread_on_the_target(ws: SectionWorkspace) 
     carried = pages["hospital"]["language_edits"][SENTENCES]
     assert fingerprint(f"משפט על שאלות.[^{IDS[8]}]") in carried and "x" in carried
     assert fingerprint("## שאלות לסוכנות") not in carried  # the heading changed level
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
 
 
 def test_cut_assigns_the_claims_and_leaves_the_target_to_step_8(ws: SectionWorkspace) -> None:
@@ -230,15 +230,16 @@ def test_cut_assigns_the_claims_and_leaves_the_target_to_step_8(ws: SectionWorks
     assert "תשלומים" not in ws.pages()["pages"]["costs"]["body_md"]
     assert ws.pages()["pages"]["clinics"]["body_md"] == body_of("clinics")
     estimate = ws.step_8(estimate=True)
-    assert estimate["modes"] == {"keep": 3, "update": 1}
-    assert [row["page"] for row in estimate["estimate"]] == ["clinics"]
+    assert estimate["modes"] == {"keep": 2, "update": 2}
+    assert [(row["page"], row["reasons"]) for row in estimate["estimate"]] == [
+        ("costs", ["moves"]), ("clinics", ["claims"])]
 
 
 def test_a_contradicting_claim_on_a_third_page_is_refreshed(ws: SectionWorkspace) -> None:
     plan = ws.mover().plan(request("clinics", "בדיקות", "agencies", Place("last")))
     assert plan.claims == [IDS[6]] and plan.others == ["hospital"]
     ws.store().store(plan.request, plan.digest)
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
 
 
 def test_moves_that_cannot_be_made_are_refused(ws: SectionWorkspace) -> None:

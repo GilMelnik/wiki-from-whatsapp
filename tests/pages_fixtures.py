@@ -7,7 +7,8 @@ to page ``PAGE_IDS[i % 4]``; claim 4 also has ``costs`` as its second page; clai
 unplaced. The claim inputs on disk hold ids that would be private in real data (claim, thread
 and person ids, each with ``SECRET``) that no prompt may show. ``FakeWriter`` answers like the
 model: one point per ``main`` claim of the prompt's ``<claims>`` block, then an article with
-one sentence per claim (each citing it) and links to one other page and a label;
+one sentence per claim (each citing it) and links to one other page and a label; an update
+(fixes since task 98) gets no fix;
 ``edits_answer`` is an answer to the second ask by edits.
 ``FakeProofreader`` stands in for the Hebrew language edit of ``step_10_proofread.run`` (no
 edits unless told). Nothing here comes from real data.
@@ -24,7 +25,9 @@ from typing import Any
 
 from step_3_extract.short_ids import SHORT_ID_HASH_CHARS, SHORT_ID_PREFIX
 from step_5_same_complaint.claim_records import Record, load_claim_records
+from step_8_write_pages.fix_store import FixStore
 from step_8_write_pages.run import run
+from step_8_write_pages.section_move import SectionMover
 from tests.claim_fixtures import claim_record, write_claim_inputs
 from tests.plan_fixtures import PAGE_IDS, make_plan, short_id_of
 from utils.json_io import write_json_file
@@ -131,13 +134,12 @@ class FakeWriter:
         self.calls.append({"system": system, "user": user, "task": task, "schema": response_schema})
         if self.respond is not None:
             return copy.deepcopy(self.respond(system, user, task))
-        page_id = page_id_in(user)
-        answer = {**points_of(main_ids_in(user)), "body": article(claim_ids_in(user), page_id),
-                  "questions": ["שאלה?"],
-                  "related": [{"page_id": "clinics", "relation": "see_also"}]}
         if task.startswith("update:"):
-            answer["no_change"] = False
-        return answer
+            return {"fixes": []}
+        page_id = page_id_in(user)
+        return {**points_of(main_ids_in(user)), "body": article(claim_ids_in(user), page_id),
+                "questions": ["שאלה?"],
+                "related": [{"page_id": "clinics", "relation": "see_also"}]}
 
     def complete_batch_json(self, requests: Sequence[BatchRequest], *,
                             resumable: bool = False) -> dict[str, Any]:
@@ -210,6 +212,8 @@ class PagesWorkspace:
         self.plan_path = root / "plan.json"
         self.assignments_path = root / "assignments.json"
         self.artifact = Artifact(root / "wiki_pages.json", root / "wiki_pages_edited.json")
+        self.moves_path = root / "section_moves.json"
+        self.fixes_path = root / "page_fixes.json"
         claims = page_claims()
         self.sources = write_claim_inputs(claims, root)
         write_json_file(make_plan(), self.plan_path)
@@ -241,9 +245,16 @@ class PagesWorkspace:
     def write_edited(self, payload: dict[str, Any]) -> None:
         write_json_file(payload, self.artifact.edited)
 
+    def fix_store(self) -> FixStore:
+        """The owner's decisions on the fixes, on this workspace's files."""
+        return FixStore(SectionMover(
+            pages=self.artifact, sources=self.sources, plan_path=self.plan_path,
+            assignments=Artifact(self.assignments_path, self.root / "assignments_edited.json"),
+            model=FakeWriter().model, moves=self.moves_path, fixes=self.fixes_path))
+
     def run(self, llm: FakeWriter | None = None, update_llm: FakeWriter | None = None,
             **kwargs: Any) -> dict[str, Any]:
         return run(sources=self.sources, plan_path=self.plan_path,
                    assignments_path=self.assignments_path, artifact=self.artifact,
                    llm=llm or FakeWriter(), update_llm=update_llm or FakeWriter("fake-update"),
-                   **kwargs)
+                   moves_path=self.moves_path, fixes_path=self.fixes_path, **kwargs)

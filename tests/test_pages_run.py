@@ -14,7 +14,7 @@ from review_tool.steps import SERVED_STEPS
 from step_6_plan import operations
 from step_8_write_pages.checks import cited_ids
 from step_11_site.content import Site
-from tests.pages_fixtures import IDS, SECRET, FakeWriter, PagesWorkspace, main_ids_in, points_of
+from tests.pages_fixtures import IDS, SECRET, FakeWriter, PagesWorkspace
 from utils.llm_client import _flatten
 from utils.okf import validate_front_matter
 
@@ -112,10 +112,11 @@ def test_one_claim_changed_updates_only_its_page_through_the_update_prompt(ws: P
     _bump(ws, 8)  # claim 8 is on agencies only
     result = ws.run(llm, update)
     assert llm.calls == [] and update.tasks() == ["update:agencies"]
-    assert f"changed: {IDS[8]} |" in _flatten(update.calls[0]["user"])
+    assert f"changed: {IDS[8]}\n" in _flatten(update.calls[0]["user"])
     after = ws.pages()["pages"]
     assert {pid for pid in PAGES if after[pid] != before[pid]} == {"agencies"}
-    assert result["update"] == 1
+    assert after["agencies"]["body_md"] == before["agencies"]["body_md"]
+    assert result["asked"] == 1 and result["fixes"] == 0
 
 
 def test_manual_edits_survive_on_untouched_pages_and_feed_the_update(ws: PagesWorkspace) -> None:
@@ -133,15 +134,13 @@ def test_manual_edits_survive_on_untouched_pages_and_feed_the_update(ws: PagesWo
     assert "עריכת בעלים בעלויות." not in ws.pages()["pages"]["costs"]["body_md"]
 
 
-def test_no_change_keeps_generated_at_and_records_the_new_fingerprint(ws: PagesWorkspace) -> None:
+def test_no_fix_keeps_generated_at_and_records_the_new_fingerprint(ws: PagesWorkspace) -> None:
     before = ws.pages()["pages"]["agencies"]
     _bump(ws, 8)
-    update = FakeWriter("fake-update", respond=lambda s, u, t: {
-        **points_of(main_ids_in(u)), "no_change": True, "body": "",
-        "questions": [], "related": []})
+    update = FakeWriter("fake-update")
     result = ws.run(FakeWriter(), update)
     after = ws.pages()["pages"]["agencies"]
-    assert result["no_change"] == 1
+    assert result["asked"] == 1 and result["fixes"] == 0
     assert after["front_matter"]["generated"] == before["front_matter"]["generated"]
     assert after["input_fingerprint"] != before["input_fingerprint"]
     third = FakeWriter("fake-update")

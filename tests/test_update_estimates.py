@@ -102,7 +102,7 @@ def _results() -> dict[str, dict[str, Any]]:
     (STEP_7, 1, 10 * 12200 * 0.042 / 1e6 + (30000 * 2 + 4000 * 10) / 1e6),
     # a page written in full (the write stage) and one updated (the update stage), both on
     # Opus 5.5
-    (STEP_8, 2, (500_000 * 4 + 13000 * 20 + 500_000 * 4 + 6000 * 20) / 1e6),
+    (STEP_8, 2, (500_000 * 4 + 13000 * 20 + 500_000 * 8 + 6000 * 40) / 1e6),
     # two placement requests (Fable 5.2, batch), 6,000 output tokens each
     (STEP_9, 2, (200_000 * 8 + 6000 * 2 * 40) / 1e6 * 0.5),
     # two proofreading calls (Fable, batch): 10,000 and 10,001 input tokens at the Hebrew

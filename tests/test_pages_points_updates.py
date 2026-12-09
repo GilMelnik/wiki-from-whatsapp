@@ -1,4 +1,5 @@
-"""Points stored with the page (C9) and updates that build on them (task 27b), fake model."""
+"""Points stored with the page (C9) and updates that build on them (task 27b; since task 98 an
+update proposes fixes the owner accepts), fake model."""
 
 from __future__ import annotations
 
@@ -9,9 +10,8 @@ import pytest
 
 from step_8_write_pages.inputs import PAGES_CONFIG
 from tests.claim_fixtures import claim_record
-from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace, main_ids_in, points_of
+from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import short_id_of
-from tests.written_fixtures import current_body
 from utils.json_io import write_json_file
 from utils.llm_client import _flatten
 
@@ -35,11 +35,6 @@ def _add_new_claim(ws: PagesWorkspace) -> None:
     ws.write_assignments(payload)
 
 
-def _answer(user: Any, **fields: Any) -> dict[str, Any]:
-    return {**points_of(main_ids_in(user)), "no_change": False, "body": "",
-            "questions": ["ש?"], "related": [], **fields}
-
-
 def test_the_stored_points_are_the_repaired_answer(tmp_path: Path) -> None:
     def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
         answer = FakeWriter().complete_json(system, user, task)
@@ -60,23 +55,33 @@ def test_the_stored_points_are_the_repaired_answer(tmp_path: Path) -> None:
     assert set(payload["metadata"]["summary"]["left_out_share"]) == set(PAGES)
 
 
+def _fix(kind: str, *, edits: Any = (), **accounting: Any) -> dict[str, Any]:
+    return {"kind": kind, "why": "synthetic", "edits": [{"old": o, "new": n} for o, n in edits],
+            "joins": [], "points": [], "left_out": [], **accounting}
+
+
+def _ask(ws: PagesWorkspace, *fixes: dict[str, Any]) -> FakeWriter:
+    """Step 8 asks the due pages; the update stage answers ``fixes`` for each."""
+    update = FakeWriter("fake-update", respond=lambda s, u, t: {"fixes": list(fixes)})
+    ws.run(FakeWriter(), update)
+    return update
+
+
+def _accept(ws: PagesWorkspace, page_id: str = "agencies") -> dict[str, Any]:
+    return ws.fix_store().accept(page_id)
+
+
 def test_a_new_claim_that_repeats_a_point_joins_it_and_leaves_the_text_alone(
         ws: PagesWorkspace) -> None:
     before = ws.pages()["pages"]["agencies"]
     _add_new_claim(ws)
-
-    def join(system: Any, user: Any, task: str) -> dict[str, Any]:
-        answer = _answer(user, no_change=True, questions=[])
-        answer["points"] = [p for p in answer["points"] if p["claims"] != [NEW]]
-        answer["points"][0]["claims"].append(NEW)
-        return answer
-
-    update = FakeWriter("fake-update", respond=join)
-    result = ws.run(FakeWriter(), update)
+    update = _ask(ws, _fix("new_claim", joins=[{"claim": NEW, "to": IDS[0]}]))
     user = _flatten(update.calls[0]["user"])
-    assert update.tasks() == ["update:agencies"] and result["no_change"] == 1
+    assert update.tasks() == ["update:agencies"]
     assert f"<current_points>\n- fact | נקודה {IDS[0]} | {IDS[0]}\n" in user
-    assert f"new: {NEW} |" in user
+    assert f"new: {NEW}\n" in user
+    assert ws.pages()["pages"]["agencies"] == before  # nothing reaches the page unaccepted
+    assert _accept(ws)["finished"]
     after = ws.pages()["pages"]["agencies"]
     assert after["body_md"] == before["body_md"]
     assert after["front_matter"]["generated"] == before["front_matter"]["generated"]
@@ -89,43 +94,39 @@ def test_a_new_claim_that_repeats_a_point_joins_it_and_leaves_the_text_alone(
 def test_a_new_claim_that_adds_something_becomes_a_point_worked_in(ws: PagesWorkspace) -> None:
     before = ws.pages()["pages"]["agencies"]["body_md"]
     _add_new_claim(ws)
-
-    def add(system: Any, user: Any, task: str) -> dict[str, Any]:
-        body = current_body(user).replace("\nטקסט עם קישור", f" אזהרה חדשה.[^{NEW}]\nטקסט עם קישור")
-        answer = _answer(user, body=body)
-        answer["points"][-1]["kind"] = "warning"
-        return answer
-
-    result = ws.run(FakeWriter(), FakeWriter("fake-update", respond=add))
+    sentence = next(line for line in before.splitlines() if line.startswith("משפט על הטענה"))
+    point = {"kind": "warning", "statement": f"נקודה {NEW}", "claims": [NEW]}
+    _ask(ws, _fix("new_claim", edits=[(sentence, f"{sentence} אזהרה חדשה.[^{NEW}]")],
+                  points=[point]))
+    _accept(ws)
     page = ws.pages()["pages"]["agencies"]
-    assert result["update"] == 1 and f"אזהרה חדשה.[^{NEW}]" in page["body_md"]
+    assert f"אזהרה חדשה.[^{NEW}]" in page["body_md"]
     assert page["body_md"].replace(f" אזהרה חדשה.[^{NEW}]", "") == before
-    assert page["points"][-1] == {"kind": "warning", "statement": f"נקודה {NEW}", "claims": [NEW]}
+    assert page["points"][-1] == point
 
 
 def test_a_removed_claim_leaves_its_point_and_the_emptied_point_goes(ws: PagesWorkspace) -> None:
     payload = ws.assignments()
     payload["assignments"][IDS[8]]["pages"] = []
     ws.write_assignments(payload)
-
-    def drop(system: Any, user: Any, task: str) -> dict[str, Any]:
-        return _answer(user, body=current_body(user).replace(f" {EIGHT}", ""))
-
-    update = FakeWriter("fake-update", respond=drop)
-    ws.run(FakeWriter(), update)
+    unmarked = f"משפט על הטענה {IDS[8]}."
+    update = _ask(ws, _fix("lost_mark", edits=[(f" {unmarked}", "")]))
     user = _flatten(update.calls[0]["user"])
     points_block = user.split("<current_points>")[1].split("</current_points>")[0]
     assert IDS[8] not in points_block and f"removed: {IDS[8]}" in user
+    assert f"sentence that lost a mark: «{unmarked}» (it rests on no claim now)" in user
     assert (f"point gone (its last claim left the page): fact | נקודה {IDS[8]} | {IDS[8]}"
             in user)
+    assert EIGHT in ws.pages()["pages"]["agencies"]["body_md"]  # not written before accepted
+    _accept(ws)
     page = ws.pages()["pages"]["agencies"]
     assert [p["claims"] for p in page["points"]] == [[IDS[0]], [IDS[4]]]
-    assert EIGHT not in page["body_md"]
+    assert unmarked not in page["body_md"]
     report = ws.pages()["metadata"]["pages"]["agencies"]["report"]
     assert report["final_problems"] == [] and report["uncarried"] == 0
 
 
-def test_a_page_stored_without_points_gets_them_listed_at_its_update(ws: PagesWorkspace) -> None:
+def test_a_page_stored_without_points_is_asked_with_none_stored(ws: PagesWorkspace) -> None:
     payload = ws.pages()
     for page in payload["pages"].values():  # as step 8 stored pages before task 27b
         del page["points"], page["left_out"]
@@ -133,10 +134,12 @@ def test_a_page_stored_without_points_gets_them_listed_at_its_update(ws: PagesWo
     claims = ws.claims()
     claims[8]["supporter_count"] += 1
     ws.write_claims(claims)
-    update = FakeWriter("fake-update", respond=lambda s, u, t: _answer(u, body=current_body(u)))
-    ws.run(FakeWriter(), update)
-    assert "none stored: list the points" in _flatten(update.calls[0]["user"])
-    assert len(ws.pages()["pages"]["agencies"]["points"]) == 3
+    update = _ask(ws)
+    assert "<current_points>\nnone stored\n</current_points>" in _flatten(update.calls[0]["user"])
+    # no fix: the page is stored with the state it was asked about, and kept from then on
+    again = FakeWriter("fake-update")
+    assert ws.run(FakeWriter(), again, estimate=True, count_tokens=lambda *a: 0)["modes"] == {
+        "keep": 4}
 
 
 def test_the_points_never_change_a_fingerprint(tmp_path: Path) -> None:

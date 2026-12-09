@@ -3,6 +3,9 @@
 The requests are the sync route's (``PageWriter.write_call`` / ``update_call``: same prompts,
 schema, output limit and stage); only the way they are sent differs. In plain words:
 
+- An update asks for fixes (``PageWriter.fixes_of`` reads its answer) and has no second ask:
+  it is in round 1 only. An answer that holds no list of fixes fails its page.
+
 - Round 1: every due page's first request goes out, one batch for the ``write`` stage and one
   for the ``update`` stage (two clients). An answer the disk cache holds is not sent again
   (the cache key is the sync call's, so either route reuses the other's answers).
@@ -36,13 +39,14 @@ from typing import Any
 
 from step_4_entities.match_judge import CALL_ERRORS
 from step_8_write_pages.second_ask import SecondAsk, second_ask
-from step_8_write_pages.writer import PageCall, PageText, PageWriter
+from step_8_write_pages.fixes import Fix
+from step_8_write_pages.writer import PageCall, PageText, PageWriter, UpdateCall
 from utils.llm_client import BatchRequest, CacheSegment
 from utils.llm_client.ask import ask_json
 
 NO_ANSWER = "no usable answer from the batch (unparseable, refused or cut off; see the LLM log)"
 # One round's requests by page: the call, the user segments and the response schema.
-Requests = Mapping[str, tuple[PageCall, list[CacheSegment], dict[str, Any]]]
+Requests = Mapping[str, tuple[PageCall | UpdateCall, list[CacheSegment], dict[str, Any]]]
 
 
 class BatchRounds:
@@ -53,14 +57,23 @@ class BatchRounds:
         self.logger = logger
         self.failed: dict[str, str] = {}
 
-    def run(self, calls: Mapping[str, PageCall]) -> tuple[dict[str, PageText], dict[str, str]]:
-        """``({page_id: PageText}, {page_id: why it failed})`` for every page of ``calls``."""
+    def run(self, calls: Mapping[str, PageCall | UpdateCall]
+            ) -> tuple[dict[str, PageText], dict[str, list[Fix]], dict[str, str]]:
+        """``({page_id: PageText}, {page_id: its fixes}, {page_id: why it failed})`` for every
+        page of ``calls`` (a ``PageCall`` writes the page, an ``UpdateCall`` asks for fixes)."""
         texts: dict[str, PageText] = {}
+        fixes: dict[str, list[Fix]] = {}
         firsts = self._round(1, {page_id: (call, call.user, call.schema)
                                  for page_id, call in calls.items()})
         asks: dict[str, SecondAsk] = {}
         for page_id, raw in firsts.items():
             call = calls[page_id]
+            if isinstance(call, UpdateCall):
+                try:
+                    fixes[page_id] = self.writer.fixes_of(call, raw)
+                except ValueError as exc:
+                    self.failed[page_id] = repr(exc)
+                continue
             try:
                 answer = self.writer.checked(call, raw)
             except ValueError as exc:
@@ -77,8 +90,9 @@ class BatchRounds:
             self._finish(texts, page_id, lambda: self.writer.finish_second(
                 calls[page_id], asks[page_id], raw))
         self.logger.info(f"Pages via the batch API: {len(calls)} pages, {len(asks)} asked again "
-                         f"in round 2, {len(texts)} written, {len(self.failed)} failed")
-        return texts, self.failed
+                         f"in round 2, {len(texts)} written, {len(fixes)} asked for fixes, "
+                         f"{len(self.failed)} failed")
+        return texts, fixes, self.failed
 
     def _finish(self, texts: dict[str, PageText], page_id: str,
                 finish: Callable[[], PageText]) -> None:

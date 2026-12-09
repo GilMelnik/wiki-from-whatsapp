@@ -64,7 +64,7 @@ def test_a_paragraph_becomes_a_sub_section_at_a_sub_section_place(ws: SectionWor
     ws.move(_request(blocks[1:3], place=Place("start_of", "בדיקות")))
     body = ws.pages()["pages"]["clinics"]["body_md"]
     assert f"## בדיקות\n\nמשפט על בדיקות.[^{IDS[6]}]\n\n### מה כלול במחיר\n\n{RUN}\n\n## תורים" in body
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
     assert IDS[9] not in ws.step_7_asks()
 
 
@@ -80,7 +80,7 @@ def test_a_stored_paragraph_move_is_undone_byte_for_byte(ws: SectionWorkspace) -
     assert state["report"]["section_move"]["paragraph"]["heading"] == "מה כלול במחיר"
     entry = read_json_file(ws.moves_path)["moves"][0]
     assert entry["request"]["paragraph"]["blocks"] == blocks and entry["claims"] == [IDS[9]]
-    ws.assert_kept_by_step_8()
+    ws.assert_current_for_step_8()
     ws.store().undo(stored["id"])
     assert ws.files(log=False) == before
     ws.assert_kept_by_step_8()

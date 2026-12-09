@@ -193,11 +193,13 @@ class Estimator:
         )
         if result["batch"]:
             cost *= ESTIMATE_CONFIG["batch_discount"]
-        modes = result["modes"]
+        modes, reasons = result["modes"], result.get("reasons") or {}
         return Estimate(
             key, len(result["estimate"]), cost,
-            f"{len(result['estimate'])} pages to write ({modes.get('write', 0)} in full, "
-            f"{modes.get('update', 0)} updated), {modes.get('keep', 0)} untouched",
+            f"{len(result['estimate'])} pages to write or ask ({modes.get('write', 0)} in full, "
+            f"{modes.get('update', 0)} asked for fixes: {reasons.get('claims', 0)} for changed "
+            f"claims, {reasons.get('moves', 0)} for moves), {result.get('waiting', 0)} wait "
+            f"for the owner's decisions on their fixes, {modes.get('keep', 0)} untouched",
             f"{result['input_tokens']} input tokens by characters, output at a typical figure "
             f"per page (+ retries){', batch price' if result['batch'] else ''}",
         )
