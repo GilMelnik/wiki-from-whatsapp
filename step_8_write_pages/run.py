@@ -95,6 +95,7 @@ from step_8_write_pages.checks import problems, rules_for, strip_definitions
 from step_8_write_pages.fixes import FIXES_CONFIG, Fix, PageParts, checked
 from step_8_write_pages.fixes_file import (
     STATE_KEYS,
+    drop_proposed,
     finished_parts,
     finished_state,
     proposed,
@@ -442,11 +443,14 @@ def run(
     logger.info(f"Pages: {len(job.due())} to write or update, route: {route(batch)}")
     texts = job.write(writer, batch=batch)
     asks = job.record_asks(update_llm.model)
-    if asks:
+    rewritten = [page_id for page_id in texts if proposed(job.fixes, page_id)]
+    if asks or rewritten:
         with file_lock(fixes_path):
             fixes = read_fixes(fixes_path)
             for page_id, (ask, found, why) in asks.items():
                 record_ask(fixes, page_id, ask, found, why)
+            for page_id in rewritten:  # written in full: its waiting fixes no longer apply
+                drop_proposed(fixes, page_id)
             write_fixes(fixes_path, fixes)
         logger.info(f"Fixes proposed: {sum(len(found) for _, found, _ in asks.values())} for "
                     f"{len(asks)} pages asked, in {fixes_path}")

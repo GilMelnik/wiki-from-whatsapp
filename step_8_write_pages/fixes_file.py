@@ -109,11 +109,22 @@ def record_ask(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
     number = len(page["asks"]) + 1
     stored = {"ask": number, **ask, "fixes": len(fixes)}
     page["asks"].append(stored)
-    page["fixes"] = [fix for fix in page["fixes"] if fix["status"] != PROPOSED]
+    drop_proposed(payload, page_id)
     page["fixes"] += [{"id": f"{page_id}:{number}.{index}", "ask": number, **fix,
                        "status": PROPOSED, "problem": problem, "decided_at": None}
                       for index, (fix, problem) in enumerate(zip(fixes, problems), start=1)]
     return stored
+
+
+def drop_proposed(payload: dict[str, Any], page_id: str) -> int:
+    """Drop the page's still-proposed fixes (it is asked again, or written in full); returns
+    how many."""
+    page = (payload.get("pages") or {}).get(page_id)
+    if page is None:
+        return 0
+    kept = [fix for fix in page["fixes"] if fix["status"] != PROPOSED]
+    dropped, page["fixes"] = len(page["fixes"]) - len(kept), kept
+    return dropped
 
 
 def _accounted(parts: PageParts) -> set[str]:

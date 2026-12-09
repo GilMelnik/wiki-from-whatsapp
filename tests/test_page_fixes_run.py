@@ -211,3 +211,21 @@ def test_accepting_all_reports_the_fix_that_does_not_fit(ws: SectionWorkspace) -
     assert read_json_file(ws.artifact.original)["metadata"]["pages"]["clinics"]["mode"] == "fixes"
     # the page still waits for the owner: step 8 neither asks it nor writes it
     assert step_8(ws)[1].calls == []
+
+
+def test_a_page_written_in_full_drops_its_waiting_fixes(moved: SectionWorkspace) -> None:
+    claims = moved.claims()
+    for index in (2, 6, 9, 10):  # every claim of clinics changes: a full write
+        claims[index]["supporter_count"] += 1
+    moved.write_claims(claims)
+    write = FakeWriter(respond=lambda s, u, t: {
+        "points": [{"kind": "fact", "statement": "נקודה", "claims": [IDS[2], IDS[6], IDS[9],
+                                                                    IDS[10]]}],
+        "left_out": [], "questions": [], "related": [],
+        "body": f"פתיח.[^{IDS[2]}][^{IDS[6]}][^{IDS[9]}][^{IDS[10]}]\n"})
+    run(sources=moved.sources, plan_path=moved.plan_path,
+        assignments_path=resolve(moved.assignments_artifact), artifact=moved.artifact,
+        llm=write, update_llm=FakeWriter("fake-update"), moves_path=moved.moves_path,
+        fixes_path=moved.fixes_path, use_batch=False, only=["clinics"])
+    assert "write:clinics" in write.tasks()
+    assert read_fixes(moved.fixes_path)["pages"]["clinics"]["fixes"] == []
