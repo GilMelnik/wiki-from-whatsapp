@@ -72,7 +72,9 @@ class PageParts:
 class Base:
     """The page as code brings it in line with its claims (``base_page``): its parts, the
     claims whose marks code took out, the sentences that lost a mark, the points left with no
-    claim, the withheld claims whose sentences code deleted and how many sentences."""
+    claim, the withheld claims whose sentences code deleted, how many sentences, and the
+    page's claims whose last mark went with those sentences (``orphaned``: no sentence tells
+    them any more, so an update asks about them as new)."""
 
     page: PageParts
     stripped: tuple[str, ...]
@@ -80,6 +82,7 @@ class Base:
     gone: list[Point]
     withheld: tuple[str, ...] = ()
     deleted: int = 0
+    orphaned: tuple[str, ...] = ()
 
 
 def base_page(current: Mapping[str, Any], context: PageContext) -> Base:
@@ -87,17 +90,26 @@ def base_page(current: Mapping[str, Any], context: PageContext) -> Base:
     that cites a withheld claim deleted whole (``checks.without_withheld``: a lone negative
     claim about a named provider never stays on a page), the marks of the other claims that
     are no longer the page's taken out (every word stays), and the points tidied to its main
-    claims."""
+    claims. A page claim whose last mark went with a deleted sentence leaves its point: it is
+    ``orphaned``."""
     body, dropped = without_withheld(current["body"], context.withheld)
     if dropped:
         body = _BLANK_RUN.sub("\n\n", body).strip() + "\n"
-    gone = [sid for sid in cited_ids(body) if sid not in context.ids]
+    told = set(cited_ids(body))
+    orphaned = tuple(sid for sid in cited_ids(current["body"])
+                     if sid in context.ids and sid not in told)
+    gone = [sid for sid in told if sid not in context.ids]
     body, lost = strip_marks(body, gone)
     left = [dict(entry) for entry in current["left_out"] if entry["reason"] != WITHHELD]
-    carried = tidy(current["points"], left, context.main_ids)
+    points = [{**point, "claims": [sid for sid in point["claims"] if sid not in orphaned]}
+              for point in current["points"]]
+    carried = tidy(points, left, context.main_ids)
+    emptied = [point for point in current["points"]
+               if point["claims"] and not [sid for sid in point["claims"]
+                                           if sid not in orphaned and sid in context.main_ids]]
     return Base(PageParts(body, carried.points, carried.left_out), tuple(gone), lost,
-                carried.emptied, tuple(dict.fromkeys(sid for cited in dropped for sid in cited)),
-                len(dropped))
+                emptied, tuple(dict.fromkeys(sid for cited in dropped for sid in cited)),
+                len(dropped), orphaned)
 
 
 def _joined(left: str, new: str, right: str) -> str:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from step_8_write_pages.fixes import FIX_KINDS, FIXES_CONFIG, Base, PageParts, base_page
@@ -154,8 +154,12 @@ def update_request(context: PageContext, current: Mapping[str, Any], delta: Clai
     """The request for ``context``'s page from its effective text ``current``
     (``writer.current_text``), its claim ``delta`` and the move events due for it
     (``moves_due.due``); ``points_of``: each page's stored points (a unit that left names the
-    points it took to the page that holds it now)."""
+    points it took to the page that holds it now). A claim no sentence tells any more after
+    code deleted a sentence (``Base.orphaned``) is a new claim of the delta."""
     base = base_page(current, context)
+    if base.orphaned:  # no sentence tells them any more: asked about as new claims
+        delta = replace(delta, new=tuple(dict.fromkeys([*delta.new, *base.orphaned])),
+                        changed=tuple(sid for sid in delta.changed if sid not in base.orphaned))
     came = [arrived(base.page.body, touch.event, context.ids)
             for touch in touches if touch.role == ARRIVED]
     went = [left(touch.event, points_of.get(touch.event.holder, ()))
