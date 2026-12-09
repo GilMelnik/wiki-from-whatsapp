@@ -18,6 +18,12 @@ sentence left with no mark at all (it needs a hand edit); ``GONE``, inside one o
 that goes; ``UNLINKED``, in the arriving text, a wiki link to the target that becomes plain
 text (its visible text). The browser's reader (``web/src/tools/outline/markdown.js``) reads
 the same characters.
+
+A FIX the update call proposed (``step_8_write_pages.fixes``) is shown the same way, one
+PASSAGE per edit (``fix_passage``): the place on the page as it stands, from the sentence
+before the edit to the sentence after it, with what the edit takes out marked ``REMOVED`` and
+what it puts in marked ``ADDED`` (the text the two share at either end is left plain, so a
+sentence that changes shows only the words that change).
 """
 
 from __future__ import annotations
@@ -26,9 +32,10 @@ import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from step_8_write_pages.checks import CITATION
+from step_8_write_pages.checks import CITATION, sentence_spans
 from step_8_write_pages.names_in_text import link_text
 from step_8_write_pages.paragraphs import blocks_in, find_run, taken
+from step_8_write_pages.second_ask import find_once
 from step_8_write_pages.section_move import MovePlan
 from step_8_write_pages.sections import (
     SentenceChange,
@@ -41,7 +48,7 @@ from step_8_write_pages.sections import (
 from utils.wiki_links import WikiLink
 
 OPEN, CLOSE = "", ""
-LOSES, BARE, GONE, UNLINKED = "L", "B", "G", "U"
+LOSES, BARE, GONE, UNLINKED, REMOVED, ADDED = "L", "B", "G", "U", "R", "A"
 SAME, CHANGED, LEAVES, ARRIVES = "same", "changed", "leaves", "arrives"
 # What a line starts with before its own text: block quote marks, then a heading's or a list
 # item's marker. A sentence that starts its line keeps them outside its change, so the line
@@ -161,3 +168,57 @@ def highlights(plan: MovePlan, wiki_plan: Mapping[str, Any]) -> dict[str, list[d
     if not request.cut:
         pages[request.target] = target_parts(plan, wiki_plan)
     return pages
+
+
+def _lines_marked(kind: str, text: str) -> str:
+    """``text`` marked as a change of ``kind`` line by line (a change never spans a line: the
+    reader reads a block at a time), each line's heading, list or quote markers outside."""
+    out = []
+    for line in text.split("\n"):
+        lead = _LINE_LEAD.match(line).end()
+        out.append(line[:lead] + wrapped(kind, line[lead:]) if line[lead:].strip() else line)
+    return "\n".join(out)
+
+
+def _shared(first: str, second: str) -> int:
+    """How long the start ``first`` and ``second`` share is, cut back to a word's start unless
+    one of them is all shared."""
+    size = 0
+    while size < min(len(first), len(second)) and first[size] == second[size]:
+        size += 1
+    if size in (len(first), len(second)):
+        return size
+    while size and not first[size - 1].isspace():
+        size -= 1
+    return size
+
+
+def _context(body: str, start: int, end: int) -> tuple[int, int]:
+    """Where the passage of ``body[start:end]`` starts and ends: from the start of the sentence
+    before the one the edit starts in, to the end of the sentence after the one it ends in."""
+    spans = sentence_spans(body)
+    before = [span for span in spans if span[0] <= start]
+    if before and before[-1][1] > start:  # the sentence the edit starts in
+        before = before[:-1]
+    after = [span for span in spans if span[1] >= end]
+    if after and after[0][0] < end:  # the sentence the edit ends in
+        after = after[1:]
+    return (before[-1][0] if before else 0), (after[0][1] if after else len(body))
+
+
+def fix_passage(body: str, edit: Mapping[str, str]) -> dict[str, Any]:
+    """One edit of a fix where it stands on ``body`` (see the module docstring): ``{old, new,
+    found, text}``; ``found`` false (``text`` null) when ``old`` is not on the page exactly
+    once; ``text`` null too when the page holds the characters of the change marks."""
+    old, new = edit["old"], edit["new"]
+    start = find_once(body, old)
+    if start is None or OPEN in body or CLOSE in body:
+        return {"old": old, "new": new, "found": start is not None, "text": None}
+    end = start + len(old)
+    head = _shared(old, new)
+    tail = _shared(old[head:][::-1], new[head:][::-1])
+    gone, put = old[head:len(old) - tail], new[head:len(new) - tail]
+    begin, finish = _context(body, start, end)
+    text = (body[begin:start + head] + (_lines_marked(REMOVED, gone) if gone else "")
+            + (_lines_marked(ADDED, put) if put else "") + body[end - tail:finish])
+    return {"old": old, "new": new, "found": True, "text": text.strip("\n")}

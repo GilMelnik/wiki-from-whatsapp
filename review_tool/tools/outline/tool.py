@@ -32,8 +32,19 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
 - ``POST /suggestions/dismiss`` | ``/suggestions/restore``  ``{page_id, heading, parent,
   blocks}`` (``blocks``: a paragraph item's, ``null`` for a unit's) → the listing of
   ``GET /outline``
+- ``GET  /fixes``        the pages with fixes the update call proposed, with counts by status
+  (``fixes.fixes_list``)
+- ``GET  /fixes/page?page_id=``  one page's fixes, each checked on the page as it stands now,
+  its edits shown where they stand, and the page's ``digest`` (``fixes.fixes_page``); 404
+  when the page has none
+- ``POST /fixes/accept`` | ``/fixes/reject``  ``{page_id, fix_ids, digest}`` (``fix_ids``
+  ``null``: every still-proposed fix of the page) → ``{result, list, page}``: what
+  ``FixStore.accept`` / ``reject`` answered, then ``GET /fixes`` and ``GET /fixes/page`` as
+  they are now; refused (409) when the page or its fixes changed since the ``digest`` was read
+- ``POST /fixes/undo``   ``{id}`` → ``{result, list, page}``: the last accept put back
+  (``FixStore.undo``)
 
-A move that cannot be made (``MoveRefused``: a section or paragraph that is not there (or no
+A move or a decision on fixes that cannot be made (``MoveRefused``, ``FixRefused``: a section or paragraph that is not there (or no
 longer the text named), a page that is due for step 8, a heading the target has already or
 that is not one line of plain text, new problems not accepted, pages changed since the
 preview, an undo of a move that is not the last or whose files changed since) → 409 with the reason in
@@ -61,10 +72,12 @@ from pydantic import BaseModel
 
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
+from review_tool.tools.outline.fixes import fixes_list, fixes_page
 from review_tool.tools.outline.highlights import highlights
 from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_6_plan.model import PlanError
+from step_8_write_pages.fix_store import FixRefused, FixStore
 from step_8_write_pages.paragraphs import Paragraph
 from step_8_write_pages.section_move import MoveRefused, MoveRequest, SectionMover
 from step_8_write_pages.section_store import SectionStore
@@ -83,6 +96,12 @@ logger = logging.getLogger(__name__)
 
 class UndoBody(BaseModel):
     id: int
+
+
+class FixesBody(BaseModel):
+    page_id: str
+    fix_ids: list[str] | None = None
+    digest: str | None = None
 
 
 def _key(page_id: str, heading: str, parent: str | None, blocks: list[str] | None) -> Key:
@@ -133,7 +152,7 @@ class MoveBody(BaseModel):
 def _as_http_errors() -> Iterator[None]:
     try:
         yield
-    except (MoveRefused, SectionError, PlanError, FileNotFoundError) as exc:
+    except (MoveRefused, FixRefused, SectionError, PlanError, FileNotFoundError) as exc:
         raise HTTPException(status_code=409, detail=str(exc.args[0])) from exc
     except TimeoutError as exc:
         raise HTTPException(status_code=423, detail=f"The pages are being written by another "
@@ -152,7 +171,7 @@ class OutlineTool:
         self.suggestions = SuggestionsFile(suggestions)
         self.moves = moves
         self._view: StoreHandle[OutlineView] = StoreHandle(
-            self._load, (*watched, moves), lock_paths=())
+            self._load, (*watched, moves, mover().fixes), lock_paths=())
         router = APIRouter()
         router.add_api_route("/outline", self.outline, methods=["GET"])
         router.add_api_route("/unit", self.unit, methods=["GET"])
@@ -161,6 +180,11 @@ class OutlineTool:
         router.add_api_route("/undo", self.undo, methods=["POST"])
         router.add_api_route("/suggestions/dismiss", self.dismiss, methods=["POST"])
         router.add_api_route("/suggestions/restore", self.restore, methods=["POST"])
+        router.add_api_route("/fixes", self.fixes, methods=["GET"])
+        router.add_api_route("/fixes/page", self.fixes_page, methods=["GET"])
+        router.add_api_route("/fixes/accept", self.accept_fixes, methods=["POST"])
+        router.add_api_route("/fixes/reject", self.reject_fixes, methods=["POST"])
+        router.add_api_route("/fixes/undo", self.undo_accept, methods=["POST"])
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
                              reads=self.READS, writes=self.WRITES)
 
@@ -298,3 +322,44 @@ class OutlineTool:
 
     def restore(self, body: UnitBody) -> dict[str, Any]:
         return self._decide(body, False)
+
+    # ------------------------------------------------------------------ fixes
+
+    def fixes(self) -> dict[str, Any]:
+        return fixes_list(self._get(), self.mover().fixes)
+
+    def fixes_page(self, page_id: str) -> dict[str, Any]:
+        try:
+            return fixes_page(self._get(), page_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"The page {page_id} has no fixes.") from exc
+
+    def _decided(self, result: dict[str, Any], page_id: str) -> dict[str, Any]:
+        """A decision's answer with the list and the page as they are now."""
+        view = self._get()
+        try:
+            page = fixes_page(view, page_id)
+        except KeyError:
+            page = None
+        return {"result": result, "list": fixes_list(view, self.mover().fixes), "page": page}
+
+    def _decide_fixes(self, body: FixesBody, accept: bool) -> dict[str, Any]:
+        if body.digest is None:
+            raise HTTPException(status_code=422, detail="Load the page's fixes first: a decision "
+                                                        "is made only with their digest.")
+        store = FixStore(self.mover())
+        with _as_http_errors():
+            decide = store.accept if accept else store.reject
+            result = decide(body.page_id, body.fix_ids, digest=body.digest)
+        return self._decided(result, body.page_id)
+
+    def accept_fixes(self, body: FixesBody) -> dict[str, Any]:
+        return self._decide_fixes(body, True)
+
+    def reject_fixes(self, body: FixesBody) -> dict[str, Any]:
+        return self._decide_fixes(body, False)
+
+    def undo_accept(self, body: UndoBody) -> dict[str, Any]:
+        with _as_http_errors():
+            entry = FixStore(self.mover()).undo(body.id)
+        return self._decided(entry, entry["page_id"])
