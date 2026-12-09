@@ -32,12 +32,16 @@ short id), and
   about that move -> one UPDATE call (stage ``update``) from the current EFFECTIVE page (owner
   edits and stored points included) that returns FIXES, never the page (task 98,
   ``update_prompt``, ``fixes``): they go to the fixes file (``fixes_file``, ``PAGE_FIXES_PATH``)
-  as proposals, and nothing reaches the page until the owner accepts one in the review site
-  (``fix_store``). A page asked about its current state is not asked again while its fixes
-  wait (``waiting``); its text and state stay as they were. A page whose answer holds no fix
-  is stored at once with the state it was asked about (the marks of claims that left it taken
-  out by code); a page whose fixes are all decided is stored so by the decision. Above
-  ``pages.update.rewrite_changed_share`` a full rewrite;
+  as proposals, and no word of the model reaches the page until the owner accepts a fix in
+  the review site (``fix_store``). What code does before the request IS stored at the run
+  (``fixes.base_page``: the marks of claims that left the page taken out, every sentence on a
+  withheld claim deleted, the points tidied), with the stored state advanced for exactly
+  those claims (``fixes_file.code_state``); the fixes are proposals against that page. A page
+  whose fixes wait and that nothing changed for is not asked again (``waiting``). A page whose
+  answer holds no fix, or whose fixes are all decided, is stored with its state advanced by
+  what the ask covered (``fixes_file.finished_state``; never back past a move made since).
+  Above ``pages.update.rewrite_changed_share`` a full rewrite (its waiting fixes are dropped
+  and the moves made before it count as covered);
 - a page that left the plan, or has no claims any more, is dropped.
 The step does not proofread: the Hebrew language edit runs after the placement check and the
 owner's moves (``step_10_proofread.run``) and writes into the EDITED file. A page stored after
@@ -58,12 +62,15 @@ text and state, so the next run asks for it again; there is no fallback from an 
 full write. A batch the run did not see finish stops the run before anything is written; the
 next run with the same requests picks it up (``LLMClient`` keeps its id under
 ``llm.batch_state_dir``) and takes every answer already fetched from the cache.
-The fixes file is written first (under its lock, merged into the file as it is then, so a
-decision the owner made meanwhile stays), then the pages through ``utils.reconcile`` once per
-run (front matter and fingerprint are
-refresh keys, so a kept manual edit gets current front matter). A crash costs nothing on the
+The pages are written through ``utils.reconcile`` once per run (front matter and fingerprint
+are refresh keys, so a kept manual edit gets current front matter); under their locks, a page
+whose stored item or effective text changed while the run went on (an accept or a move in the
+review site) is put back as it is stored now, the run storing nothing of its own for it and
+dropping its ask, so it stays due (``run_guard``). Then the fixes file, under its lock and read
+again there, so a decision the owner made meanwhile stays. A crash costs nothing on the
 re-run: prompts are deterministic and answers are in the LLM disk cache. Nothing is written
-when nothing changed, unless an input file is newer than the output (the review tool's stale
+when nothing changed, unless an input file (the moves log too) is newer than the output (the
+review tool's stale
 notice then clears).
 
     python -m step_8_write_pages.run [--sync] [--rebuild] [--only PAGE_ID ...] [--estimate]
@@ -411,7 +418,8 @@ def run(
     ``llm`` / ``update_llm`` default to the ``pages.write`` / ``pages.update`` stages.
     ``moves_path`` / ``fixes_path``: the moves log and the fixes file. Returns the run counters
     (``write``, ``asked``, ``fixes``, ``kept``, ``waiting``, ``dropped``, ``no_claims``,
-    ``failed``, ``skipped_claims``), ``summary``, ``batch``, ``written`` and ``backup``.
+    ``failed``, ``skipped_claims``), ``summary``, ``batch``, ``written``, ``backup`` and
+    ``review_waiting`` (pages whose fixes wait for the owner: the update run stops for them).
     """
     logger = setup_step_logging(STEP_8)
     corpus = Corpus.load(sources, plan_path, assignments_path)
