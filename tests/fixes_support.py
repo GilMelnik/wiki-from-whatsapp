@@ -27,13 +27,16 @@ def edit_fix(old: str, new: str, kind: str = "pointer", **accounting: Any) -> di
 Answers = dict[str, list[dict[str, Any]]]
 
 
-def step_8(ws: SectionWorkspace, answers: Answers | None = None, **kwargs: Any
-           ) -> tuple[dict[str, Any], FakeWriter]:
+def step_8(ws: SectionWorkspace, answers: Answers | None = None, *,
+           asked: list[str] | None = None, **kwargs: Any) -> tuple[dict[str, Any], FakeWriter]:
     """Step 8 on the workspace; the update stage answers ``answers[page_id]`` (no fix for a
-    page not named)."""
+    page not named); ``asked`` gets each update request's user text (also when the run
+    raises)."""
     answers = answers or {}
 
     def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
+        if asked is not None:
+            asked.append(_flatten(user))
         return {"fixes": answers.get(page_id_in(user), [])}
 
     update = FakeWriter("fake-update", respond=respond)

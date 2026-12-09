@@ -5,7 +5,8 @@ written under its lock::
     {"pages": {page_id: {
         "asks": [{ask, at, model, reasons, delta: {new, changed, removed, brief_changed},
                   moves: [move id], page_state: {writer, brief, claims}, stripped: [short id],
-                  withheld: [short id], deleted: n, fixes: n, keys: [fix fingerprint]}],
+                  withheld: [short id], deleted: n, orphaned: [short id], fixes: n,
+                  keys: [fix fingerprint]}],
         "fixes": [{id, ask, kind, why, edits, joins, points, left_out,
                    status, problem, decided_at}],
         "covered": [move id]}},
@@ -18,7 +19,8 @@ An ASK is one update request of one page: when, the model, why the page was due
 (``reasons``: ``claims`` and / or ``moves``), its claim delta, the moves it covered, the page
 state (``inputs.page_state``) the request was built from, what code did to the page before it
 (``fixes.base_page``, stored with the page at the run: the claims whose marks it took out, the
-withheld claims whose sentences it deleted and how many sentences) and how many fixes it
+withheld claims whose sentences it deleted, how many sentences, and the page's claims whose
+last mark went with those sentences, asked about as new) and how many fixes it
 proposed, with a fingerprint of each (``keys``: an ask answered again from the cache proposes
 nothing new). ``covered``: the moves a page written in full no longer has to be asked about. A FIX keeps the model's fields
 (``step_8_write_pages.fixes``), a stable ``id`` (``<page_id>:<ask>.<n>``), its ``status``
@@ -35,17 +37,16 @@ Short ids, ids and the model's edits only; the file is private like the pages.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from step_5_same_complaint.withhold import REASON as WITHHELD
+from step_8_write_pages.checks import cited_ids
 from step_8_write_pages.fixes import Fix, PageParts, named_claims
 from step_8_write_pages.inputs import PageContext
 from step_8_write_pages.points import EDITOR_REASON
 from step_8_write_pages.writer import current_text
-from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present, write_json_file
 from utils.logging_setup import git_commit
 from utils.reconcile import fingerprint
@@ -132,6 +133,13 @@ def drop_for_move(payload: dict[str, Any], move_id: int) -> list[str]:
     return pages
 
 
+def last_accept(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The record of the last accept that is not undone (the one an undo puts back), or
+    ``None``."""
+    return next((entry for entry in reversed(payload.get("accepts") or [])
+                 if not entry.get("undone")), None)
+
+
 def latest_ask(payload: Mapping[str, Any], page_id: str) -> dict[str, Any] | None:
     asks = ((payload.get("pages") or {}).get(page_id) or {}).get("asks") or []
     return asks[-1] if asks else None
@@ -206,13 +214,16 @@ def _state(stored: Mapping[str, Any], claims: Mapping[str, str], brief: str) -> 
     return {"writer": stored["writer"], "brief": brief, "claims": dict(claims)}
 
 
-def code_state(stored: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+def code_state(stored: Mapping[str, Any], current: Mapping[str, Any],
+               orphaned: Collection[str] = ()) -> dict[str, Any]:
     """The stored state advanced by what code did to the page at a run (``fixes.base_page``):
     the claims that are no longer the page's (their marks taken out, or the sentences of a
-    withheld one deleted) leave it; nothing else changes."""
+    withheld one deleted) leave it, and so do the page's claims whose last mark went with a
+    deleted sentence (``orphaned``): they stay due as new claims until a fix tells them or
+    leaves them out. Nothing else changes."""
     now = current["claims"]
-    return _state(stored, {sid: fp for sid, fp in stored["claims"].items() if sid in now},
-                  stored["brief"])
+    return _state(stored, {sid: fp for sid, fp in stored["claims"].items()
+                           if sid in now and sid not in orphaned}, stored["brief"])
 
 
 def finished_state(stored: Mapping[str, Any], current: Mapping[str, Any],
@@ -227,9 +238,13 @@ def finished_state(stored: Mapping[str, Any], current: Mapping[str, Any],
     asked, now, delta = ask["page_state"], current["claims"], ask["delta"]
     accounted = _accounted(parts)
     mains = set(context.main_ids)
+    told = set(cited_ids(parts.body))
+    orphaned = set(ask.get("orphaned") or ())
     claims = dict(stored["claims"])
     for sid in [*delta["new"], *delta["changed"]]:
         if sid in mains and sid in delta["new"] and sid not in accounted:
+            continue
+        if sid in orphaned and sid not in told and sid not in accounted:
             continue
         if sid in asked["claims"] and now.get(sid) == asked["claims"][sid]:
             claims[sid] = asked["claims"][sid]
@@ -255,24 +270,21 @@ def carried_state(stored: Mapping[str, Any], before: Mapping[str, Any],
     return {"writer": after["writer"], "brief": brief, "claims": claims}
 
 
-def record_run(path: Path, asks: Mapping[str, tuple[Mapping[str, Any], Sequence[Fix], Sequence[str]]],
-               rewritten: Mapping[str, Collection[int]], logger: logging.Logger) -> None:
-    """Write a step-8 run's asks (``{page_id: (ask, fixes, problems)}``, ``record_ask``) into
-    the fixes file under its lock, read again there so a decision made meanwhile stays; a
-    page written in full (``rewritten``: the moves made before its new text) drops its waiting
-    fixes and no longer has to be asked about those moves."""
-    with file_lock(path):
-        fixes = read_fixes(path)
-        pages = fixes["pages"]
-        if not asks and not any(moves or (pid in pages and proposed(fixes, pid))
-                                for pid, moves in rewritten.items()):
-            return
-        for page_id, (ask, found, why) in asks.items():
-            record_ask(fixes, page_id, ask, found, why)
-        for page_id, moves in rewritten.items():
-            drop_proposed(fixes, page_id)
-            if moves:
-                covered(fixes, page_id, moves)
-        write_fixes(path, fixes)
-    logger.info(f"Fixes proposed: {sum(len(found) for _, found, _ in asks.values())} for "
-                f"{len(asks)} pages asked, in {path}")
+def record_run(fixes: dict[str, Any],
+               asks: Mapping[str, tuple[Mapping[str, Any], Sequence[Fix], Sequence[str]]],
+               rewritten: Mapping[str, Collection[int]]) -> bool:
+    """Put a step-8 run's asks (``{page_id: (ask, fixes, problems)}``, ``record_ask``) into the
+    fixes file's payload ``fixes``; a page written in full (``rewritten``: the moves made
+    before its new text) drops its waiting fixes and no longer has to be asked about those
+    moves. Returns whether anything changed (the caller writes the file)."""
+    pages = fixes["pages"]
+    if not asks and not any(moves or (pid in pages and proposed(fixes, pid))
+                            for pid, moves in rewritten.items()):
+        return False
+    for page_id, (ask, found, why) in asks.items():
+        record_ask(fixes, page_id, ask, found, why)
+    for page_id, moves in rewritten.items():
+        drop_proposed(fixes, page_id)
+        if moves:
+            covered(fixes, page_id, moves)
+    return True

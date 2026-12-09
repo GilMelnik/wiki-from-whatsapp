@@ -1,5 +1,13 @@
-"""Whether a step-8 run writes at all (``unchanged``), and that it never overwrites a page
-another writer stored while it ran (task 98).
+"""How a step-8 run stores what it did (``store_run``): whether it writes the pages at all
+(``unchanged``), its asks into the fixes file BEFORE its pages, and never over a page another
+writer stored while it ran (task 98).
+
+The fixes file's lock is taken first, then the pages' (as ``fix_store`` and ``section_store``
+take them, in path order), and the asks are written inside the pages' locks before the pages
+are: a run that dies between the two writes has recorded its asks but not code's own changes
+to the pages, so the next run finds those pages asked (waiting, and code's changes stored then)
+or asks them the same request again (answered from the LLM disk cache), never a new one. An
+accept cannot land between the two writes.
 
 A run reads the pages when it starts and may wait long for the model; meanwhile the owner may
 accept a fix or move a section in the review site. Under the pages' locks, right before the run
@@ -13,13 +21,21 @@ them, and drops their asks, so they stay due and the next run asks them again.
 from __future__ import annotations
 
 import copy
-from collections.abc import Collection, Mapping
+import logging
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 
+from step_8_write_pages.fixes_file import read_fixes, record_run, write_fixes
 from step_8_write_pages.inputs import input_fingerprint
+from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present
 from utils.paths import Artifact
+from utils.reconcile import ReconcileReport, write_reconciled
+
+# The fields of a C9 item step 8 always owns (refreshed on a kept manual edit).
+REFRESH_KEYS = ("front_matter", "input_fingerprint")
+Asks = Mapping[str, tuple[Mapping[str, Any], Any, Any]]
 
 # What a run compares with the stored file to find that nothing changed.
 COMPARED_METADATA = ("inputs", "pages", "withheld")
@@ -67,3 +83,52 @@ def unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], original: P
     return (original.is_file() and original.stat().st_mtime_ns >= newest_input
             and payload["pages"] == before.get("pages")
             and all(payload["metadata"][key] == old_meta.get(key) for key in COMPARED_METADATA))
+
+
+class StoredRun:
+    """What ``store_run`` did: whether it wrote the pages, its reconcile report and the pages
+    another writer changed while the run went on (the run stored nothing of its own for
+    them)."""
+
+    def __init__(self) -> None:
+        self.written = False
+        self.report: ReconcileReport | None = None
+        self.changed: set[str] = set()
+
+
+def store_run(artifact: Artifact, payload: dict[str, Any], *, previous: Mapping[str, Any],
+              effective: Mapping[str, Any], inputs: Collection[Path], rebuild: bool,
+              fixes_path: Path, asks: Callable[[set[str]], Asks],
+              rewritten: Callable[[set[str]], Mapping[str, Collection[int]]],
+              logger: logging.Logger) -> StoredRun:
+    """Store a run (see the module docstring): ``payload`` (step 8's file), and the asks and
+    the pages written in full that ``asks(changed)`` / ``rewritten(changed)`` give for the
+    pages that did not change meanwhile."""
+    done = StoredRun()
+
+    def record(changed: set[str]) -> None:
+        done.changed.update(changed)
+        fixes = read_fixes(fixes_path)
+        if record_run(fixes, asks(changed), rewritten(changed)):
+            write_fixes(fixes_path, fixes)
+
+    def settle(fresh: dict[str, Any]) -> dict[str, Any]:
+        found, now = changed_since(previous, effective, artifact)
+        record(found)
+        return with_current(fresh, found, now)
+
+    with file_lock(fixes_path):
+        if not rebuild and unchanged(payload, previous, artifact.original, inputs):
+            record(changed_since(previous, effective, artifact)[0])
+            return done
+        if rebuild:
+            record(set())
+        done.report = write_reconciled(artifact, payload, items_key="pages", id_key=None,
+                                       refresh_keys=REFRESH_KEYS, rebuild=rebuild,
+                                       settle=None if rebuild else settle)
+        done.written = True
+    if done.changed:
+        logger.warning(f"Pages changed while the run went on (an accept or a move in the review "
+                       f"site): {sorted(done.changed)}; the run stored nothing of its own for "
+                       "them and they stay due")
+    return done

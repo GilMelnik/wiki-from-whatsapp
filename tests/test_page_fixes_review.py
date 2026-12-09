@@ -281,3 +281,100 @@ def test_a_deletion_closes_up_only_where_it_was() -> None:
     assert edited_body("פתיח.\n\n## א\n\nטקסט.\n\n## ב\n\nעוד.\n",
                        [{"old": "## א\n\nטקסט.", "new": ""}]) == "פתיח.\n\n## ב\n\nעוד.\n"
     assert edited_body("ראשון. שני.\nשלישי.\n", [{"old": "ראשון.", "new": ""}]) == "שני.\nשלישי.\n"
+
+
+# ------------------------------------------------------------------- second review (round 2)
+
+
+def withhold(monkeypatch: pytest.MonkeyPatch, index: int) -> None:
+    real = inputs.withheld_ids
+    monkeypatch.setattr(inputs, "withheld_ids",
+                        lambda claims, sources: frozenset(real(claims, sources)) | {IDS[index]})
+
+
+def test_a_claim_whose_only_mark_went_with_a_withheld_sentence_is_asked_as_new(
+        ws: SectionWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review S8: claim 6's only mark sits on the sentence of claim 10, which becomes
+    withheld. Code deletes the sentence; claim 6 is then a new claim of the page: asked about,
+    due until a fix tells it, current once the fix is accepted."""
+    ws.edit_page("clinics", f"משפט על בדיקות.[^{IDS[6]}]", "משפט על בדיקות.")
+    ws.edit_page("clinics", TOR, f"משפט על תורים.[^{IDS[10]}][^{IDS[6]}]")
+    withhold(monkeypatch, 10)
+    _, update = step_8(ws)
+    user = _flatten(update.calls[0]["user"])
+    assert f"new: {IDS[6]}\n" in user and IDS[6] in user[user.rindex("<claims"):]
+    page = ws.pages(edited=True)["pages"]["clinics"]
+    assert IDS[6] not in page["body_md"]
+    assert not any(IDS[6] in point["claims"] for point in page["points"])
+    ask = read_fixes(ws.fixes_path)["pages"]["clinics"]["asks"][0]
+    assert ask["orphaned"] == [IDS[6]] and ask["deleted"] == 1
+    assert modes(ws)["clinics"] == "update"  # no fix told it: it stays due
+    told = edit_fix("משפט על בדיקות.", f"משפט על בדיקות.[^{IDS[6]}]", "new_claim",
+                    points=[{"kind": "fact", "statement": "בדיקות", "claims": [IDS[6]]}])
+    step_8(ws, {"clinics": [told]})
+    assert FixStore(ws.mover()).accept("clinics")["finished"]
+    assert modes(ws)["clinics"] == ""
+
+
+def test_a_run_that_dies_between_its_two_writes_asks_nothing_new_next_time(
+        ws: SectionWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The asks are written before the pages: a run that dies after the first write leaves a
+    state from which the next run sends the same request or none, never a different one."""
+    import step_8_write_pages.run_guard as guard
+
+    ws.move(MOVE)
+    place_claim(ws, 11, "agencies")
+    real = guard.with_current
+
+    def dies(*args: Any) -> Any:
+        raise OSError("the disk went away")
+
+    monkeypatch.setattr(guard, "with_current", dies)
+    first: list[str] = []
+    with pytest.raises(OSError):
+        step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]}, asked=first)
+    assert read_fixes(ws.fixes_path)["pages"]["clinics"]["fixes"]  # the asks are recorded
+    monkeypatch.setattr(guard, "with_current", real)
+    _, update = step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    assert first and {_flatten(call["user"]) for call in update.calls} <= set(first)
+
+
+def test_review_waiting_counts_only_pages_in_the_plan_with_claims(ws: SectionWorkspace) -> None:
+    ws.move(MOVE)
+    assert step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})[0]["review_waiting"] == 1
+    payload = ws.effective_assignments()
+    for record in payload["assignments"].values():
+        record["pages"] = [page for page in record["pages"] if page != "clinics"]
+    write_json_file(payload, ws.assignments_artifact.edited)
+    assert step_8(ws)[0]["review_waiting"] == 0
+    assert read_fixes(ws.fixes_path)["pages"]["clinics"]["fixes"][0]["status"] == PROPOSED
+
+
+def test_the_last_fix_of_a_page_due_for_a_full_write_can_be_rejected(ws: SectionWorkspace
+                                                                     ) -> None:
+    ws.move(MOVE)
+    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    claims = ws.claims()
+    for index in (2, 6, 9, 10):  # every claim of clinics changes: a full write is due
+        claims[index]["supporter_count"] += 1
+    ws.write_claims(claims)
+    assert modes(ws)["clinics"] == "write"
+    assert FixStore(ws.mover()).reject("clinics") == {"rejected": ["clinics:1.1"],
+                                                        "finished": True}
+
+
+def test_after_such_a_crash_code_stores_its_own_change_on_the_waiting_page(
+        ws: SectionWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    import step_8_write_pages.run_guard as guard
+
+    withhold(monkeypatch, 10)
+    other = f"משפט על בדיקות.[^{IDS[6]}]"
+    real = guard.with_current
+    monkeypatch.setattr(guard, "with_current", lambda *args: (_ for _ in ()).throw(OSError()))
+    with pytest.raises(OSError):
+        step_8(ws, {"clinics": [edit_fix(other, f"משפט על הבדיקות.[^{IDS[6]}]")]})
+    assert IDS[10] in ws.pages()["pages"]["clinics"]["body_md"]  # the pages were not written
+    monkeypatch.setattr(guard, "with_current", real)
+    _, update = step_8(ws)
+    assert update.calls == []  # clinics waits for the owner
+    assert IDS[10] not in ws.pages()["pages"]["clinics"]["body_md"]  # code's change is stored

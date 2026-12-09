@@ -18,8 +18,8 @@ edited copy, the fixes file) and works on the files as they are then:
   advanced by what that ask covered and still holds (``fixes_file.finished_state``; a move made
   since keeps what it stored), so step 8 keeps it and the mover and step 10 see a current
   page; a new claim that only rejected fixes accounted for is left out with the editor's reason
-  (``fixes_file.finished_parts``). A page that left the plan or has no claims any more stores
-  nothing: its fixes are only marked rejected.
+  (``fixes_file.finished_parts``). A page that left the plan, has no claims any more or is due
+  for a full write stores nothing: its fixes are only marked rejected.
 - ``undo(accept_id)`` puts the pages' files of the LAST accept that is not undone back exactly
   as they were before it, only when nothing changed them since and the page was not asked
   again since, and sets its fixes back to proposed.
@@ -45,6 +45,7 @@ from step_8_write_pages.fixes_file import (
     STATE_KEYS,
     finished_parts,
     finished_state,
+    last_accept,
     latest_ask,
     page_fixes,
     read_fixes,
@@ -172,8 +173,10 @@ class FixStore:
             for fix in chosen:
                 fix.update(status=REJECTED, decided_at=now)
             finished = {"finished": False}
-            gone = self.mover.runner(wiki, wiki.corpus)[1].get(page_id) is None
-            if gone:  # the page left the plan or has no claims: nothing to store
+            job = self.mover.runner(wiki, wiki.corpus)[1].get(page_id)
+            if job is None or job.source is None:
+                # the page left the plan, has no claims or is due for a full write: no text of
+                # it to store, its fixes are only decided
                 finished = {"finished": True}
             elif not any(fix["status"] == PROPOSED for fix in page_fixes(payload, page_id)):
                 run, job = self._page(wiki, page_id)
@@ -209,17 +212,11 @@ class FixStore:
                                        for name, path in backups.items()},
                            "written": written}}
 
-    def last_accept(self) -> dict[str, Any] | None:
-        """The last accept that is not undone (``None``: none)."""
-        return next((entry for entry in reversed(read_fixes(self.path)["accepts"])
-                     if not entry.get("undone")), None)
-
     def undo(self, accept_id: int) -> dict[str, Any]:
         """Undo the accept ``accept_id`` (see the module docstring); returns its record."""
         with self._locked():
             payload = read_fixes(self.path)
-            entry = next((entry for entry in reversed(payload["accepts"])
-                          if not entry.get("undone")), None)
+            entry = last_accept(payload)
             if entry is None or entry["id"] != accept_id:
                 raise FixRefused("Only the last accept that is not undone can be undone"
                                  + (f" (accept {entry['id']} of {entry['at']})." if entry

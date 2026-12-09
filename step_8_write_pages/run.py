@@ -62,12 +62,13 @@ text and state, so the next run asks for it again; there is no fallback from an 
 full write. A batch the run did not see finish stops the run before anything is written; the
 next run with the same requests picks it up (``LLMClient`` keeps its id under
 ``llm.batch_state_dir``) and takes every answer already fetched from the cache.
-The pages are written through ``utils.reconcile`` once per run (front matter and fingerprint
-are refresh keys, so a kept manual edit gets current front matter); under their locks, a page
-whose stored item or effective text changed while the run went on (an accept or a move in the
-review site) is put back as it is stored now, the run storing nothing of its own for it and
-dropping its ask, so it stays due (``run_guard``). Then the fixes file, under its lock and read
-again there, so a decision the owner made meanwhile stays. A crash costs nothing on the
+The run is stored by ``run_guard.store_run``: under the fixes file's lock, then the pages'
+locks, its asks go into the fixes file (read again there, so a decision the owner made
+meanwhile stays) and then the pages through ``utils.reconcile`` once per run (front matter and
+fingerprint are refresh keys, so a kept manual edit gets current front matter); a page whose
+stored item or effective text changed while the run went on (an accept or a move in the review
+site) is put back as it is stored now, the run storing nothing of its own for it and dropping
+its ask, so it stays due. A crash costs nothing on the
 re-run: prompts are deterministic and answers are in the LLM disk cache. Nothing is written
 when nothing changed, unless an input file (the moves log too) is newer than the output (the
 review tool's stale
@@ -89,7 +90,6 @@ when present, ``plan``, ``assignments``).
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 from collections.abc import Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -99,7 +99,7 @@ from step_4_entities.match_judge import CALL_ERRORS
 from step_5_same_complaint.claim_records import ClaimSources
 from step_8_write_pages.batch import BatchRounds
 from step_8_write_pages.checks import problems, rules_for, strip_definitions
-from step_8_write_pages.fixes import FIXES_CONFIG, Fix, PageParts, checked
+from step_8_write_pages.fixes import FIXES_CONFIG, Fix, PageParts, base_page, checked
 from step_8_write_pages.fixes_file import (
     STATE_KEYS,
     code_state,
@@ -107,8 +107,6 @@ from step_8_write_pages.fixes_file import (
     finished_state,
     proposed,
     read_fixes,
-    summary,
-    record_run,
     stored_parts,
 )
 from step_8_write_pages.front_matter import page_front_matter
@@ -126,7 +124,8 @@ from step_8_write_pages.jobs import (
     PagePlanner,
 )
 from step_8_write_pages.points import LeftOut, Point
-from step_8_write_pages.run_guard import changed_since, unchanged, with_current
+from step_8_write_pages.run_estimate import estimate_run, route
+from step_8_write_pages.run_guard import store_run
 from step_5_same_complaint.withhold import WITHHOLD_CONFIG
 from step_8_write_pages.update_prompt import update_request
 from step_8_write_pages.writer import (
@@ -138,15 +137,14 @@ from step_8_write_pages.writer import (
     text_report,
 )
 from utils.json_io import read_json_if_present
-from utils.llm_client import LLMClient, _flatten
+from utils.llm_client import LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.paths import PAGE_FIXES_PATH, SECTION_MOVES_PATH, STEP_8, WIKI_PAGES, Artifact
-from utils.reconcile import load_previous, write_reconciled
+from utils.reconcile import load_previous
 from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
 WRITE_CONFIG = PAGES_CONFIG["write"]
-REFRESH_KEYS = ("front_matter", "input_fingerprint")
 FIXES_MODE = FIXES_CONFIG["mode"]
 
 
@@ -162,7 +160,7 @@ class PagesRun(PagePlanner):
             {pid: page["title_he"] for pid, page in self.corpus.plan["pages"].items()})
         return writer.update_call(job.context, request)
 
-    def _call(self, writer: PageWriter, job: Job) -> PageCall | UpdateCall:
+    def call(self, writer: PageWriter, job: Job) -> PageCall | UpdateCall:
         return writer.write_call(job.context) if job.mode == WRITE else self.update_call(writer, job)
 
     def write(self, writer: PageWriter, *, batch: bool) -> dict[str, PageText]:
@@ -175,7 +173,7 @@ class PagesRun(PagePlanner):
             calls = {}
             for job in self.due():
                 try:
-                    calls[job.page_id] = self._call(writer, job)
+                    calls[job.page_id] = self.call(writer, job)
                 except CALL_ERRORS as exc:
                     self.failed[job.page_id] = repr(exc)
             texts, fixes, failed = BatchRounds(writer, self.logger).run(calls)
@@ -203,29 +201,6 @@ class PagesRun(PagePlanner):
             return writer.complete(writer.write_call(job.context))
         call = self.update_call(writer, job)
         return call, writer.ask_fixes(call)
-
-    def estimate(self, writer: PageWriter, count_tokens: TokenCounter, *,
-                 batch: bool) -> dict[str, Any]:
-        """Input tokens of every call this run would make and its route (no writing call)."""
-        rows = []
-        for job in self.due():
-            call = self._call(writer, job)
-            tokens = count_tokens(call.system, _flatten(call.user))
-            rows.append({"page": job.page_id, "mode": job.mode, "reasons": job.reasons,
-                         "claims": len(job.context.records), "input_tokens": tokens})
-            self.logger.info(f"estimate {job.mode:6} {job.page_id} {job.reasons}: "
-                             f"{len(job.context.records)} claims, {tokens} input tokens")
-        total = sum(row["input_tokens"] for row in rows)
-        reasons = Counter(reason for row in rows for reason in row["reasons"])
-        waiting = [job.page_id for job in self.jobs if proposed(self.fixes, job.page_id)]
-        self.logger.info(f"estimate: {len(rows)} calls, {total} input tokens; updates due for "
-                         f"claims {reasons['claims']}, for moves {reasons['moves']}; "
-                         f"{len(waiting)} pages wait for the owner's decisions on their fixes; "
-                         f"{sum(1 for job in self.jobs if job.mode == KEEP)} pages untouched; "
-                         f"route: {route(batch)}")
-        return {"estimate": rows, "input_tokens": total, "written": False, "batch": batch,
-                "modes": dict(Counter(job.mode for job in self.jobs)),
-                "reasons": dict(reasons), "waiting": len(waiting)}
 
     # ----------------------------------------------------------------- payload
 
@@ -313,13 +288,13 @@ class PagesRun(PagePlanner):
                    "delta": call.request.delta.as_dict(), "moves": list(call.request.moves),
                    "page_state": {key: job.state[key] for key in STATE_KEYS},
                    "stripped": list(base.stripped), "withheld": list(base.withheld),
-                   "deleted": base.deleted}
+                   "deleted": base.deleted, "orphaned": list(base.orphaned)}
             asks[page_id] = (ask, fixes, found)
             self.stats["asked"] += 1
             self.stats["fixes"] += len(fixes)
-            stored = code_state(self.old_states[page_id], job.state)
+            stored = code_state(self.old_states[page_id], job.state, base.orphaned)
             record = {"ask": None, "accepted": [], "code": {
-                "stripped": ask["stripped"], "withheld": ask["withheld"], "deleted": base.deleted}}
+                key: ask[key] for key in ("stripped", "withheld", "deleted", "orphaned")}}
             if not fixes:
                 parts = finished_parts(base.page, [], job.context.main_ids)
                 state = finished_state(stored, job.state, ask, parts, job.context)
@@ -328,6 +303,18 @@ class PagesRun(PagePlanner):
                   or stored["claims"] != self.old_states[page_id]["claims"]):
                 self.finished[page_id] = self.fixed(job, base.page, stored, record)
         return asks
+
+    def code_only(self, job: Job) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """A waiting page whose code changes (``fixes.base_page``) are not stored yet (a run
+        that died between the fixes file and the pages): stored now, as at its ask."""
+        base = base_page(current_text(job.source), job.context)
+        stored = code_state(self.old_states[job.page_id], job.state, base.orphaned)
+        if base.page == stored_parts(job.source) and stored == {
+                key: self.old_states[job.page_id][key] for key in STATE_KEYS}:
+            return None
+        return self.fixed(job, base.page, stored, {"ask": None, "accepted": [], "code": {
+            "stripped": list(base.stripped), "withheld": list(base.withheld),
+            "deleted": base.deleted, "orphaned": list(base.orphaned)}})
 
     def payload(self, texts: Mapping[str, PageText], sources: Mapping[str, Path],
                 models: Mapping[str, str], *, batch: bool) -> dict[str, Any]:
@@ -344,6 +331,8 @@ class PagesRun(PagePlanner):
                 self.stats[job.mode] += 1
             elif job.page_id in self.finished:
                 pages[job.page_id], states[job.page_id] = self.finished[job.page_id]
+            elif job.mode == WAITING and (stored := self.code_only(job)) is not None:
+                pages[job.page_id], states[job.page_id] = stored
             elif job.page_id in self.old_pages and job.page_id in self.old_states:
                 pages[job.page_id] = self.old_pages[job.page_id]
                 states[job.page_id] = self.old_states[job.page_id]
@@ -382,11 +371,6 @@ class PagesRun(PagePlanner):
                 "withheld": withheld,
             },
         }
-
-
-def route(batch: bool) -> str:
-    """The route of a run's calls, as the log names it."""
-    return "the batch API (half price)" if batch else "one sync call per page"
 
 
 def run(
@@ -447,7 +431,8 @@ def run(
              and update_llm.supports_batch())
     writer = PageWriter(llm, update_llm, corpus.plan, logger)
     if estimate:
-        return job.estimate(writer, count_tokens or AnthropicTokenCounter(llm.model), batch=batch)
+        return estimate_run(job, writer, count_tokens or AnthropicTokenCounter(llm.model),
+                            batch=batch)
     logger.info(f"Pages: {len(job.due())} to write or update, route: {route(batch)}")
     texts = job.write(writer, batch=batch)
     asks = job.record_asks(update_llm.model)
@@ -456,34 +441,25 @@ def run(
     result = {**payload["metadata"]["run"], "summary": payload["metadata"]["summary"],
               "batch": batch, "backup": None}
     inputs = [*corpus.sources.values(), *([moves_path] if moves_path.is_file() else [])]
-    changed: set[str] = set()
-
-    def settle(fresh: dict[str, Any]) -> dict[str, Any]:
-        found, now = changed_since(previous, effective, artifact)
-        changed.update(found)
-        return with_current(fresh, found, now)
-
-    if not full_rebuild and unchanged(payload, previous, artifact.original, inputs):
-        changed.update(changed_since(previous, effective, artifact)[0])
-        logger.info(f"Pages unchanged ({len(payload['pages'])} pages); nothing written")
-        written = {**result, "written": False}
-    else:
-        report = write_reconciled(artifact, payload, items_key="pages", id_key=None,
-                                  refresh_keys=REFRESH_KEYS, rebuild=full_rebuild,
-                                  settle=None if full_rebuild else settle)
+    stored = store_run(
+        artifact, payload, previous=previous, effective=effective, inputs=inputs,
+        rebuild=full_rebuild, fixes_path=fixes_path,
+        asks=lambda changed: {pid: ask for pid, ask in asks.items() if pid not in changed},
+        rewritten=lambda changed: {
+            pid: {move for touch in job.asked_again.get(pid, []) for move in touch.event.moves}
+            for pid in texts if pid not in changed},
+        logger=logger)
+    if stored.written:
         logger.info(f"Pages written: {len(payload['pages'])} pages; run "
-                    f"{payload['metadata']['run']}; backup {report.backup}")
-        written = {**result, "written": True,
-                   "backup": str(report.backup) if report.backup else None}
-    if changed:
-        logger.warning(f"Pages changed while the run went on (an accept or a move in the review "
-                       f"site): {sorted(changed)}; the run stored nothing of its own for them and "
-                       "they stay due")
-    rewritten = {pid: {move for touch in job.asked_again.get(pid, []) for move in touch.event.moves}
-                 for pid in texts if pid not in changed}
-    record_run(fixes_path, {pid: ask for pid, ask in asks.items() if pid not in changed},
-               rewritten, logger)
-    return {**written, "review_waiting": summary(read_fixes(fixes_path))["waiting_pages"]}
+                    f"{payload['metadata']['run']}; backup {stored.report.backup}")
+    else:
+        logger.info(f"Pages unchanged ({len(payload['pages'])} pages); nothing written")
+    backup = stored.report.backup if stored.report else None
+    fixes = read_fixes(fixes_path)
+    waiting = sum(1 for page_id in corpus.plan["pages"]
+                  if proposed(fixes, page_id) and corpus.page_claims(page_id))
+    return {**result, "written": stored.written, "backup": str(backup) if backup else None,
+            "review_waiting": waiting}
 
 
 def main(argv: list[str] | None = None) -> None:
