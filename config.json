@@ -12,7 +12,7 @@
       "write": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
       "review": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "propose": {"provider": "anthropic", "model": "claude-sonnet-5-5", "thinking_param": "low"},
-      "update": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "medium"},
+      "update": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "proofread": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "entity_judge": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
       "same_complaint": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
@@ -393,6 +393,22 @@
       "moves_file": "section_moves.json",
       "suggestions_file": "section_suggestions.json",
       "move_mode": "section_move"
+    },
+    "fixes": {
+      "file": "page_fixes.json",
+      "mode": "fixes",
+      "editor_reason": "editor_decided",
+      "kinds": {
+        "repeat": "an arrived unit says what the article already says elsewhere. Keep one telling, the fuller one, where a reader would look for it, and delete the other. Put the marks of the deleted telling on the sentence that stays, and keep any detail only the deleted telling held. When a whole arrived unit repeats the article, delete it with its heading. Two tellings that differ in substance (another provider, another period, an opposing view) are not a repeat.",
+        "conflict": "an arrived unit and the article answer the same question differently (another number, another timing, an opposing view). Tell both in one place as members' differing reports, keeping every mark; never choose one and never drop one.",
+        "pointer": "a sentence that sends the reader elsewhere and is now wrong. It names this page itself as the place to read (a move turns such a link into plain text), or a section that did not come with it, or a page for a subject that has moved. Delete it, or point it to the right page with a link.",
+        "pointer_out": "for a unit that left: one sentence that sends the reader to the page that holds it now, with a link, placed where a reader of this page would look for that subject. Add it only when the remaining article touches the subject, or the page's scope would lead a reader to expect it here. Most units that left need none.",
+        "new_claim": "tell a claim that is new to the page. When a sentence already says what it says, add its mark there, and change how many members the sentence speaks of only when the claims shown call for it. Otherwise add one statement where it fits. A claim that should not be told is left out with a reason, as in writing.",
+        "changed_claim": "revise a sentence that rests on a changed claim, only where what it says changed.",
+        "lost_mark": "a sentence that lost its last mark and now rests on no claim: delete it, unless a claim shown backs it.",
+        "opening": "the opening paragraph no longer describes the article: it names a subject that left, or misses a main subject that arrived. Change only what no longer fits.",
+        "scope": "the page's title, description or scope changed (<changes> says so): change only what no longer fits."
+      }
     },
     "default_relation": "see_also",
     "labels": {"min_claims": 3, "min_page_share": 0.2, "min_label_share": 0.2, "min_lift": 2.0},
