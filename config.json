@@ -837,7 +837,8 @@
       "entities": "the new entities (people, providers, places)",
       "plan": "the pending proposals for new pages and labels",
       "withheld": "the lone complaints the same-complaint check released (mark any of them \"keep withheld\")",
-      "outline": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it)"
+      "page_fixes": "the fixes step 8 proposed for the pages (accept or reject each one in the Outline's Fixes list; nothing reaches a page until you accept it)",
+      "section_suggestions": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it)"
     },
     "waiting_hints": {
       "tagged": "{count} tagged members wait for your decision: Tagged members page (python -m review_tool --tool tagged); until then they are shown to step 3 as anonymous members"

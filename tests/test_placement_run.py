@@ -203,3 +203,19 @@ def test_the_record_survives_json(ws: SectionWorkspace) -> None:
     check(ws, FakePlacer({"placement-1": [finding("S03.2", "hospital")]}))
     text = (ws.root / "placement.json").read_text(encoding="utf-8")
     assert text.startswith('{\n  "claims_seen"') and json.loads(text)["findings"]
+
+
+def test_a_claim_pinned_by_hand_counts_as_seen(ws: SectionWorkspace) -> None:
+    """Task 98: the owner chose the page of a claim pinned by hand (``manual: true``); the check
+    is not paid to check that page for it."""
+    check(ws)
+    payload = ws.pages()
+    payload["pages"]["hospital"]["body_md"] += f"\nמשפט שהבעלים העביר.[^{IDS[11]}]\n"
+    write_json_file(payload, ws.artifact.original)
+    assert check(ws, estimate=True)["pages_due"] == 1
+    assignments = ws.effective_assignments()
+    assignments["assignments"][IDS[11]] = {**assignments["assignments"][IDS[11]],
+                                           "pages": ["hospital"], "manual": True}
+    write_json_file(assignments, ws.assignments_artifact.edited)
+    effective = resolve(ws.assignments_artifact)
+    assert check(ws, estimate=True, assignments_path=effective)["pages_due"] == 0

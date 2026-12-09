@@ -152,8 +152,9 @@ def write_count_inputs(root: Path) -> PipelineFiles:
     """Small synthetic files for the about page's numbers under ``root``: an export of three
     messages (one without text), two classified conversations (one kept), two assignments (one
     placed), a placement record of three findings (two usable, one with a problem), a move log
-    of two moves (one undone) and a step 10 record; the plan, pages, conversations and claims are
-    the build's own."""
+    of two moves (one undone), a fixes file (two asks that proposed three fixes, one of them
+    accepted and one dropped when its page was asked again) and a step 10 record; the plan,
+    pages, conversations and claims are the build's own."""
     export = [{"id": f"m{n}", "date": "15/01/2023", "time": "09:30", "sender": "s", "text": text}
               for n, text in enumerate(("שלום", "", "מה נשמע"))]
     classified = {"threads": [{"thread_id": "t1", "is_knowledge_bearing": True},
@@ -164,11 +165,16 @@ def write_count_inputs(root: Path) -> PipelineFiles:
     placement = {"claims_seen": [], "runs": [], "metadata": {},
                  "findings": [{"run": 1, "problem": problem} for problem in ("", "", "unknown unit")]}
     moves = {"moves": [{"id": 1, "undone": "2026-01-01T00:00:00Z"}, {"id": 2}]}
+    fixes = {"pages": {"agencies": {"asks": [{"ask": 1, "fixes": 2}, {"ask": 2, "fixes": 1}],
+                                    "fixes": [{"id": "agencies:1.1", "status": "accepted"},
+                                              {"id": "agencies:2.1", "status": "proposed"}]}},
+             "accepts": []}
     files = PipelineFiles(export=root / "chat_export.json", classified=root / "classified.json",
                           assignments=root / "assignments.json", placement=root / "placement.json",
-                          moves=root / "section_moves.json", proofread=root / "proofread.json")
+                          moves=root / "section_moves.json", fixes=root / "page_fixes.json",
+                          proofread=root / "proofread.json")
     payloads = {files.export: export, files.classified: classified, files.assignments: assignments,
-                files.placement: placement, files.moves: moves,
+                files.placement: placement, files.moves: moves, files.fixes: fixes,
                 files.proofread: {"pages": {}, "left": [], "metadata": {}}}
     root.mkdir(parents=True, exist_ok=True)
     for path, payload in payloads.items():

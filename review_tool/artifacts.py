@@ -33,6 +33,7 @@ from utils.paths import (
     PROOFREAD_RECORD,
     SAME_COMPLAINT_PATH,
     SAME_COMPLAINT_VETOES_PATH,
+    PAGE_FIXES_PATH,
     SECTION_SUGGESTIONS_PATH,
     STEP_1,
     STEP_2,
@@ -238,6 +239,10 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
         # own groups by step 9 (no step produces the file; the update stops at the Outline
         # tool when step 9 changed it: ``review_tool.steps.StepSpec.review_artifact``).
         ArtifactNode("section_suggestions", "Suggested section moves", SECTION_SUGGESTIONS_PATH),
+        # The fixes step 8's update call proposed for written pages and the owner's decisions
+        # (no step produces the file alone; the update stops at the Outline tool when step 8
+        # changed it: ``review_tool.steps.StepSpec.review_artifact``).
+        ArtifactNode("page_fixes", "Proposed page fixes", PAGE_FIXES_PATH),
         # The Hebrew language edit after the owner's moves: it rewrites the pages' edited
         # file; its record stands for the pass (stale when a page changed since).
         ArtifactNode(

@@ -46,8 +46,8 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     PLAN_TOOL.spec,
     WithheldTool(GRAPH).spec,
     OutlineTool(
-        (*GRAPH.files(*OutlineTool.READS, "same_complaint", "withheld_vetoes"), AUDIT_PATH,
-         MANUAL_CONTRADICTIONS_PATH),
+        (*GRAPH.files(*OutlineTool.READS, "same_complaint", "withheld_vetoes", "page_fixes"),
+         AUDIT_PATH, MANUAL_CONTRADICTIONS_PATH),
         SECTION_SUGGESTIONS_PATH, SECTION_MOVES_PATH,
     ).spec,
     ClaimsTool(PLAN_TOOL.store_handle, THREADS_TOOL.store_handle).spec,

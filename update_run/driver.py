@@ -388,7 +388,7 @@ class UpdateDriver:
                                                      f"(--through). Run `{COMMAND}` to go on.")
         tool = step.spec.review_tool
         if tool and changed and not options.no_stops and options.through is None:
-            hint = UPDATE_CONFIG["review_hints"][tool]
+            hint = UPDATE_CONFIG["review_hints"][step.spec.review_artifact or tool]
             return self._stop(report, REVIEW, step,
                               f"Stopped after {step.spec.title}: review {hint} with "
                               f"`python -m review_tool --tool {tool}`, then run `{COMMAND}` "
