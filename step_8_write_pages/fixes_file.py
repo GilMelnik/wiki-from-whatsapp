@@ -5,23 +5,29 @@ written under its lock::
     {"pages": {page_id: {
         "asks": [{ask, at, model, reasons, delta: {new, changed, removed, brief_changed},
                   moves: [move id], page_state: {writer, brief, claims}, stripped: [short id],
-                  fixes}],
+                  withheld: [short id], deleted: n, fixes: n, keys: [fix fingerprint]}],
         "fixes": [{id, ask, kind, why, edits, joins, points, left_out,
-                   status, problem, decided_at}]}},
-     "accepts": [{id, at, page_id, fixes: [fix id], backups: {name: path | null},
+                   status, problem, decided_at}],
+        "covered": [move id]}},
+     "accepts": [{id, at, page_id, ask, fixes: [fix id], backups: {name: path | null},
                   written: {name: {path, sha1 | null}}, undone?}],
      "metadata": {generated_at, git_commit, summary: {asks, proposed, accepted, rejected,
                   waiting_fixes, waiting_pages}}}
 
 An ASK is one update request of one page: when, the model, why the page was due
 (``reasons``: ``claims`` and / or ``moves``), its claim delta, the moves it covered, the page
-state (``inputs.page_state``) the request was built from, the claims whose marks code took out
-before it (``fixes.base_page``) and how many fixes it proposed. A FIX keeps the model's fields
+state (``inputs.page_state``) the request was built from, what code did to the page before it
+(``fixes.base_page``, stored with the page at the run: the claims whose marks it took out, the
+withheld claims whose sentences it deleted and how many sentences) and how many fixes it
+proposed, with a fingerprint of each (``keys``: an ask answered again from the cache proposes
+nothing new). ``covered``: the moves a page written in full no longer has to be asked about. A FIX keeps the model's fields
 (``step_8_write_pages.fixes``), a stable ``id`` (``<page_id>:<ask>.<n>``), its ``status``
 (``proposed``, ``accepted`` or ``rejected``), ``decided_at`` (``null`` until decided) and
 ``problem``: why it could not be accepted when it was proposed (``""``: it could; the Outline
 works it out again on the page as it is when it shows it). When a page is asked again its
-still-proposed fixes are dropped; its decided ones and every ask stay as history.
+still-proposed fixes are dropped (the new request covers again what their asks covered); its
+decided ones and every ask stay as history. When a move is undone, the still-proposed fixes of
+the asks that covered it are dropped.
 
 ``accepts`` is the record each accept leaves for its undo (``step_8_write_pages.fix_store``).
 Short ids, ids and the model's edits only; the file is private like the pages.
@@ -29,15 +35,20 @@ Short ids, ids and the model's edits only; the file is private like the pages.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from step_5_same_complaint.withhold import REASON as WITHHELD
 from step_8_write_pages.fixes import Fix, PageParts, named_claims
 from step_8_write_pages.inputs import PageContext
 from step_8_write_pages.points import EDITOR_REASON
+from step_8_write_pages.writer import current_text
+from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present, write_json_file
 from utils.logging_setup import git_commit
+from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z
 
 PROPOSED, ACCEPTED, REJECTED = "proposed", "accepted", "rejected"
@@ -67,7 +78,7 @@ def summary(payload: Mapping[str, Any]) -> dict[str, int]:
     fixes = [fix for page in pages.values() for fix in page["fixes"]]
     return {
         "asks": sum(len(page["asks"]) for page in pages.values()),
-        "proposed": sum(ask["fixes"] for page in pages.values() for ask in page["asks"]),
+        "proposed": sum(_distinct_fixes(page["asks"]) for page in pages.values()),
         "accepted": sum(1 for fix in fixes if fix["status"] == ACCEPTED),
         "rejected": sum(1 for fix in fixes if fix["status"] == REJECTED),
         "waiting_fixes": sum(1 for fix in fixes if fix["status"] == PROPOSED),
@@ -75,10 +86,50 @@ def summary(payload: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
-def asked_moves(payload: Mapping[str, Any]) -> dict[str, set[int]]:
-    """By page, the ids of every move it was asked about."""
-    return {page_id: {move for ask in page["asks"] for move in ask["moves"]}
-            for page_id, page in (payload.get("pages") or {}).items()}
+def _distinct_fixes(asks: Sequence[Mapping[str, Any]]) -> int:
+    """How many different fixes the asks of one page proposed (an ask recorded before ``keys``
+    counts its number)."""
+    keys = {key for ask in asks for key in ask.get("keys") or ()}
+    return len(keys) + sum(ask["fixes"] for ask in asks if "keys" not in ask)
+
+
+def fix_key(fix: Mapping[str, Any]) -> str:
+    """A fingerprint of what a fix proposes (its model fields)."""
+    return fingerprint({key: fix[key] for key in ("kind", "why", "edits", "joins", "points",
+                                                  "left_out")})
+
+
+def asked_moves(payload: Mapping[str, Any], *, settled: bool = False) -> dict[str, set[int]]:
+    """By page, the ids of every move it was asked about (or a write in full covered);
+    ``settled``: only those of asks none of whose fixes still waits (a page asked again drops
+    those fixes, so it is asked about their moves again)."""
+    found = {}
+    for page_id, page in (payload.get("pages") or {}).items():
+        waiting = {fix["ask"] for fix in page["fixes"] if fix["status"] == PROPOSED}
+        found[page_id] = {move for ask in page["asks"]
+                          if not (settled and ask["ask"] in waiting) for move in ask["moves"]}
+        found[page_id] |= set(page.get("covered") or ())
+    return found
+
+
+def covered(payload: dict[str, Any], page_id: str, moves: Collection[int]) -> None:
+    """Record that a page written in full no longer has to be asked about ``moves``."""
+    page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
+    page["covered"] = sorted({*(page.get("covered") or ()), *moves})
+
+
+def drop_for_move(payload: dict[str, Any], move_id: int) -> list[str]:
+    """Drop the still-proposed fixes of every ask that covered the move ``move_id`` (it was
+    undone); returns the pages that lost fixes."""
+    pages = []
+    for page_id, page in (payload.get("pages") or {}).items():
+        asks = {ask["ask"] for ask in page["asks"] if move_id in ask["moves"]}
+        kept = [fix for fix in page["fixes"]
+                if not (fix["status"] == PROPOSED and fix["ask"] in asks)]
+        if len(kept) != len(page["fixes"]):
+            page["fixes"] = kept
+            pages.append(page_id)
+    return pages
 
 
 def latest_ask(payload: Mapping[str, Any], page_id: str) -> dict[str, Any] | None:
@@ -101,19 +152,17 @@ def asked_about(state: Mapping[str, Any], ask: Mapping[str, Any] | None) -> bool
 
 
 def record_ask(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
-               fixes: Sequence[Fix], problems: Sequence[str]) -> dict[str, Any]:
+               fixes: Sequence[Fix], problems: Sequence[str]) -> None:
     """Add one ask of ``page_id`` and its fixes (``problems``: why each cannot be accepted,
-    ``""`` when it can) to ``payload``; the page's still-proposed fixes are dropped. Returns the
-    stored ask."""
+    ``""`` when it can) to ``payload``; the page's still-proposed fixes are dropped."""
     page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
     number = len(page["asks"]) + 1
-    stored = {"ask": number, **ask, "fixes": len(fixes)}
-    page["asks"].append(stored)
+    page["asks"].append({"ask": number, **ask, "fixes": len(fixes),
+                         "keys": [fix_key(fix) for fix in fixes]})
     drop_proposed(payload, page_id)
     page["fixes"] += [{"id": f"{page_id}:{number}.{index}", "ask": number, **fix,
                        "status": PROPOSED, "problem": problem, "decided_at": None}
                       for index, (fix, problem) in enumerate(zip(fixes, problems), start=1)]
-    return stored
 
 
 def drop_proposed(payload: dict[str, Any], page_id: str) -> int:
@@ -125,6 +174,13 @@ def drop_proposed(payload: dict[str, Any], page_id: str) -> int:
     kept = [fix for fix in page["fixes"] if fix["status"] != PROPOSED]
     dropped, page["fixes"] = len(page["fixes"]) - len(kept), kept
     return dropped
+
+
+def stored_parts(page: Mapping[str, Any]) -> PageParts:
+    """A stored page's body, points and left-out list (no withheld claims), as fixes read it."""
+    text = current_text(page)
+    return PageParts(text["body"], text["points"],
+                     [entry for entry in text["left_out"] if entry["reason"] != WITHHELD])
 
 
 def _accounted(parts: PageParts) -> set[str]:
@@ -146,17 +202,43 @@ def finished_parts(parts: PageParts, fixes: Collection[Mapping[str, Any]],
                      [*parts.left_out, *({"claim": sid, "reason": EDITOR_REASON} for sid in editor)])
 
 
-def finished_state(ask: Mapping[str, Any], parts: PageParts, context: PageContext
+def _state(stored: Mapping[str, Any], claims: Mapping[str, str], brief: str) -> dict[str, Any]:
+    return {"writer": stored["writer"], "brief": brief, "claims": dict(claims)}
+
+
+def code_state(stored: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """The stored state advanced by what code did to the page at a run (``fixes.base_page``):
+    the claims that are no longer the page's (their marks taken out, or the sentences of a
+    withheld one deleted) leave it; nothing else changes."""
+    now = current["claims"]
+    return _state(stored, {sid: fp for sid, fp in stored["claims"].items() if sid in now},
+                  stored["brief"])
+
+
+def finished_state(stored: Mapping[str, Any], current: Mapping[str, Any],
+                   ask: Mapping[str, Any], parts: PageParts, context: PageContext
                    ) -> dict[str, Any]:
-    """The state a page is stored with once every fix of ``ask`` is decided: the state it was
-    asked about, without the new claims the page still does not account for (they stay due,
-    and a later run asks again)."""
+    """The state a page is stored with once every fix of ``ask`` is decided: its stored state
+    as it is now (a move since the ask may have advanced it), advanced only by what the ask
+    covered and what still holds: a new or changed claim takes the fingerprint it was asked
+    with while it still has it (a new claim the page does not account for stays open: a later
+    run asks again); a removed claim leaves while it is still gone; the brief takes the asked
+    one when it changed and still is the same. A move-only ask changes no state."""
+    asked, now, delta = ask["page_state"], current["claims"], ask["delta"]
     accounted = _accounted(parts)
     mains = set(context.main_ids)
-    open_claims = {sid for sid in ask["delta"]["new"] if sid in mains and sid not in accounted}
-    state = ask["page_state"]
-    return {"writer": state["writer"], "brief": state["brief"],
-            "claims": {sid: fp for sid, fp in state["claims"].items() if sid not in open_claims}}
+    claims = dict(stored["claims"])
+    for sid in [*delta["new"], *delta["changed"]]:
+        if sid in mains and sid in delta["new"] and sid not in accounted:
+            continue
+        if sid in asked["claims"] and now.get(sid) == asked["claims"][sid]:
+            claims[sid] = asked["claims"][sid]
+    for sid in delta["removed"]:
+        if sid not in now:
+            claims.pop(sid, None)
+    brief = (asked["brief"] if delta["brief_changed"] and current["brief"] == asked["brief"]
+             else stored["brief"])
+    return _state(stored, claims, brief)
 
 
 def carried_state(stored: Mapping[str, Any], before: Mapping[str, Any],
@@ -171,3 +253,26 @@ def carried_state(stored: Mapping[str, Any], before: Mapping[str, Any],
     claims.update({sid: fp for sid, fp in old.items() if sid not in was and sid not in now})
     brief = stored["brief"] if before["brief"] == after["brief"] else after["brief"]
     return {"writer": after["writer"], "brief": brief, "claims": claims}
+
+
+def record_run(path: Path, asks: Mapping[str, tuple[Mapping[str, Any], Sequence[Fix], Sequence[str]]],
+               rewritten: Mapping[str, Collection[int]], logger: logging.Logger) -> None:
+    """Write a step-8 run's asks (``{page_id: (ask, fixes, problems)}``, ``record_ask``) into
+    the fixes file under its lock, read again there so a decision made meanwhile stays; a
+    page written in full (``rewritten``: the moves made before its new text) drops its waiting
+    fixes and no longer has to be asked about those moves."""
+    with file_lock(path):
+        fixes = read_fixes(path)
+        pages = fixes["pages"]
+        if not asks and not any(moves or (pid in pages and proposed(fixes, pid))
+                                for pid, moves in rewritten.items()):
+            return
+        for page_id, (ask, found, why) in asks.items():
+            record_ask(fixes, page_id, ask, found, why)
+        for page_id, moves in rewritten.items():
+            drop_proposed(fixes, page_id)
+            if moves:
+                covered(fixes, page_id, moves)
+        write_fixes(path, fixes)
+    logger.info(f"Fixes proposed: {sum(len(found) for _, found, _ in asks.values())} for "
+                f"{len(asks)} pages asked, in {path}")

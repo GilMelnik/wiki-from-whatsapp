@@ -398,6 +398,7 @@
       "file": "page_fixes.json",
       "mode": "fixes",
       "editor_reason": "editor_decided",
+      "quoted_chars": 60,
       "kinds": {
         "repeat": "an arrived unit says what the article already says elsewhere. Keep one telling, the fuller one, where a reader would look for it, and delete the other. Put the marks of the deleted telling on the sentence that stays, and keep any detail only the deleted telling held. When a whole arrived unit repeats the article, delete it with its heading. Two tellings that differ in substance (another provider, another period, an opposing view) are not a repeat.",
         "conflict": "an arrived unit and the article answer the same question differently (another number, another timing, an opposing view). Tell both in one place as members' differing reports, keeping every mark; never choose one and never drop one.",

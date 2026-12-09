@@ -19,54 +19,20 @@ from step_8_write_pages.points import EDITOR_REASON
 from step_8_write_pages.run import run
 from step_8_write_pages.section_move import MoveRefused
 from step_8_write_pages.sections import Place
-from tests.pages_fixtures import IDS, FakeWriter, page_id_in
+from tests.fixes_support import (
+    MOVE,
+    SHORTER,
+    TOR,
+    claims_block,
+    edit_fix,
+    place_claim,
+    step_8,
+)
+from tests.pages_fixtures import IDS, FakeWriter
 from tests.section_fixtures import SectionWorkspace, request
-from utils.json_io import read_json_file, write_json_file
+from utils.json_io import read_json_file
 from utils.llm_client import _flatten
 from utils.paths import resolve
-
-TOR = f"משפט על תורים.[^{IDS[10]}]"
-SHORTER = f"משפט קצר על תורים.[^{IDS[10]}]"
-MOVE = request("costs", "תשלומים", "clinics", Place("last"))
-
-
-def edit_fix(old: str, new: str, kind: str = "pointer", **accounting: Any) -> dict[str, Any]:
-    return {"kind": kind, "why": "synthetic", "edits": [{"old": old, "new": new}],
-            "joins": [], "points": [], "left_out": [], **accounting}
-
-
-Answers = dict[str, list[dict[str, Any]]]
-
-
-def step_8(ws: SectionWorkspace, answers: Answers | None = None, **kwargs: Any
-           ) -> tuple[dict[str, Any], FakeWriter]:
-    """Step 8 on the workspace; the update stage answers ``answers[page_id]`` (no fix for a
-    page not named)."""
-    answers = answers or {}
-
-    def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
-        return {"fixes": answers.get(page_id_in(user), [])}
-
-    update = FakeWriter("fake-update", respond=respond)
-    write = FakeWriter()
-    result = run(sources=ws.sources, plan_path=ws.plan_path,
-                 assignments_path=resolve(ws.assignments_artifact), artifact=ws.artifact,
-                 llm=write, update_llm=update, moves_path=ws.moves_path,
-                 fixes_path=ws.fixes_path, use_batch=False, count_tokens=lambda *a: 0, **kwargs)
-    assert write.calls == []
-    return result, update
-
-
-def claims_block(user: Any) -> str:
-    text = _flatten(user)
-    return text[text.rindex("<claims"):]
-
-
-def place_claim(ws: SectionWorkspace, index: int, page_id: str) -> None:
-    payload = ws.effective_assignments()
-    payload["assignments"][IDS[index]]["pages"] = [page_id]
-    write_json_file(payload, ws.assignments_artifact.edited)
-
 
 @pytest.fixture()
 def ws(tmp_path: Path) -> SectionWorkspace:
@@ -146,10 +112,15 @@ def test_a_page_with_claims_asked_and_fixes_waiting_can_take_a_move(ws: SectionW
     step_8(ws, {"agencies": [told]})
     assert step_8(ws, estimate=True)[0]["modes"]["waiting"] == 1
     ws.move(request("agencies", "סיכום", "costs", Place("last")))
-    # the new claim is still not written into the page: agencies is asked again
+    # due for the move only (its claims were asked about): it stays movable for the next move
     estimate, _ = step_8(ws, estimate=True)
     agencies = next(row for row in estimate["estimate"] if row["page"] == "agencies")
-    assert agencies["reasons"] == ["claims", "moves"]
+    assert agencies["reasons"] == ["moves"]
+    ws.move(request("hospital", "לידה", "agencies", Place("last")))
+    # the new claim is not written into the page yet: the next request asks about it again
+    _, update = step_8(ws)
+    user = next(_flatten(c["user"]) for c in update.calls if c["task"] == "update:agencies")
+    assert f"new: {IDS[11]}" in user
 
 
 def test_accept_then_undo_puts_every_file_back(moved: SectionWorkspace) -> None:

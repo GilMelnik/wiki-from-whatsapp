@@ -260,6 +260,22 @@ def test_a_step_8_run_that_proposes_no_fix_does_not_stop(world: World) -> None:
     assert STEP_8 not in stops and STEP_9 in stops
 
 
+@pytest.mark.parametrize(("waiting", "fixes_file_changed", "stops"), [
+    (0, True, False),   # asked, no fix proposed: the fixes file changed, nothing to review
+    (2, False, True),   # fixes still wait from an earlier run: the file did not change
+])
+def test_step_8_stops_exactly_while_fixes_wait(world: World, waiting: int,
+                                               fixes_file_changed: bool, stops: bool) -> None:
+    """Step 8's result says how many pages' fixes wait; that decides its stop."""
+    world.review_waiting = {STEP_8: waiting}
+    if not fixes_file_changed:
+        world.shows_nothing_new = {STEP_8}
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_7)
+    outcome = world.run(pay=PAID_STEPS)
+    stopped = outcome.status == STOPPED and world.state()["update"]["stopped"]["step"] == STEP_8
+    assert stopped is stops
+
+
 def test_a_step_9_run_that_writes_no_suggestion_does_not_stop(world: World) -> None:
     world.shows_nothing_new = {STEP_9}  # its record changed, the suggested moves did not
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_8)

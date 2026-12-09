@@ -11,7 +11,8 @@ from touches nothing. A cut (no place) leaves its source; the page that gets its
 asked about them as new claims.
 
 An event is DUE for a page it touches until that page has been asked about every move of it
-(``due``; the fixes file keeps the move ids each page was asked about). What the request says:
+(``due``; the fixes file keeps the move ids each page was asked about). A log entry without an
+id or a request (written by hand) is logged and touches no page. What the request says:
 
 - ``arrived``: the unit's heading here (the heading the last move gave it; when that heading is
   not on the page any more, the headings of the sections whose sentences cite its claims), the
@@ -24,6 +25,7 @@ An event is DUE for a page it touches until that page has been asked about every
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -35,6 +37,7 @@ from utils.wiki_links import find_wiki_links
 
 ARRIVED = "arrived"
 LEFT = "left"
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -63,6 +66,10 @@ def events(moves: Sequence[Mapping[str, Any]], asked: Mapping[str, Collection[in
     found: list[Event] = []
     for move in moves:
         if move.get("undone"):
+            continue
+        if not isinstance(move.get("id"), int) or not isinstance(move.get("request"), Mapping):
+            logger.warning(f"A move of the moves log has no id or no request; no page is asked "
+                           f"about it: {str(dict(move))[:200]}")
             continue
         request, claims = move["request"], set(move.get("claims") or ())
         source, target = request["source"], request["target"]

@@ -89,6 +89,8 @@ class World:
         self.unchanged: set[str] = set()
         # steps whose run leaves what their review tool shows as it was (``review_artifact``)
         self.shows_nothing_new: set[str] = set()
+        # what a step's result says about its review, by step (step 8: pages whose fixes wait)
+        self.review_waiting: dict[str, int] = {}
         self.failing: set[str] = set()
         self.paid_calls = 2
         self.busy: str | None = None
@@ -120,7 +122,9 @@ class World:
             if step.spec.review_artifact and step.key not in self.shows_nothing_new:
                 self.write_json(self.node(step.spec.review_artifact).original,
                                 {"items": items, "metadata": {"run": self.runs}})
-            return {"written": True, "items": len(items)}
+            waiting = self.review_waiting.get(step.key)
+            return {"written": True, "items": len(items),
+                    **({} if waiting is None else {"review_waiting": waiting})}
 
         return run
 

@@ -106,8 +106,10 @@ class SectionWorkspace(PagesWorkspace):
                                             for row in estimate["estimate"])
 
     def assert_kept_by_step_8(self) -> None:
-        """Step 8's estimate keeps every page, and its run makes no call and writes nothing."""
+        """Step 8's estimate keeps every page, and its run makes no call (it may write once:
+        the moves log is one of its inputs) and the next one writes nothing."""
         assert self.step_8(estimate=True)["modes"] == {"keep": 4}
+        assert self.step_8()["calls"] == []
         result = self.step_8()
         assert result["calls"] == [] and result["written"] is False
 

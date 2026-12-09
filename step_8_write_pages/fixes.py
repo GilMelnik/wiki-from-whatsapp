@@ -31,7 +31,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.checks import AnswerRules, cited_ids, problems, rules_for, sentences
+from step_8_write_pages.checks import (
+    AnswerRules,
+    cited_ids,
+    problems,
+    rules_for,
+    sentences,
+    without_withheld,
+)
 from step_8_write_pages.inputs import PAGES_CONFIG, PageContext
 from step_8_write_pages.points import LeftOut, Point, tidy
 from step_8_write_pages.second_ask import find_once
@@ -63,31 +70,58 @@ class PageParts:
 
 @dataclass(frozen=True)
 class Base:
-    """The page as an update request shows it (``base_page``): its parts, the claims whose
-    marks code took out, the sentences that lost a mark and the points left with no claim."""
+    """The page as code brings it in line with its claims (``base_page``): its parts, the
+    claims whose marks code took out, the sentences that lost a mark, the points left with no
+    claim, the withheld claims whose sentences code deleted and how many sentences."""
 
     page: PageParts
     stripped: tuple[str, ...]
     lost: list[SentenceChange]
     gone: list[Point]
+    withheld: tuple[str, ...] = ()
+    deleted: int = 0
 
 
 def base_page(current: Mapping[str, Any], context: PageContext) -> Base:
-    """``current`` (``writer.current_text``) with what needs no model done: the marks of
-    claims that are no longer the page's taken out (a withheld claim's mark stays: its
-    sentence must go, not stay without its mark), and the points tidied to its main claims."""
-    body = current["body"]
-    gone = [sid for sid in cited_ids(body) if sid not in context.ids and sid not in context.withheld]
+    """``current`` (``writer.current_text``) with what needs no model done: every sentence
+    that cites a withheld claim deleted whole (``checks.without_withheld``: a lone negative
+    claim about a named provider never stays on a page), the marks of the other claims that
+    are no longer the page's taken out (every word stays), and the points tidied to its main
+    claims."""
+    body, dropped = without_withheld(current["body"], context.withheld)
+    if dropped:
+        body = _BLANK_RUN.sub("\n\n", body).strip() + "\n"
+    gone = [sid for sid in cited_ids(body) if sid not in context.ids]
     body, lost = strip_marks(body, gone)
     left = [dict(entry) for entry in current["left_out"] if entry["reason"] != WITHHELD]
     carried = tidy(current["points"], left, context.main_ids)
     return Base(PageParts(body, carried.points, carried.left_out), tuple(gone), lost,
-                carried.emptied)
+                carried.emptied, tuple(dict.fromkeys(sid for cited in dropped for sid in cited)),
+                len(dropped))
+
+
+def _joined(left: str, new: str, right: str) -> str:
+    """``left + new + right``, closed up where a deletion (``new`` empty) left a gap: one
+    space between words, at most one blank line between blocks, nothing at a line's start or
+    the body's start. Nothing outside the join changes."""
+    if new:
+        return left + new + right
+    if not left.strip():
+        return left + right.lstrip()
+    if left.endswith((" ", "\t")) and right[:1] in (" ", "\t", "\n", ""):
+        left = left.rstrip(" \t")
+    if left.endswith("\n"):
+        right = right.lstrip(" \t")
+    lines = len(left) - len(left.rstrip("\n")) + len(right) - len(right.lstrip("\n"))
+    if lines > 2 or not right.strip():
+        left, right = left.rstrip("\n"), right.lstrip("\n")
+        right = ("\n\n" if right.strip() else "\n") + right
+    return left + right
 
 
 def edited_body(body: str, edits: Sequence[Mapping[str, str]]) -> str:
     """``body`` with ``edits`` made (see the module docstring); ``FixMisfit`` when one does
-    not fit. Runs of blank lines a deletion leaves are closed up."""
+    not fit. A deletion is closed up where it was (``_joined``); nothing else changes."""
     spans = []
     for edit in edits:
         start = find_once(body, edit["old"])
@@ -102,8 +136,8 @@ def edited_body(body: str, edits: Sequence[Mapping[str, str]]) -> str:
         if start < end:
             raise FixMisfit("two of its edits touch the same text")
     for start, end, new in reversed(spans):
-        body = body[:start] + new + body[end:]
-    return _BLANK_RUN.sub("\n\n", body).strip() + "\n"
+        body = _joined(body[:start], new, body[end:])
+    return body
 
 
 def named_claims(fix: Mapping[str, Any]) -> list[str]:
@@ -227,5 +261,6 @@ def fix_from(raw: Any) -> Fix | None:
         return None
 
 
-def _short(text: str, size: int = 60) -> str:
+def _short(text: str) -> str:
+    size = FIXES_CONFIG["quoted_chars"]
     return text[:size] + ("…" if len(text) > size else "")

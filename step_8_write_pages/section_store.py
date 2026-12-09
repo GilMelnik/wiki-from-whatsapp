@@ -31,7 +31,9 @@ they were before it: only when ``move_id`` names
 that move and every file it wrote still has the sha1 it had as written (and the pages' edited
 copy, when the move found none, is still missing); each file is restored
 from its backup (a file the move created is removed) under the same locks, and the entry gets
-``undone`` (when). Otherwise it refuses and says which file changed since.
+``undone`` (when), and the still-proposed fixes of the asks that covered the move are dropped
+from the fixes file (they were made for text that is no longer there). Otherwise it refuses
+and says which file changed since.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from step_8_write_pages.fixes_file import drop_for_move, read_fixes, write_fixes
 from step_8_write_pages.inputs import input_fingerprint
 from step_8_write_pages.run import REFRESH_KEYS
 from step_8_write_pages.section_move import MovePlan, MoveRefused, MoveRequest, SectionMover, Wiki
@@ -82,7 +85,7 @@ class SectionStore:
     @property
     def files(self) -> tuple[Path, ...]:
         return (self.mover.assignments.edited, self.mover.pages.edited,
-                self.mover.pages.original, self.moves_path)
+                self.mover.pages.original, self.moves_path, self.mover.fixes)
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
@@ -156,6 +159,12 @@ class SectionStore:
             restore_written(entry)
             entry["undone"] = utc_now_z()
             write_json_file(log, self.moves_path)
+            fixes = read_fixes(self.mover.fixes)
+            dropped = drop_for_move(fixes, move_id)
+            if dropped:
+                write_fixes(self.mover.fixes, fixes)
+                self.logger.info(f"Move {move_id} is undone: the waiting fixes of the asks "
+                                 f"that covered it are dropped on {dropped}")
         self.logger.info(f"Undid move {move_id}: {list(entry['written'])} put back from "
                          f"their backups")
         return entry

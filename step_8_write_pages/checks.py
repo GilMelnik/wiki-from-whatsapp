@@ -308,6 +308,21 @@ def _related(raw: Sequence[Mapping[str, Any]], rules: AnswerRules) -> list[dict[
     return [{"slug": slug, "relation": relation} for slug, relation in related.items()]
 
 
+def without_withheld(body: str, withheld: Collection[str]) -> tuple[str, list[list[str]]]:
+    """``body`` without every sentence that cites a withheld claim (deleted whole: its statement
+    is never kept without its mark), and the withheld claims each deleted sentence cited."""
+    dropped: list[list[str]] = []
+
+    def drop(match: re.Match[str]) -> str:
+        cited = sorted(set(withheld).intersection(_ANY_MARK.findall(match.group(0))))
+        if not cited:
+            return match.group(0)
+        dropped.append(cited)
+        return ""
+
+    return _SENTENCE.sub(drop, body), dropped
+
+
 def repair(answer: Mapping[str, Any], rules: AnswerRules) -> tuple[dict[str, Any], list[str]]:
     """``answer`` with everything code can fix fixed, and what was changed.
 
@@ -330,14 +345,9 @@ def repair(answer: Mapping[str, Any], rules: AnswerRules) -> tuple[dict[str, Any
         repairs.append(f"removed citation {match.group(1)}")
         return ""
 
-    def drop_withheld(match: re.Match[str]) -> str:
-        cited = rules.withheld.intersection(_ANY_MARK.findall(match.group(0)))
-        if not cited:
-            return match.group(0)
-        repairs.append(f"deleted a sentence resting on withheld claim(s) {', '.join(sorted(cited))}")
-        return ""
-
-    body = _SENTENCE.sub(drop_withheld, body)
+    body, dropped = without_withheld(body, rules.withheld)
+    repairs += [f"deleted a sentence resting on withheld claim(s) {', '.join(cited)}"
+                for cited in dropped]
     body = _ANY_MARK.sub(keep_mark, body)
     body = _clean_links(body, rules, repairs)
     if spaced_lists(body) != body:

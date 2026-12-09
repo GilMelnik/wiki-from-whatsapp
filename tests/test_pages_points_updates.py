@@ -117,7 +117,10 @@ def test_a_removed_claim_leaves_its_point_and_the_emptied_point_goes(ws: PagesWo
     assert f"sentence that lost a mark: «{unmarked}» (it rests on no claim now)" in user
     assert (f"point gone (its last claim left the page): fact | נקודה {IDS[8]} | {IDS[8]}"
             in user)
-    assert EIGHT in ws.pages()["pages"]["agencies"]["body_md"]  # not written before accepted
+    # code's own change is stored at the run (the mark out, every word kept); the model's fix
+    # waits for the owner
+    stored = ws.pages()["pages"]["agencies"]["body_md"]
+    assert EIGHT not in stored and unmarked in stored
     _accept(ws)
     page = ws.pages()["pages"]["agencies"]
     assert [p["claims"] for p in page["points"]] == [[IDS[0]], [IDS[4]]]

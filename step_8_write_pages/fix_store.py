@@ -14,13 +14,15 @@ edited copy, the fixes file) and works on the files as they are then:
   each file; the accept is recorded for its undo.
 - ``reject(page_id, fix_ids)`` marks the fixes rejected; the page is not written, unless that
   decided its last fix.
-- When every fix of the page's latest ask is decided, the page is stored with the state it was
-  asked about (``fixes_file.finished_state``), so step 8 keeps it and the mover and step 10
-  see a current page; a new claim that only rejected fixes accounted for is left out with the
-  editor's reason (``fixes_file.finished_parts``).
+- When every fix of the page's latest ask is decided, the page is stored with its stored state
+  advanced by what that ask covered and still holds (``fixes_file.finished_state``; a move made
+  since keeps what it stored), so step 8 keeps it and the mover and step 10 see a current
+  page; a new claim that only rejected fixes accounted for is left out with the editor's reason
+  (``fixes_file.finished_parts``). A page that left the plan or has no claims any more stores
+  nothing: its fixes are only marked rejected.
 - ``undo(accept_id)`` puts the pages' files of the LAST accept that is not undone back exactly
-  as they were before it, only when nothing changed them since, and sets its fixes back to
-  proposed.
+  as they were before it, only when nothing changed them since and the page was not asked
+  again since, and sets its fixes back to proposed.
 
 ``fix_ids`` ``None``: every still-proposed fix of the page. ``digest``: the page's
 ``page_digest`` as the owner's screen showed it; a decision whose page or fixes changed since
@@ -147,7 +149,9 @@ class FixStore:
             for fix in accepted:
                 fix.update(status=ACCEPTED, decided_at=now)
             finished = self._store(wiki, payload, run, job, parts)
+            ask = latest_ask(payload, page_id)
             entry = {"id": len(payload["accepts"]) + 1, "at": now, "page_id": page_id,
+                     "ask": ask["ask"] if ask else None,
                      "fixes": [fix["id"] for fix in accepted], **finished.pop("record")}
             payload["accepts"].append(entry)
             write_fixes(self.path, payload)
@@ -168,7 +172,10 @@ class FixStore:
             for fix in chosen:
                 fix.update(status=REJECTED, decided_at=now)
             finished = {"finished": False}
-            if not any(fix["status"] == PROPOSED for fix in page_fixes(payload, page_id)):
+            gone = self.mover.runner(wiki, wiki.corpus)[1].get(page_id) is None
+            if gone:  # the page left the plan or has no claims: nothing to store
+                finished = {"finished": True}
+            elif not any(fix["status"] == PROPOSED for fix in page_fixes(payload, page_id)):
                 run, job = self._page(wiki, page_id)
                 finished = self._store(wiki, payload, run, job,
                                        base_page(current_text(job.source), job.context).page)
@@ -179,19 +186,19 @@ class FixStore:
 
     def _store(self, wiki: Wiki, payload: dict[str, Any], run: PagesRun, job: Job,
                parts: PageParts) -> dict[str, Any]:
-        """Write the page with ``parts``: with the state it was asked about when no fix of its
-        latest ask is proposed any more, else with its stored state. Returns ``finished`` and
-        the ``record`` (backups and written files) an undo needs."""
+        """Write the page with ``parts``: with its stored state advanced by what its latest ask
+        covered (``fixes_file.finished_state``) when no fix of that ask is proposed any more,
+        else with its stored state as it is. Returns ``finished`` and the ``record`` (backups
+        and written files) an undo needs."""
         page_id = job.page_id
         ask = latest_ask(payload, page_id)
         fixes = [fix for fix in page_fixes(payload, page_id) if ask and fix["ask"] == ask["ask"]]
         finished = ask is not None and not any(fix["status"] == PROPOSED for fix in fixes)
+        stored = wiki.previous["metadata"]["pages"][page_id]
+        state = {key: stored[key] for key in STATE_KEYS}
         if finished:
             parts = finished_parts(parts, fixes, job.context.main_ids)
-            state = finished_state(ask, parts, job.context)
-        else:
-            stored = wiki.previous["metadata"]["pages"][page_id]
-            state = {key: stored[key] for key in STATE_KEYS}
+            state = finished_state(state, job.state, ask, parts, job.context)
         record = {"ask": ask["ask"] if ask else None, "finished": finished,
                   "accepted": [fix["id"] for fix in fixes if fix["status"] == ACCEPTED]}
         item, stored_state = run.fixed(job, parts, state, record)
@@ -217,6 +224,10 @@ class FixStore:
                 raise FixRefused("Only the last accept that is not undone can be undone"
                                  + (f" (accept {entry['id']} of {entry['at']})." if entry
                                     else "; there is none."))
+            ask = latest_ask(payload, entry["page_id"])
+            if entry.get("ask") is not None and ask is not None and ask["ask"] != entry["ask"]:
+                raise FixRefused(f"The page {entry['page_id']} was asked again since the accept "
+                                 "(its fixes are newer), so the accept cannot be undone.")
             changed = changed_since(entry)
             if changed:
                 raise FixRefused(f"{changed} since the accept, so it cannot be undone; its "
