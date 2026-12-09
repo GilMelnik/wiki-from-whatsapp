@@ -10,6 +10,15 @@ fixes file, ``fixes_file``) and that nothing changed for since it was asked is W
 until something changes again. A page asked again covers again what the asks whose fixes it
 drops covered (their moves; their claims stay due in its delta). Every other page is KEPT.
 
+A page that only LOST CLAIMS IT NEVER TOLD is SETTLED by code, with no model call (task 99):
+its claim delta holds only removed claims (its brief the same), no move is due for it, and
+what code does before an update (``fixes.base_page``) leaves its body as it is (no removed
+claim has a mark in it, no sentence is deleted). Nothing is there for a model to fix: the run
+stores code's changes (those claims leave its ``left_out`` and its points) with its state
+advanced, as for a waiting page whose code changes are not stored yet, and it is kept (or
+waiting) on the next run. This comes before the full-write share: losing such claims is no
+reason to write a page again. It stays movable.
+
 A page's claims are DUE (``Job.claims_due``: no section may move from or to it) when they or its
 brief changed since its text was stored and no ask whose fixes still wait covers that change,
 apart from the claims moves carried (the owner is in the middle of moving: a page whose fixes
@@ -24,23 +33,24 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from step_8_write_pages.fixes import Fix
+from step_8_write_pages.fixes import Fix, base_page
 from step_8_write_pages.fixes_file import asked_moves, latest_ask, proposed
 from step_8_write_pages.front_matter import LabelRule
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext, page_state, writer_fingerprint
 from step_8_write_pages.moves_due import Touch, due
 from step_8_write_pages.update_prompt import ClaimDelta
-from step_8_write_pages.writer import UpdateCall, changed_share
+from step_8_write_pages.writer import UpdateCall, changed_share, current_text
 from utils.reconcile import diff_inputs
 
 UPDATE_CONFIG = PAGES_CONFIG["update"]
-KEEP, WAITING, UPDATE, WRITE = "keep", "waiting", "update", "write"
+KEEP, WAITING, UPDATE, WRITE, SETTLE = "keep", "waiting", "update", "write", "settle"
 
 
 @dataclass
 class Job:
-    """What happens to one page in this run: ``write``, ``update`` (ask for fixes), ``keep``
-    or ``waiting`` (asked about its state already; its fixes wait for the owner).
+    """What happens to one page in this run: ``write``, ``update`` (ask for fixes), ``keep``,
+    ``waiting`` (asked about its state already; its fixes wait for the owner) or ``settle``
+    (it only lost claims it never told: code stores the change, no call).
     ``touches``: the move events it is due for; ``claims_due``: its claims or brief changed
     since its text was stored and it was not asked about that yet."""
 
@@ -56,9 +66,10 @@ class Job:
     @property
     def movable(self) -> bool:
         """Whether a section may be moved from or to the page now: it is written and step 8
-        has nothing to write for its claims (moves to be asked about and fixes waiting do not
-        count)."""
-        return self.mode in (KEEP, WAITING) or (self.mode == UPDATE and not self.claims_due)
+        has nothing to write for its claims (moves to be asked about, fixes waiting and claims
+        it never told that left it do not count)."""
+        return (self.mode in (KEEP, WAITING, SETTLE)
+                or (self.mode == UPDATE and not self.claims_due))
 
     @property
     def reasons(self) -> list[str]:
@@ -137,6 +148,10 @@ class PagePlanner:
         diff = diff_inputs(old_state["claims"], state["claims"])
         delta = ClaimDelta(diff.new, diff.changed, diff.removed,
                            brief_changed=state["brief"] != old_state["brief"])
+        if not touches and self._untold_only(context, source, delta):
+            self.logger.info(f"{page_id}: lost only claims it never told "
+                             f"({', '.join(delta.removed)}); code settles it, no model call")
+            return Job(page_id, SETTLE, context, state, source, delta)
         share = changed_share(delta, len(context.records))
         if share > UPDATE_CONFIG["rewrite_changed_share"]:
             self.logger.info(f"{page_id}: {share:.0%} of its claims changed; rewriting in full")
@@ -147,6 +162,17 @@ class PagePlanner:
         if source != old_page:
             self.logger.info(f"{page_id}: its manual edit is the text this update asks fixes to")
         return Job(page_id, UPDATE, context, state, source, delta, again, claims_due=claims_due)
+
+    @staticmethod
+    def _untold_only(context: PageContext, source: Mapping[str, Any], delta: ClaimDelta
+                     ) -> bool:
+        """Whether the page only lost claims it never told: its delta holds removed claims
+        only, and code's own changes before an update (``fixes.base_page``) leave its body as
+        it is."""
+        if not delta.removed or delta.new or delta.changed or delta.brief_changed:
+            return False
+        current = current_text(source)
+        return base_page(current, context).page.body == current["body"]
 
     def _unasked(self, page_id: str, state: Mapping[str, Any], touches: Sequence[Touch]) -> bool:
         """Whether a page whose fixes wait has a claim or brief change its latest ask did not
