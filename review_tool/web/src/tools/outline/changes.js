@@ -38,7 +38,8 @@ function countMarked(parts, letter) {
 
 /**
  * What the parts of the pages of one preview (`highlights`: {pageId: parts}) show, for the
- * legend: {leaves, arrives, loses, bare, unlinked}, each the number of places.
+ * legend (also the passages of a page's fixes, as parts): {leaves, arrives, loses, bare,
+ * unlinked, removed, added}, each the number of places.
  */
 export function legendCounts(highlights) {
   const parts = Object.values(highlights ?? {}).flat();
@@ -49,5 +50,7 @@ export function legendCounts(highlights) {
     loses: countMarked(parts, letter("loses")),
     bare: countMarked(parts, letter("bare")),
     unlinked: countMarked(parts, letter("unlinked")),
+    removed: countMarked(parts, letter("removed")),
+    added: countMarked(parts, letter("added")),
   };
 }

@@ -82,7 +82,8 @@ def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
         acceptable, problem = False, ""
         if fix["status"] == PROPOSED:
             if base is None:
-                problem = "The page has no text or no claims now."
+                problem = ("The page has no claims now." if job is None else
+                           "Step 8 is to write the page in full: its fixes no longer apply.")
             else:
                 result = checked(base, fix, job.context, view.plan)
                 acceptable, problem = result.acceptable, result.problem

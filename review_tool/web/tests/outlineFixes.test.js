@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { legendCounts } from "../src/tools/outline/changes.js";
+import {
+  accountingLines,
+  decisionBody,
+  decisionText,
+  DONE_FOLD,
+  emptyText,
+  fixAfterDecision,
+  fixLegendCounts,
+  fixRows,
+  kindLabel,
+  listSummary,
+  pageAfterDecision,
+  pageCounts,
+  shownFix,
+  statusText,
+  waitingPage,
+} from "../src/tools/outline/fixes.js";
+import { CHANGE_CLOSE, CHANGE_OPEN, inline } from "../src/tools/outline/markdown.js";
+import { DETAIL_SCREEN, FIXES_VIEW, LIST_SCREEN, shownScreen } from "../src/tools/outline/selection.js";
+
+// Synthetic answers of GET /fixes and GET /fixes/page (the Outline tool's Fixes view).
+const page = (id, proposed, accepted = 0, rejected = 0) => ({ page_id: id, title: `דף ${id}`, proposed, accepted, rejected, done: proposed === 0 });
+const LIST = {
+  exists: true,
+  counts: { proposed: 3, accepted: 2, rejected: 1 },
+  pages_waiting: 2,
+  pages: [page("a", 2), page("b", 0, 2, 1), page("c", 1)],
+  last_accept: null,
+};
+const marked = (letter, text) => `${CHANGE_OPEN}${letter}${text}${CHANGE_CLOSE}`;
+const fix = (id, status, extra = {}) => ({ id, status, kind: "repeat", why: "w", edits: [], joins: [], points: [], left_out: [], passages: [], ...extra });
+const PAGE = {
+  page_id: "a",
+  digest: "d1",
+  fixes: [
+    fix("a:1.1", "accepted"),
+    fix("a:1.2", "proposed", { passages: [{ found: true, text: `לפני ${marked("R", "ישן")}${marked("A", "חדש")} אחרי.` }] }),
+    fix("a:1.3", "rejected"),
+    fix("a:1.4", "proposed", { left_out: [{ claim: "g-12345678", reason: "trivial" }] }),
+  ],
+};
+
+test("the list shows the pages that wait first and folds the decided ones away", () => {
+  const rows = fixRows(LIST);
+  assert.deepEqual(rows.map((row) => row.key), ["a", "c", DONE_FOLD]);
+  assert.equal(rows[0].section, "Fixes to decide");
+  assert.equal(rows[2].count, 1);
+  assert.deepEqual(fixRows(LIST, true).map((row) => row.key), ["a", "c", DONE_FOLD, "b"]);
+  assert.deepEqual(fixRows({ pages: [page("a", 1)] }).map((row) => row.key), ["a"]);
+  assert.deepEqual(fixRows(null), []);
+});
+
+test("the list says in one line when nothing waits", () => {
+  assert.equal(emptyText(null), null);
+  assert.equal(emptyText({ exists: false, pages: [], pages_waiting: 0 }), "No fixes: step 8 has proposed none yet.");
+  assert.equal(emptyText({ exists: true, pages: [page("b", 0, 1)], pages_waiting: 0 }), "No fix waits: every proposed fix is accepted or rejected.");
+  assert.equal(emptyText(LIST), null);
+  assert.equal(listSummary(LIST), "2 pages wait · 3 proposed · 2 accepted · 1 rejected");
+  assert.equal(statusText({ proposed: 0, accepted: 1, rejected: 0 }), "1 accepted");
+  assert.equal(statusText({}), "no fix");
+  assert.deepEqual(pageCounts(PAGE), { proposed: 2, accepted: 1, rejected: 1 });
+});
+
+test("after a decision the next waiting fix, then the next waiting page, is chosen", () => {
+  assert.equal(fixAfterDecision(PAGE, "a:1.2"), "a:1.4");
+  assert.equal(fixAfterDecision(PAGE, "a:1.4"), "a:1.2");
+  const decided = { ...PAGE, fixes: PAGE.fixes.map((item) => ({ ...item, status: item.status === "proposed" ? "accepted" : item.status })) };
+  assert.equal(fixAfterDecision(decided, "a:1.4"), null);
+  assert.equal(fixAfterDecision(PAGE, null), "a:1.2");
+  assert.equal(shownFix(PAGE, "a:1.3"), "a:1.3");
+  assert.equal(shownFix(PAGE, "gone"), "a:1.2");
+  assert.equal(shownFix(null, "x"), null);
+  // a page still waiting stays; a page now decided gives way to the next, else the one before
+  assert.equal(pageAfterDecision(LIST, "a"), "a");
+  const aDone = { ...LIST, pages: [page("a", 0, 2), page("b", 0, 2, 1), page("c", 1)] };
+  assert.equal(pageAfterDecision(aDone, "a"), "c");
+  const cDone = { ...LIST, pages: [page("a", 2), page("b", 0, 2, 1), page("c", 0, 1)] };
+  assert.equal(pageAfterDecision(cDone, "c"), "a");
+  assert.equal(waitingPage(LIST, null, 1), "a");
+  assert.equal(waitingPage(LIST, "a", 1), "c");
+  assert.equal(waitingPage(LIST, "a", -1), null);
+});
+
+test("a fix's kind is a short word and its claims show by short id", () => {
+  assert.equal(kindLabel("pointer_out"), "Pointer out");
+  assert.equal(kindLabel("conflict"), "Conflict");
+  assert.equal(kindLabel("unknown_kind"), "unknown_kind");
+  const lines = accountingLines({
+    joins: [{ claim: "g-1", to: "g-2" }],
+    points: [{ kind: "fact", statement: "נקודה", claims: ["g-3"] }],
+    left_out: [{ claim: "g-4", reason: "trivial" }],
+  });
+  assert.deepEqual(lines, [
+    { kind: "join", claim: "g-1", to: "g-2" },
+    { kind: "point", pointKind: "fact", statement: "נקודה", claims: ["g-3"] },
+    { kind: "left_out", claim: "g-4", reason: "trivial" },
+  ]);
+  assert.deepEqual(accountingLines(PAGE.fixes[3]), [{ kind: "left_out", claim: "g-12345678", reason: "trivial" }]);
+});
+
+test("a passage's marks read as text taken out and put in, and the legend counts them", () => {
+  const pieces = inline(PAGE.fixes[1].passages[0].text);
+  assert.deepEqual(
+    pieces.map((piece) => [piece.text, piece.changes ?? []]),
+    [["לפני ", []], ["ישן", ["removed"]], ["חדש", ["added"]], [" אחרי.", []]]
+  );
+  const counts = fixLegendCounts(PAGE);
+  assert.equal(counts.removed, 1);
+  assert.equal(counts.added, 1);
+  assert.equal(counts.leaves, 0);
+  assert.equal(legendCounts({}).removed, 0);
+});
+
+test("a decision goes with the digest the page was loaded with", () => {
+  assert.deepEqual(decisionBody(PAGE, "a:1.2"), { page_id: "a", fix_ids: ["a:1.2"], digest: "d1" });
+  assert.deepEqual(decisionBody(PAGE), { page_id: "a", fix_ids: null, digest: "d1" });
+  assert.equal(decisionText("reject", { rejected: ["x"] }), "1 fix rejected");
+  assert.equal(decisionText("accept", { accepted: ["x", "y"], refused: {} }), "2 fixes accepted");
+  assert.equal(decisionText("accept", { accepted: ["x"], refused: { y: "why" } }), "1 fix accepted; 1 could not be applied (see why on each)");
+});
+
+test("a phone shows a page's fixes only while the list still has the page", () => {
+  const args = { screen: DETAIL_SCREEN, view: FIXES_VIEW, suggestions: null, selectedKey: null, pages: [], pageId: null, fixes: LIST };
+  assert.equal(shownScreen({ ...args, fixPageId: "a" }), DETAIL_SCREEN);
+  assert.equal(shownScreen({ ...args, fixPageId: "gone" }), LIST_SCREEN);
+  assert.equal(shownScreen({ ...args, screen: LIST_SCREEN, fixPageId: "a" }), LIST_SCREEN);
+});

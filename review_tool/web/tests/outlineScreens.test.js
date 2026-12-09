@@ -145,8 +145,8 @@ test("unchanged parts are folded to their headings; the legend counts what shows
   assert.equal(shown[0].parts.length, 2);
   assert.deepEqual(shown[3].headings, [{ level: 3, text: "ג" }]);
   const target = [{ kind: "arrives", text: `## ד\n\n${marked("U", "קישור")} ${marked("U", "עוד")}` }];
-  assert.deepEqual(legendCounts({ a: parts, b: target }), { leaves: 1, arrives: 1, loses: 1, bare: 0, unlinked: 2 });
-  assert.deepEqual(legendCounts(null), { leaves: 0, arrives: 0, loses: 0, bare: 0, unlinked: 0 });
+  assert.deepEqual(legendCounts({ a: parts, b: target }), { leaves: 1, arrives: 1, loses: 1, bare: 0, unlinked: 2, removed: 0, added: 0 });
+  assert.deepEqual(legendCounts(null), { leaves: 0, arrives: 0, loses: 0, bare: 0, unlinked: 0, removed: 0, added: 0 });
 });
 
 test("a phone shows the chosen item only while it still exists, else the list", () => {

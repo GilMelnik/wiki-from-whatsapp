@@ -102,9 +102,9 @@ function Sample({ className, children }) {
 }
 
 /** What each colour of the preview means (`counts`: changes.legendCounts; a line per kind
- *  shown). Folded to one row of samples with a word or two each; opened, a line per kind. Open
+ *  shown; `plainNote`: what the plain text is). Folded to one row of samples with a word or two each; opened, a line per kind. Open
  *  or folded is remembered in the browser. */
-export function Legend({ counts }) {
+export function Legend({ counts, plainNote = "Plain text does not change; runs of it are folded to their headings." }) {
   const [open, setOpen] = useStoredState(TOOL_ID, "legendOpen", false);
   const rows = [
     counts.leaves > 0 && { key: "leaves", short: "leaves", sample: <Sample className={DELETED_CLASS}>טקסט</Sample>, text: "Struck through in red, “Leaves this page”: the text that leaves the page it is on." },
@@ -140,6 +140,8 @@ export function Legend({ counts }) {
         </>
       ),
     },
+    counts.removed > 0 && { key: "removed", short: "taken out", sample: <Sample className={DELETED_CLASS}>מילים</Sample>, text: "Struck through in red: the words the fix takes out of the page." },
+    counts.added > 0 && { key: "added", short: "put in", sample: <Sample className={ADDED_CLASS}>מילים</Sample>, text: "Bold in green: the words the fix puts in, where they go." },
   ].filter(Boolean);
   return (
     <div className="card space-y-1.5 p-2 text-xs text-slate-600">
@@ -162,7 +164,7 @@ export function Legend({ counts }) {
               <span>{row.text}</span>
             </p>
           ))}
-          <p>Plain text does not change; runs of it are folded to their headings.</p>
+          <p>{plainNote}</p>
         </>
       )}
     </div>

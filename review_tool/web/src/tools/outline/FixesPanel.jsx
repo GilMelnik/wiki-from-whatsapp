@@ -1,0 +1,202 @@
+import { useEffect, useRef } from "react";
+import { ADDED_CLASS, Bidi, DELETED_CLASS, Ltr, Panel, PanelState, useResource, useToast } from "@shell";
+import { api } from "./api.js";
+import { Legend } from "./ChangedPage.jsx";
+import { accountingLines, decisionBody, decisionText, fixAfterDecision, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
+import { Markdown } from "./Markdown.jsx";
+
+// The main panel of the Fixes view: the fixes step 8's update call proposed for one page, in
+// order. Each fix: its kind as a short chip, its status, the model's reason in English, and
+// every edit IN PLACE on the page as it stands (the server marks what the edit takes out and
+// puts in, with the sentence before and after; the colours of the move preview, its legend
+// above), then the claims it tells or leaves out by short id. "Accept" is offered only when
+// the server finds the fix fits the page as it is now, else the reason shows. "Accept all",
+// "Reject all", "Undo the last accept" and the pages before and after stay in the footer. A
+// decision goes with the digest the page was loaded with: a page that changed meanwhile is
+// refused and shown again.
+
+const STATUS_BADGES = { proposed: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
+const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "Rejected" };
+const PLAIN_NOTE = "Plain text is the page as it stands: the sentence before and after each change.";
+
+function Passage({ passage, decided, titles, marks }) {
+  if (passage.text && !decided) {
+    return (
+      <div className="rounded border-s-4 border-slate-300 bg-slate-50 p-2">
+        <Markdown text={passage.text} titles={titles} marks={marks} />
+      </div>
+    );
+  }
+  return (
+    <div className={`space-y-1 rounded border-s-4 p-2 ${decided ? "border-slate-300" : "border-rose-300"}`}>
+      <p className="text-xs text-slate-500">{decided ? "The edit as it was proposed:" : passage.found ? "This edit cannot be drawn in place:" : "This edit's text is not on the page as it stands:"}</p>
+      {passage.old && <Markdown text={passage.old} titles={titles} marks={marks} className={DELETED_CLASS} />}
+      {passage.new && <Markdown text={passage.new} titles={titles} marks={marks} className={ADDED_CLASS} />}
+    </div>
+  );
+}
+
+function Accounting({ fix }) {
+  const lines = accountingLines(fix);
+  if (!lines.length) return null;
+  return (
+    <ul className="space-y-1 text-xs text-slate-600">
+      {lines.map((line, index) => (
+        <li key={index}>
+          {line.kind === "join" && (
+            <>
+              Claim <Ltr className="font-mono">{line.claim}</Ltr> joins the point of <Ltr className="font-mono">{line.to}</Ltr>
+            </>
+          )}
+          {line.kind === "point" && (
+            <>
+              New point ({line.pointKind}): <Bidi className="text-sm text-slate-800">{line.statement}</Bidi> · claims{" "}
+              {line.claims.map((claim) => (
+                <Ltr key={claim} className="me-1 font-mono">
+                  {claim}
+                </Ltr>
+              ))}
+            </>
+          )}
+          {line.kind === "left_out" && (
+            <>
+              Claim <Ltr className="font-mono">{line.claim}</Ltr> is left out: {line.reason}
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FixCard({ fix, selected, onSelect, busy, onDecide, titles, marks }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
+  const proposed = fix.status === PROPOSED;
+  return (
+    <section ref={ref} className={`card space-y-3 ${selected ? "ring-2 ring-blue-500" : ""}`} onClick={() => onSelect(fix.id)} aria-current={selected}>
+      <header className="flex flex-wrap items-center gap-2">
+        <span className="badge badge-sky">{kindLabel(fix.kind)}</span>
+        <span className={`badge ${STATUS_BADGES[fix.status]}`}>{STATUS_LABELS[fix.status] ?? fix.status}</span>
+        <Ltr className="text-xs text-slate-400">{fix.id}</Ltr>
+        {proposed && (
+          <span className="ms-auto flex gap-2">
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy || !fix.acceptable} onClick={() => onDecide("accept", fix.id)}>
+              Accept
+            </button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onDecide("reject", fix.id)}>
+              Reject
+            </button>
+          </span>
+        )}
+      </header>
+      {fix.why && (
+        <p dir="ltr" className="text-sm text-slate-700">
+          {fix.why}
+        </p>
+      )}
+      {proposed && !fix.acceptable && fix.problem && (
+        <p className="note note-danger" dir="auto">
+          Cannot be accepted: {fix.problem}
+        </p>
+      )}
+      {(fix.passages ?? []).map((passage, index) => (
+        <Passage key={index} passage={passage} decided={!proposed} titles={titles} marks={marks} />
+      ))}
+      {!fix.edits?.length && <p className="text-xs text-slate-500">This fix changes no text of the page.</p>}
+      <Accounting fix={fix} />
+    </section>
+  );
+}
+
+/**
+ * One page's fixes. `pageId`; `fixId` / `onFix(id)`: the selected fix; `list`: GET /fixes (for
+ * the subtitle and the last accept); `nav`: {previous, next, onPrevious, onNext} through the
+ * pages whose fixes wait; `onDecided(answer)`: a decision's (or an undo's) answer, {result,
+ * list, page}; `back`: the way back on a phone; `busy` / `onBusy(flag)`: a decision on its way.
+ */
+export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy, onBusy, onDecided, titles, marks }) {
+  const toast = useToast();
+  const loaded = useResource(() => api.get("/fixes/page", { page_id: pageId }), [pageId]);
+  const page = loaded.data ?? null;
+  const selected = shownFix(page, fixId);
+  const waiting = (page?.fixes ?? []).filter((fix) => fix.status === PROPOSED).length;
+  const lastAccept = list?.last_accept ?? null;
+
+  const settle = (answer, decided) => {
+    if (answer.page) loaded.setData(answer.page);
+    onFix(answer.page ? fixAfterDecision(answer.page, decided) : null);
+    onDecided(answer);
+  };
+  const decide = async (route, id = null) => {
+    onBusy(true);
+    try {
+      const answer = await api.post(`/fixes/${route}`, decisionBody(page, id));
+      toast.success(decisionText(route, answer.result));
+      settle(answer, id ?? selected);
+    } catch (error) {
+      toast.error(error);
+      loaded.reload();
+    } finally {
+      onBusy(false);
+    }
+  };
+  const undo = async () => {
+    onBusy(true);
+    try {
+      const answer = await api.post("/fixes/undo", { id: lastAccept.id });
+      toast.success("The last accept is undone");
+      if (answer.result.page_id === pageId) settle(answer, null);
+      else onDecided(answer);
+    } catch (error) {
+      toast.error(error);
+    } finally {
+      onBusy(false);
+    }
+  };
+
+  const footer = (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className="btn btn-primary" disabled={busy || !waiting} onClick={() => decide("accept")}>
+        Accept all
+      </button>
+      <button type="button" className="btn" disabled={busy || !waiting} onClick={() => decide("reject")}>
+        Reject all
+      </button>
+      {lastAccept && (
+        <button type="button" className="btn" disabled={busy} onClick={undo} title={`Accept ${lastAccept.id} on ${lastAccept.title ?? lastAccept.page_id}`}>
+          Undo the last accept
+        </button>
+      )}
+      <span className="ms-auto flex gap-2">
+        <button type="button" className="btn" disabled={busy || !nav.previous} onClick={nav.onPrevious}>
+          ‹ Previous page
+        </button>
+        <button type="button" className="btn" disabled={busy || !nav.next} onClick={nav.onNext}>
+          Next page ›
+        </button>
+      </span>
+    </div>
+  );
+
+  return (
+    <Panel title="Proposed fixes" subtitle={list ? listSummary(list) : null} actions={back} footer={footer}>
+      <PanelState loading={loaded.loading} error={loaded.error} hasData={Boolean(page)} onRetry={loaded.reload}>
+        {page && (
+          <div className="max-w-4xl space-y-4 p-4 text-sm">
+            <p>
+              On <Bidi className="font-semibold">{title ?? page.title ?? pageId}</Bidi> · {statusText(pageCounts(page))}
+            </p>
+            <Legend counts={fixLegendCounts(page)} plainNote={PLAIN_NOTE} />
+            {page.fixes.map((fix) => (
+              <FixCard key={fix.id} fix={fix} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} titles={titles} marks={marks} />
+            ))}
+          </div>
+        )}
+      </PanelState>
+    </Panel>
+  );
+}
+
