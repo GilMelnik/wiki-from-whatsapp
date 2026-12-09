@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { legendCounts } from "../src/tools/outline/changes.js";
 import {
   accountingLines,
+  codeLines,
   decisionBody,
   decisionText,
   DONE_FOLD,
@@ -127,4 +128,12 @@ test("a phone shows a page's fixes only while the list still has the page", () =
   assert.equal(shownScreen({ ...args, fixPageId: "a" }), DETAIL_SCREEN);
   assert.equal(shownScreen({ ...args, fixPageId: "gone" }), LIST_SCREEN);
   assert.equal(shownScreen({ ...args, screen: LIST_SCREEN, fixPageId: "a" }), LIST_SCREEN);
+});
+
+test("what code did before the ask shows as information", () => {
+  assert.deepEqual(codeLines(null), []);
+  assert.deepEqual(codeLines({ stripped: [], withheld: [], deleted: 0 }), []);
+  const lines = codeLines({ stripped: ["g-1"], withheld: ["g-2"], deleted: 2 });
+  assert.deepEqual(lines.map((line) => [line.kind, line.claims]), [["withheld", ["g-2"]], ["stripped", ["g-1"]]]);
+  assert.match(lines[0].text, /^2 sentences deleted/);
 });

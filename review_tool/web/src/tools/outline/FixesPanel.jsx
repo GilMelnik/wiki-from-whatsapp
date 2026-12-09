@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { ADDED_CLASS, Bidi, DELETED_CLASS, Ltr, Panel, PanelState, useResource, useToast } from "@shell";
 import { api } from "./api.js";
 import { Legend } from "./ChangedPage.jsx";
-import { accountingLines, decisionBody, decisionText, fixAfterDecision, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
+import { accountingLines, codeLines, decisionBody, decisionText, fixAfterDecision, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
 import { Markdown } from "./Markdown.jsx";
 
 // The main panel of the Fixes view: the fixes step 8's update call proposed for one page, in
@@ -32,6 +32,27 @@ function Passage({ passage, decided, titles, marks }) {
       <p className="text-xs text-slate-500">{decided ? "The edit as it was proposed:" : passage.found ? "This edit cannot be drawn in place:" : "This edit's text is not on the page as it stands:"}</p>
       {passage.old && <Markdown text={passage.old} titles={titles} marks={marks} className={DELETED_CLASS} />}
       {passage.new && <Markdown text={passage.new} titles={titles} marks={marks} className={ADDED_CLASS} />}
+    </div>
+  );
+}
+
+/** What code did to the page before it was asked (stored already; information only). */
+function CodeNote({ code }) {
+  const lines = codeLines(code);
+  if (!lines.length) return null;
+  return (
+    <div className="note note-plain space-y-1 text-xs">
+      <p className="font-semibold">Done by code before the page was asked (already on the page):</p>
+      {lines.map((line) => (
+        <p key={line.kind}>
+          {line.text}{" "}
+          {line.claims.map((claim) => (
+            <Ltr key={claim} className="me-1 font-mono">
+              {claim}
+            </Ltr>
+          ))}
+        </p>
+      ))}
     </div>
   );
 }
@@ -189,6 +210,7 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
             <p>
               On <Bidi className="font-semibold">{title ?? page.title ?? pageId}</Bidi> · {statusText(pageCounts(page))}
             </p>
+            <CodeNote code={page.code} />
             <Legend counts={fixLegendCounts(page)} plainNote={PLAIN_NOTE} />
             {page.fixes.map((fix) => (
               <FixCard key={fix.id} fix={fix} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} titles={titles} marks={marks} />

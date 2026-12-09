@@ -13,7 +13,7 @@ from review_tool.tools.outline.highlights import ADDED, CLOSE, OPEN, REMOVED, fi
 from step_8_write_pages.fixes_file import read_fixes
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import Setup
-from tests.test_page_fixes_run import MOVE, SHORTER, TOR, edit_fix, step_8
+from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, step_8
 
 LATER = f"משפט על תורים, מאוחר יותר.[^{IDS[10]}]"
 
@@ -49,6 +49,7 @@ def test_the_list_and_a_page_show_each_fix_checked_where_it_stands(setup: Setup)
     assert listing["pages"] == [{"page_id": "clinics", "title": listing["pages"][0]["title"],
                                  "proposed": 2, "accepted": 0, "rejected": 0, "done": False}]
     page = setup.get("/fixes/page", page_id="clinics")
+    assert page["code"] == {"stripped": [], "withheld": [], "deleted": 0}
     first, second = page["fixes"]
     assert first["id"] == "clinics:1.1" and first["kind"] == "pointer" and first["why"]
     assert first["acceptable"] and first["problem"] == ""

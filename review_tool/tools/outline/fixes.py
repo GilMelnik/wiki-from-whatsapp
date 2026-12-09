@@ -9,7 +9,9 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
   the plan's order; ``last_accept``: ``{id, at, page_id, title, fixes}`` of the last accept
   that is not undone (``null``: none), the one an undo puts back.
 - ``fixes_page``: ``{page_id, title, digest, fixes: [fix + {acceptable, problem, passages}],
-  last_accept}``. A proposed fix is checked on the page as it is now (``fixes.checked``, after
+  code: {stripped, withheld, deleted}, last_accept}``; ``code``: what code did to the page
+  before its latest ask, stored at that run (the claims whose marks it took out, the withheld
+  claims whose sentences it deleted, how many sentences). A proposed fix is checked on the page as it is now (``fixes.checked``, after
   what needs no model, ``fixes.base_page``): ``acceptable`` and, when not, ``problem`` (why);
   a decided fix is neither. ``passages``: each edit where it stands (``highlights.
   fix_passage``). ``digest`` (``fix_store.page_digest``) goes back with a decision, which is
@@ -27,7 +29,7 @@ from review_tool.tools.outline.highlights import fix_passage
 from review_tool.tools.outline.view import OutlineView
 from step_8_write_pages.fix_store import page_digest
 from step_8_write_pages.fixes import base_page, checked
-from step_8_write_pages.fixes_file import ACCEPTED, PROPOSED, REJECTED, page_fixes
+from step_8_write_pages.fixes_file import ACCEPTED, PROPOSED, REJECTED, latest_ask, page_fixes
 from step_8_write_pages.writer import current_text
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
@@ -89,6 +91,9 @@ def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
                 acceptable, problem = result.acceptable, result.problem
         passages = [] if base is None else [fix_passage(base.body, edit) for edit in fix["edits"]]
         shown.append({**fix, "acceptable": acceptable, "problem": problem, "passages": passages})
+    ask = latest_ask(payload, page_id) or {}
     return {"page_id": page_id, "title": titles.get(page_id),
             "digest": page_digest(view.wiki.page(page_id), fixes), "fixes": shown,
+            "code": {key: ask.get(key) or ([] if key != "deleted" else 0)
+                     for key in ("stripped", "withheld", "deleted")},
             "last_accept": last_accept(payload, titles)}

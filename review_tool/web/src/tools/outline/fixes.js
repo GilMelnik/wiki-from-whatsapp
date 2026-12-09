@@ -127,6 +127,17 @@ export function accountingLines(fix) {
   ];
 }
 
+/** What code did to a page before it was asked (GET /fixes/page `code`), as lines: {kind,
+ *  text, claims}; none when it did nothing. */
+export function codeLines(code) {
+  const lines = [];
+  if (code?.deleted) {
+    lines.push({ kind: "withheld", text: `${countText(code.deleted, "sentence")} deleted: they rested on claims no page may tell:`, claims: code.withheld ?? [] });
+  }
+  if (code?.stripped?.length) lines.push({ kind: "stripped", text: "Reference marks taken out (the claims left the page; every word stays):", claims: code.stripped });
+  return lines;
+}
+
 /** The legend's counts of a page's fixes (changes.legendCounts over their passages). */
 export function fixLegendCounts(page) {
   const parts = (page?.fixes ?? []).flatMap((fix) => (fix.passages ?? []).filter((passage) => passage.text).map((passage) => ({ kind: "changed", text: passage.text })));
