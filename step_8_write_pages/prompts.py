@@ -1,19 +1,18 @@
-"""The page writer's prompts: one call writes a page in full, one call updates it.
+"""The page writer's prompts: the call that writes a page in full, and what every call shares.
 
 Transport: JSON through the provider's structured output (``complete_json`` with a schema).
 Long Hebrew markdown inside JSON is safe there: decoding is constrained to the schema, so
 quotes such as the one in an abbreviation are always escaped, a truncated answer is never
 cached and never parsed as a page, and the fields (points, left_out, body, questions,
-related, the update's "no change") need no hand-written parser. The order of the schema is
+related) need no hand-written parser. The order of the schema is
 the order of the work: first the page's points (each one thing the page says, with every
 claim behind it, ``step_8_write_pages.points``) and the claims left out, then the body
 written from them (one statement per point), then the questions about it. The model writes
 no summary: the page's summary is its lead, taken in code (``front_matter.lead_summary``).
 The second ask of an answer that fails its checks is in ``step_8_write_pages.second_ask``.
 
-An update starts from the stored points: the prompt shows them with the claims that left the
-page already taken out (a point that lost its last claim is listed as gone), so a new claim
-that repeats a point can join it and leave the text alone.
+The update call (fixes to a written page, never the page again) adds its own part to the same
+rules: ``step_8_write_pages.update_prompt``.
 
 Layout for prompt caching: the system prompt (rules, identical for every page) is cached
 automatically; the link catalogue (identical for every page of a run) is the first user
@@ -24,12 +23,11 @@ served from the LLM disk cache.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from step_8_write_pages.inputs import MAIN, PageContext, Record, hebrew_month
-from step_8_write_pages.points import KINDS, POINTS_CONFIG, REASONS, Point, tidy
+from step_8_write_pages.points import KINDS, POINTS_CONFIG, REASONS
 from utils.llm_client import CacheSegment
 
 # The owner's rules for Hebrew text on the wiki: the writer follows them (rule 9) and the
@@ -241,55 +239,17 @@ A JSON object:
 `relation` in snake_case English, e.g. `see_also`, `prerequisite`, `next_step`, `part_of`, \
 `alternative`, `detail_of`."""
 
-_UPDATE_RULES = """
-
-## Updating an existing article
-You do not write from scratch: you update <current_article> because some of its claims \
-changed. The current article may contain edits by the wiki's editor: keep them.
-- <current_points> lists the points the current article was written from (`kind | statement \
-| claims`) and the claims it left out; claims that are no longer main claims of the page are \
-already taken out of them.
-- <changes> lists the claims that are `new` to the page, `changed` (counts, dates, role or \
-wording; the line shows the current version) and `removed` (by id), and the points that \
-lost their last claim (delete what rests only on them).
-- <claims> lists every claim the page has now, so you can mark them and keep both sides \
-balanced.
-- Start from the current points and keep them. A new claim that says what a point already \
-says joins that point (add its id): the text then usually stays as it is. A changed claim \
-stays in its point unless what it says moved to another one. A new claim that adds \
-something is a new point: work it in where it fits (an existing section, or a new section \
-when none fits), as one statement.
-- Keep the wording, structure and order of every part the changes do not touch. Do not \
-rephrase, shorten or reorder untouched sentences or sections.
-- Revise a sentence that rests on a changed claim only where its point's statement changed; \
-delete what rests only on removed claims (or just their marks when other marks still back \
-the sentence). Everything you add or change follows the writing rules.
-- When the page's title, description or scope changed (<changes> says so), adjust only what \
-no longer fits.
-- If the article's text needs no change at all (for example every new claim joined a point \
-the text already says, or a count changed that the text does not quote), set `no_change` to \
-true and return the current questions and related unchanged and an empty body. \
-`points` and `left_out` are returned in full even then: they are stored with the page.
-
-## What you return
-A JSON object:
-""" + _POINTS_OUTPUT.replace("the page's points,", "the WHOLE updated list of the page's points,") + """
-- `no_change`: true only when nothing in the article's text needs to change.
-- `body`: the WHOLE updated article (not a diff), or "" when `no_change` is true.
-- `questions`, `related`: as in the current article, updated when the article's content \
-changed (questions: 5-10 in Hebrew; related: catalogue pages with a snake_case `relation`)."""
-
-
 def _listing(described: Mapping[str, str]) -> str:
     return "\n".join(f"  - `{name}`: {text}" for name, text in described.items())
 
 
-_SYSTEM = _RULES.format(kinds=_listing(POINTS_CONFIG["kinds"]),
-                        reasons=_listing(POINTS_CONFIG["left_out_reasons"]),
-                        hebrew=HEBREW_WRITING_RULES, spellings=HEBREW_FIXED_SPELLINGS)
+# The rules every call of the writer starts with (the update call adds its own part,
+# ``step_8_write_pages.update_prompt``).
+SYSTEM_RULES = _RULES.format(kinds=_listing(POINTS_CONFIG["kinds"]),
+                             reasons=_listing(POINTS_CONFIG["left_out_reasons"]),
+                             hebrew=HEBREW_WRITING_RULES, spellings=HEBREW_FIXED_SPELLINGS)
 
-WRITE_SYSTEM = _SYSTEM + _WRITE_OUTPUT
-UPDATE_SYSTEM = _SYSTEM + _UPDATE_RULES
+WRITE_SYSTEM = SYSTEM_RULES + _WRITE_OUTPUT
 
 _TEXT = {"type": "string"}
 _RELATED = {"type": "array", "items": {
@@ -320,7 +280,6 @@ POINTS_PROPERTIES = {
     })},
 }
 WRITE_SCHEMA = object_schema({**POINTS_PROPERTIES, **_ANSWER})
-UPDATE_SCHEMA = object_schema({**POINTS_PROPERTIES, "no_change": {"type": "boolean"}, **_ANSWER})
 
 
 def _when(first: str, last: str) -> str:
@@ -361,7 +320,8 @@ def claim_line(record: Record) -> str:
     return " | ".join(parts)
 
 
-def _page_block(context: PageContext) -> str:
+def page_block(context: PageContext) -> str:
+    """The page's brief and the corpus's "as of" date, as every call shows them."""
     brief = context.brief
     return "\n".join([
         "<page>",
@@ -375,73 +335,18 @@ def _page_block(context: PageContext) -> str:
     ])
 
 
-def _claims_block(records: Sequence[Record]) -> str:
+def claims_block(records: Sequence[Record]) -> str:
+    """``records`` as the ``<claims>`` block (``claim_line`` each)."""
     lines = "\n".join(claim_line(record) for record in records)
     return f'<claims count="{len(records)}">\n{lines}\n</claims>'
 
 
-def _catalogue(context: PageContext) -> CacheSegment:
+def catalogue_segment(context: PageContext) -> CacheSegment:
+    """The link catalogue: the first user segment of every call, with its own breakpoint."""
     return CacheSegment(f"<catalogue>\n{context.catalogue}\n</catalogue>\n\n", cache=True)
 
 
 def write_prompt(context: PageContext) -> tuple[str, list[CacheSegment]]:
     """``(system, user)`` of a full write."""
-    tail = f"{_page_block(context)}\n\n{_claims_block(context.records)}\n\nWrite the article."
-    return WRITE_SYSTEM, [_catalogue(context), CacheSegment(tail)]
-
-
-def _current_block(current: Mapping[str, Any]) -> str:
-    meta = {key: current[key] for key in ("questions", "related")}
-    return "\n".join([
-        "<current_article>",
-        f"<meta>{json.dumps(meta, ensure_ascii=False)}</meta>",
-        "<body>", current["body"], "</body>",
-        "</current_article>",
-    ])
-
-
-def point_line(point: Point) -> str:
-    """One stored point as an update reads it: ``kind | statement | claims``."""
-    return f"{point['kind']} | {point['statement']} | {', '.join(point['claims'])}"
-
-
-def _points_block(points: Sequence[Point], left_out: Sequence[Mapping[str, str]]) -> str:
-    if not points and not left_out:
-        return ("<current_points>\nnone stored: list the points of the current article from "
-                "its claims\n</current_points>")
-    lines = [f"- {point_line(point)}" for point in points]
-    if left_out:
-        lines.append("left out: " + ", ".join(f"{e['claim']} ({e['reason']})" for e in left_out))
-    return "<current_points>\n" + "\n".join(lines) + "\n</current_points>"
-
-
-def _changes_block(context: PageContext, new: Sequence[str], changed: Sequence[str],
-                   removed: Sequence[str], gone: Sequence[Point], brief_changed: bool) -> str:
-    by_id = {record["id"]: record for record in context.records}
-    lines = [f"new: {claim_line(by_id[sid])}" for sid in new]
-    lines += [f"changed: {claim_line(by_id[sid])}" for sid in changed]
-    lines += [f"removed: {sid}" for sid in removed]
-    lines += [f"point gone (its last claim left the page): {point_line(point)}" for point in gone]
-    if brief_changed:
-        lines.append("the page's title, description or scope changed (see <page>)")
-    return "<changes>\n" + "\n".join(lines) + "\n</changes>"
-
-
-def update_prompt(context: PageContext, current: Mapping[str, Any], *, new: Sequence[str],
-                  changed: Sequence[str], removed: Sequence[str],
-                  brief_changed: bool) -> tuple[str, list[CacheSegment]]:
-    """``(system, user)`` of an update. ``current``: body (marks, no definitions), questions,
-    related, points and left_out of the current effective page (as
-    ``writer.current_text`` gives them); the points are shown without the claims that are
-    no longer main claims of the page."""
-    carried = tidy(current["points"], current["left_out"], context.main_ids)
-    tail = "\n\n".join([
-        _page_block(context),
-        _current_block(current),
-        _points_block(carried.points, carried.left_out),
-        _changes_block(context, new, changed, removed, carried.emptied, brief_changed),
-        _claims_block(context.records),
-        "Update the article.",
-    ])
-    return UPDATE_SYSTEM, [_catalogue(context), CacheSegment(tail)]
-
+    tail = f"{page_block(context)}\n\n{claims_block(context.records)}\n\nWrite the article."
+    return WRITE_SYSTEM, [catalogue_segment(context), CacheSegment(tail)]

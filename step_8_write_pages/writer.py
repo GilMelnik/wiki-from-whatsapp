@@ -1,24 +1,27 @@
-"""The two model calls of step 8: write a page in full, or update it from its current text.
+"""The two model calls of step 8: write a page in full, or ask for FIXES to its current text.
 
-``PageWriter.write(context)`` and ``PageWriter.update(context, current, delta)`` are the whole
-contract (tasks 26 and 50 build on ``update``). Both return a ``PageText``: the page's points
-and the claims left out (``step_8_write_pages.points``), the body with its ``[^g-…]`` marks
-and no footnote definitions (step 11 renders the references from the claims), the
-questions, ``related`` in the C9 form ``[{slug, relation}]``, whether the text changed,
-and a ``report`` (calls, problems found, the second ask, repairs, points by kind, claims left
-out and why, statements, marks, uncited disputed claims). Each answer is checked
-(``step_8_write_pages.checks``); a failing answer gets ONE second ask that names the problems
-and asks only for the changes (``step_8_write_pages.second_ask``: edits to the body and, when
-they change, the points; the whole answer again only when the body was empty), then whatever
-is still wrong is repaired and recorded. A page leaving out more than
+``PageWriter.write(context)`` returns a ``PageText``: the page's points and the claims left
+out (``step_8_write_pages.points``), the body with its ``[^g-…]`` marks and no footnote
+definitions (step 11 renders the references from the claims), the questions, ``related`` in
+the C9 form ``[{slug, relation}]`` and a ``report`` (calls, problems found, the second ask,
+repairs, points by kind, claims left out and why, statements, marks, uncited disputed claims).
+Each answer is checked (``step_8_write_pages.checks``); a failing answer gets ONE second ask
+that names the problems and asks only for the changes (``step_8_write_pages.second_ask``:
+edits to the body and, when they change, the points; the whole answer again only when the body
+was empty), then whatever is still wrong is repaired and recorded. A page leaving out more than
 ``pages.max_left_out_share`` of its main claims is logged as a warning.
 
-A call is prepared first (``write_call`` / ``update_call``: a ``PageCall`` holding the client,
-the prompts, the schema and the rules) and then completed: one sync call after the other
-(``complete``), or with every page's call in one batch per round
-(``step_8_write_pages.batch``). Both routes check an answer with the same methods
-(``checked``, ``retry_problems``, ``second_ask.second_ask``, ``finish_second``, ``finish``),
-so they send the same requests and treat the same answer the same way.
+The update call (task 98) never returns the page: ``update_call`` prepares the request of an
+``update_prompt.UpdateRequest`` and ``fixes_of`` reads its answer as a list of fixes
+(``step_8_write_pages.fixes``), each a proposal the owner accepts or rejects
+(``step_8_write_pages.fixes_file``). There is no second ask for an update: what the model
+returns is checked, stored and shown; a claim the answer does not account for stays due.
+
+A call is prepared first (``write_call`` / ``update_call``) and then completed: one sync call
+after the other (``complete`` / ``ask_fixes``), or with every page's call in one batch per
+round (``step_8_write_pages.batch``). Both routes read an answer with the same methods
+(``checked``, ``retry_problems``, ``second_ask.second_ask``, ``finish_second``, ``finish``,
+``fixes_of``), so they send the same requests and treat the same answer the same way.
 """
 
 from __future__ import annotations
@@ -34,29 +37,23 @@ from step_8_write_pages.checks import (
     prose_words,
     repair,
     rules_for,
-    sentences,
     statements,
     strip_definitions,
     uncited_required,
 )
+from step_8_write_pages.fixes import Fix, fix_from
 from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, PageContext
 from step_8_write_pages.points import LeftOut, Point, point_report
-from step_8_write_pages.prompts import UPDATE_SCHEMA, WRITE_SCHEMA, update_prompt, write_prompt
+from step_8_write_pages.prompts import WRITE_SCHEMA, write_prompt
 from step_8_write_pages.second_ask import SecondAsk, second_ask
+from step_8_write_pages.update_prompt import (
+    UPDATE_SCHEMA,
+    ClaimDelta,
+    UpdateRequest,
+    update_prompt,
+)
 from utils.llm_client import CacheSegment, LLMClient
 from utils.wiki_links import find_wiki_links
-
-
-@dataclass(frozen=True)
-class ClaimDelta:
-    """What changed on a page since its text was written: short ids new to it, changed
-    (record fingerprint differs) and removed, and whether its title / description / scope
-    changed."""
-
-    new: tuple[str, ...] = ()
-    changed: tuple[str, ...] = ()
-    removed: tuple[str, ...] = ()
-    brief_changed: bool = False
 
 
 @dataclass
@@ -68,12 +65,11 @@ class PageText:
     related: list[dict[str, str]]
     points: list[Point] = field(default_factory=list)
     left_out: list[LeftOut] = field(default_factory=list)
-    changed: bool = True
     report: dict[str, Any] = field(default_factory=dict)
 
 
 def current_text(page: Mapping[str, Any]) -> dict[str, Any]:
-    """The model-owned parts of a stored C9 page, as an update reads them."""
+    """The model-owned parts of a stored C9 page, as an update (and a move) reads them."""
     front_matter = page["front_matter"]
     return {
         "body": strip_definitions(page["body_md"]),
@@ -96,7 +92,19 @@ class PageCall:
     rules: AnswerRules
     context: PageContext
     task: str
-    current: Mapping[str, Any] | None
+
+
+@dataclass(frozen=True)
+class UpdateCall:
+    """One page's request for fixes (``update_prompt``) and what it was built from."""
+
+    llm: LLMClient
+    system: str
+    user: list[CacheSegment]
+    schema: dict[str, Any]
+    context: PageContext
+    task: str
+    request: UpdateRequest
 
 
 class PageWriter:
@@ -115,38 +123,36 @@ class PageWriter:
                           required=context.required_ids(), withheld=context.withheld)
         system, user = write_prompt(context)
         return PageCall(self.write_llm, system, user, WRITE_SCHEMA, rules, context,
-                        task=f"write:{context.page_id}", current=None)
+                        task=f"write:{context.page_id}")
 
-    def update_call(self, context: PageContext, current: Mapping[str, Any], delta: ClaimDelta
-                    ) -> PageCall:
-        """The call that updates the page from ``current`` (stage ``update``); see ``update``."""
-        rules = rules_for(context.page_id, context.records, self.plan,
-                          required=context.required_ids(), frozen=sentences(current["body"]),
-                          withheld=context.withheld)
-        system, user = update_prompt(context, current, new=delta.new, changed=delta.changed,
-                                     removed=delta.removed, brief_changed=delta.brief_changed)
-        return PageCall(self.update_llm, system, user, UPDATE_SCHEMA, rules, context,
-                        task=f"update:{context.page_id}", current=current)
+    def update_call(self, context: PageContext, request: UpdateRequest) -> UpdateCall:
+        """The call that asks for fixes to the page (stage ``update``)."""
+        system, user = update_prompt(context, request)
+        return UpdateCall(self.update_llm, system, user, UPDATE_SCHEMA, context,
+                          task=f"update:{context.page_id}", request=request)
 
     def write(self, context: PageContext) -> PageText:
         """The page in full from its claims (stage ``write``), by sync calls."""
         return self.complete(self.write_call(context))
 
-    def update(self, context: PageContext, current: Mapping[str, Any], delta: ClaimDelta
-               ) -> PageText:
-        """The page updated from ``current`` (stage ``update``), by sync calls.
+    def ask_fixes(self, call: UpdateCall) -> list[Fix]:
+        """The fixes of ``call`` by one sync call (a call error or an unusable answer
+        raises)."""
+        raw = call.llm.complete_json(call.system, call.user, task=call.task,
+                                     response_schema=call.schema)
+        return self.fixes_of(call, raw)
 
-        ``current``: the current EFFECTIVE page as ``current_text`` returns it (body with marks
-        but no definitions, questions, related as ``[{page_id, relation}]``, points,
-        left_out), so the owner's edits are the starting text and the stored points the
-        starting list. ``delta``: the new / changed / removed short ids (``context`` holds the
-        page's claims now). Returns the whole updated page with the whole updated points list;
-        when the model answers "no change needed" the current text with ``changed=False`` and
-        the points as the model returned them (a new claim that joined a point). Checks: those
-        of a write over the whole page, except that sentences of the current body are not held
-        to the "told once" rule.
-        """
-        return self.complete(self.update_call(context, current, delta))
+    def fixes_of(self, call: UpdateCall, raw: Any) -> list[Fix]:
+        """The fixes of the answer ``raw`` (``ValueError`` when it has no list of fixes; a
+        fix that is not one is logged and left out)."""
+        if not isinstance(raw, dict) or not isinstance(raw.get("fixes"), list):
+            raise ValueError(f"{call.task}: the model's answer has no list of fixes: "
+                             f"{str(raw)[:200]}")
+        fixes = [fix_from(item) for item in raw["fixes"]]
+        if None in fixes:
+            self.logger.warning(f"{call.task}: {fixes.count(None)} of {len(fixes)} fixes are "
+                                "not fixes and are left out")
+        return [fix for fix in fixes if fix is not None]
 
     def complete(self, call: PageCall) -> PageText:
         """The page of ``call`` by sync calls: the answer, then ONE second ask naming its
@@ -165,19 +171,14 @@ class PageWriter:
 
     @staticmethod
     def checked(call: PageCall, answer: Any) -> dict[str, Any]:
-        """The model's ``answer`` as the checks read it (a "no change needed" update gets the
-        current text); ``ValueError`` when it has no body or no points / left_out lists."""
+        """The model's ``answer`` as the checks read it; ``ValueError`` when it has no body or
+        no points / left_out lists."""
         task = call.task
         if not isinstance(answer, dict) or not isinstance(answer.get("body"), str):
             raise ValueError(f"{task}: the model's answer has no body: {str(answer)[:200]}")
         if not all(isinstance(answer.get(key), list) for key in ("points", "left_out")):
             raise ValueError(f"{task}: the model's answer has no points / left_out lists: "
                              f"{str(answer)[:200]}")
-        current = call.current
-        if current is not None and answer.get("no_change"):
-            answer = {**answer, "body": current["body"],
-                      **{key: answer.get(key) or current[key]
-                         for key in ("questions", "related")}}
         return answer
 
     def retry_problems(self, call: PageCall, answer: Mapping[str, Any]) -> list[str]:
@@ -207,11 +208,10 @@ class PageWriter:
         """The page from its last checked ``answer`` (after a second ask: ``first`` holds the
         problems of the first answer and ``second`` the ask's record, ``SecondAsk.record``):
         whatever is still wrong is repaired and recorded."""
-        rules, context, current, task = call.rules, call.context, call.current, call.task
+        rules, context, task = call.rules, call.context, call.task
         first = first or []
         final = problems(answer, rules)
         fixed, repairs = repair(answer, rules)
-        no_change = bool(current is not None and answer.get("no_change"))
         body = fixed["body"]
         report = {
             "calls": 2 if first else 1,
@@ -233,7 +233,6 @@ class PageWriter:
             related=fixed["related"],
             points=fixed["points"],
             left_out=fixed["left_out"],
-            changed=not no_change or _text_differs(fixed, current),
             report=report,
         )
 
@@ -252,13 +251,6 @@ def text_report(answer: Mapping[str, Any], rules: AnswerRules, context: PageCont
         "main_claims": sum(1 for r in context.records if r["role"] == MAIN),
         "claims": len(context.records),
     }
-
-
-def _text_differs(fixed: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
-    """Whether a repaired "no change" answer still changed the page's text (points aside)."""
-    related = [{"slug": r["page_id"], "relation": r["relation"]} for r in current["related"]]
-    return (fixed["body"] != current["body"].strip() + "\n"
-            or fixed["questions"] != current["questions"] or fixed["related"] != related)
 
 
 def changed_share(delta: ClaimDelta, claim_count: int) -> float:

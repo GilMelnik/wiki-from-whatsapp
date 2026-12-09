@@ -1,6 +1,6 @@
 """The page writer's second ask by edits (task 92), fake model only: which edits apply, the
 points when they change, an unusable second answer, the whole-answer exception for an empty
-body, a write and an update. Every page here is synthetic."""
+body, a write, and an update that has none. Every page here is synthetic."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from typing import Any
 import pytest
 
 from step_8_write_pages.inputs import Corpus, PageContext
-from step_8_write_pages.prompts import UPDATE_SCHEMA, WRITE_SCHEMA
+from step_8_write_pages.prompts import WRITE_SCHEMA
 from step_8_write_pages.second_ask import EDITS_SCHEMA, SecondAsk, find_once, second_ask
-from step_8_write_pages.writer import ClaimDelta, PageWriter
+from step_8_write_pages.update_prompt import UPDATE_SCHEMA, ClaimDelta, update_request
+from step_8_write_pages.writer import PageWriter
 from tests.pages_fixtures import (
-    IDS,
     FakeWriter,
     PagesWorkspace,
     article,
@@ -117,7 +117,7 @@ def page(tmp_path: Path) -> tuple[Corpus, PageContext]:
 BAD = " ראו [[nowhere|שם]]."
 
 
-def test_a_write_and_an_update_are_fixed_by_edits(page: tuple[Corpus, PageContext]) -> None:
+def test_a_write_is_fixed_by_edits(page: tuple[Corpus, PageContext]) -> None:
     corpus, context = page
     good = article(sorted(context.ids), "agencies")
 
@@ -125,29 +125,25 @@ def test_a_write_and_an_update_are_fixed_by_edits(page: tuple[Corpus, PageContex
         if "<previous_answer>" in _flatten(user):
             return edits_answer((BAD, ""))
         return {**points_of(main_ids_in(user)), "body": good + BAD, "questions": ["ש?"],
-                "related": [], **({"no_change": False} if task.startswith("update:") else {})}
+                "related": []}
 
-    write, update = FakeWriter(respond=respond), FakeWriter("fake-update", respond=respond)
-    writer = PageWriter(write, update, corpus.plan, LOGGER)
-    current = {"body": good, "questions": ["ש?"], "related": [], **points_of(context.main_ids)}
-    for text, llm, schema in ((writer.write(context), write, WRITE_SCHEMA),
-                              (writer.update(context, current, ClaimDelta(changed=(IDS[0],))),
-                               update, UPDATE_SCHEMA)):
-        assert [call["schema"] for call in llm.calls] == [schema, EDITS_SCHEMA]
-        assert text.body == good.strip() + "\n" and text.report["final_problems"] == []
-        assert text.report["repairs"] == [] and text.report["second_ask"]["applied"] == 1
+    write = FakeWriter(respond=respond)
+    text = PageWriter(write, FakeWriter("fake-update"), corpus.plan, LOGGER).write(context)
+    assert [call["schema"] for call in write.calls] == [WRITE_SCHEMA, EDITS_SCHEMA]
+    assert text.body == good.strip() + "\n" and text.report["final_problems"] == []
+    assert text.report["repairs"] == [] and text.report["second_ask"]["applied"] == 1
 
 
-def test_a_no_change_update_with_a_problem_is_fixed_by_edits_and_counts_as_changed(
-        page: tuple[Corpus, PageContext]) -> None:
+def test_an_update_has_no_second_ask(page: tuple[Corpus, PageContext]) -> None:
+    """The update's answer is a list of fixes, checked and stored as proposals: a fix with a
+    problem is shown with it, never sent back to the model (task 98)."""
     corpus, context = page
-    current = {"body": article(sorted(context.ids), "agencies") + BAD, "questions": ["ש?"],
+    current = {"body": article(sorted(context.ids), "agencies"), "questions": ["ש?"],
                "related": [], **points_of(context.main_ids)}
-    answers = iter([{**points_of(context.main_ids), "no_change": True, "body": "",
-                     "questions": [], "related": []}, edits_answer((BAD, ""))])
-    update = FakeWriter("fake-update", respond=lambda system, user, task: next(answers))
-    text = PageWriter(FakeWriter(), update, corpus.plan, LOGGER).update(
-        context, current, ClaimDelta(changed=(IDS[0],)))
-    previous = _flatten(update.calls[1]["user"]).split("<previous_answer>")[1]
-    assert '"no_change": true' in previous and "nowhere" in previous  # the current body
-    assert text.changed and "nowhere" not in text.body and text.report["repairs"] == []
+    broken = {"kind": "pointer", "why": "x", "edits": [{"old": "nowhere", "new": BAD}],
+              "joins": [], "points": [], "left_out": []}
+    update = FakeWriter("fake-update", respond=lambda system, user, task: {"fixes": [broken]})
+    writer = PageWriter(FakeWriter(), update, corpus.plan, LOGGER)
+    call = writer.update_call(context, update_request(context, current, ClaimDelta(), [], {}, {}))
+    assert writer.ask_fixes(call) == [broken]
+    assert [c["schema"] for c in update.calls] == [UPDATE_SCHEMA]

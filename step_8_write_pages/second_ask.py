@@ -31,9 +31,9 @@ from utils.llm_client import CacheSegment
 
 EDITS = "edits"
 WHOLE = "whole"
-_EDIT = object_schema({"old": {"type": "string"}, "new": {"type": "string"}})
+EDIT_SCHEMA = object_schema({"old": {"type": "string"}, "new": {"type": "string"}})
 EDITS_SCHEMA = object_schema({
-    "body_edits": {"type": "array", "items": _EDIT},
+    "body_edits": {"type": "array", "items": EDIT_SCHEMA},
     "points_changed": {"type": "boolean"},
     **POINTS_PROPERTIES,
 })

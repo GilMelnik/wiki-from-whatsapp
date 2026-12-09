@@ -16,13 +16,8 @@ import pytest
 from step_8_write_pages.checks import prose_words, problems, repair, rules_for, statements
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
 from step_8_write_pages.points import KINDS, REASONS, account, point_report, tidy
-from step_8_write_pages.prompts import (
-    UPDATE_SCHEMA,
-    UPDATE_SYSTEM,
-    WRITE_SCHEMA,
-    WRITE_SYSTEM,
-    write_prompt,
-)
+from step_8_write_pages.prompts import WRITE_SCHEMA, WRITE_SYSTEM, write_prompt
+from step_8_write_pages.update_prompt import UPDATE_SCHEMA, UPDATE_SYSTEM
 from step_8_write_pages.writer import PageWriter
 from tests.claim_fixtures import claim_record
 from step_8_write_pages.second_ask import EDITS_SCHEMA
@@ -116,8 +111,10 @@ def _rules(corpus: Corpus, context: PageContext, frozen: tuple[str, ...] = ()) -
 def test_the_answer_lists_the_points_before_the_body() -> None:
     assert list(WRITE_SCHEMA["properties"]) == ["points", "left_out", "body", "questions",
                                                 "related"]
-    assert list(UPDATE_SCHEMA["properties"]) == ["points", "left_out", "no_change", "body",
-                                                 "questions", "related"]
+    assert list(UPDATE_SCHEMA["properties"]) == ["fixes"]
+    fix = UPDATE_SCHEMA["properties"]["fixes"]["items"]
+    assert fix["required"] == ["kind", "why", "edits", "joins", "points", "left_out"]
+    assert fix["properties"]["left_out"] == WRITE_SCHEMA["properties"]["left_out"]
     point = WRITE_SCHEMA["properties"]["points"]["items"]
     assert point["required"] == ["kind", "statement", "claims"]
     assert point["properties"]["kind"]["enum"] == list(PAGES_CONFIG["points"]["kinds"]) == list(KINDS)
@@ -134,7 +131,7 @@ def test_the_system_prompt_carries_the_owners_rules() -> None:
         assert "ONLY for prices" in system and "do NOT add or contrast their counts" in system
         assert "ההמלצה הנפוצה בקבוצה היא להגיע ליעד סביב שבועות 36–37 להיריון." in system
         assert "{" not in system.split("## What you return")[0]  # every placeholder filled
-    assert "`points` and `left_out` are returned in full even then" in UPDATE_SYSTEM
+    assert "An empty list is the right answer for a page that needs nothing." in UPDATE_SYSTEM
 
 
 def test_revision_8_no_relative_time_nothing_local_and_the_pregnancy_spelling() -> None:
