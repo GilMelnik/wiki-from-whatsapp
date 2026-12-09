@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bidi, countText, formatCount, Layout, Panel, PanelState, useResource, useStoredState, useToast } from "@shell";
 import { api } from "./api.js";
+import { DONE_FOLD, emptyText, FIXES_ARTIFACT, fixRows, listSummary, pageAfterDecision, waitingPage } from "./fixes.js";
+import { FixesPanel } from "./FixesPanel.jsx";
 import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
 import { OutlineList } from "./OutlineList.jsx";
 import { suggestionCounts, TOOL_ID } from "./outline.js";
 import { PageOutline } from "./PageOutline.jsx";
 import {
   DETAIL_SCREEN,
+  FIXES_VIEW,
   findItem,
   foldOf,
   initialView,
@@ -24,8 +27,11 @@ import { UndoDialog } from "./UndoDialog.jsx";
 
 // Outline: the written wiki as every page's headings, and the suggested moves of its sections
 // and paragraphs, built as the Plan tool is: the shared Layout with a list on the left and the
-// chosen item alone in the main panel. The list has two views (a switch at its top): the
-// suggestions (the default while any waits), by group, and the pages, by category. A
+// chosen item alone in the main panel. The list has three views (a switch at its top): the
+// suggestions (the default while any waits), by group, the pages, by category, and the fixes
+// step 8 proposed, by page (FixesPanel.jsx: each fix in place on the page, accepted or
+// rejected one by one or all at once, the last accept undone; after a decision the next fix
+// that waits is chosen, then the next page whose fixes wait). A
 // suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
 // it, the text where it stands, and the preview of both pages with the changes in colour, then
 // "Move", "Dismiss", "Previous", "Next"); after a move or a dismissal the next waiting one
@@ -102,10 +108,38 @@ function SuggestionsOverview({ suggestions, back, onOpen }) {
   );
 }
 
+/** The main panel of the Fixes view when no page is chosen. */
+function FixesOverview({ fixes, loading, error, onRetry, back, onOpen }) {
+  const first = waitingPage(fixes, null, 1);
+  const empty = emptyText(fixes);
+  return (
+    <Panel title="Proposed fixes" subtitle={fixes ? listSummary(fixes) : null} actions={back}>
+      <PanelState loading={loading} error={error} hasData={Boolean(fixes)} onRetry={onRetry}>
+        <div className="max-w-4xl space-y-4 p-4 text-sm">
+          <p className="text-slate-600">
+            Step 8 proposes fixes to a page when its claims change or a move touches it. Nothing reaches a page until you accept a fix; each one is checked again on the page as it stands.
+          </p>
+          {empty && <p className="note note-plain">{empty}</p>}
+          {first && (
+            <button type="button" className="btn btn-primary" onClick={() => onOpen(first)}>
+              Open the first page with fixes to decide
+            </button>
+          )}
+        </div>
+      </PanelState>
+    </Panel>
+  );
+}
+
 function OutlineTool({ tool }) {
   const toast = useToast();
   const narrow = useNarrow();
   const outline = useResource(() => api.get("/outline"), [], { watch: tool.reads });
+  // The fixes file is no read of the tool's (a wiki without it is whole), but a change to it
+  // reloads the list.
+  const fixesWatch = useMemo(() => [...tool.reads, FIXES_ARTIFACT], [tool.reads]);
+  const fixesList = useResource(() => api.get("/fixes"), [], { watch: fixesWatch });
+  const fixes = fixesList.data ?? null;
   const data = outline.data;
   const pages = useMemo(() => data?.pages ?? [], [data]);
   const suggestions = data?.suggestions ?? null;
@@ -117,6 +151,9 @@ function OutlineTool({ tool }) {
   const [openFolds, setOpenFolds] = useStoredState(TOOL_ID, "openFolds", []);
   const [screen, setScreen] = useStoredState(TOOL_ID, "screen", LIST_SCREEN);
   const [marks, setMarks] = useStoredState(TOOL_ID, "marksShown", true);
+  const [storedFixPage, setFixPage] = useStoredState(TOOL_ID, "fixPage", null);
+  const [fixId, setFixId] = useStoredState(TOOL_ID, "fix", null);
+  const [doneOpen, setDoneOpen] = useStoredState(TOOL_ID, "fixesDoneOpen", false);
   const [query, setQuery] = useState("");
   const [hiddenMove, setHiddenMove] = useState(null);
   const [undoing, setUndoing] = useState(false);
@@ -127,6 +164,9 @@ function OutlineTool({ tool }) {
   // On a desktop the first waiting suggestion shows until the owner chooses one.
   const selectedKey = storedKey ?? (narrow ? null : waitingNeighbour(suggestions, null, 1));
   const entry = findItem(suggestions, selectedKey);
+  // On a desktop the first page whose fixes wait shows until the owner chooses one.
+  const fixPageId = storedFixPage ?? (narrow ? null : waitingPage(fixes, null, 1));
+  const fixPage = (fixes?.pages ?? []).find((item) => item.page_id === fixPageId) ?? null;
   const lastMove = data?.last_move ?? null;
 
   const showItem = (key) => {
@@ -147,6 +187,25 @@ function OutlineTool({ tool }) {
   };
   const onView = (next) => {
     if (!busy) setView(next);
+  };
+  const showFixPage = (id) => {
+    if (busy) return;
+    setFixPage(id);
+    setFixId(null);
+    setScreen(DETAIL_SCREEN);
+  };
+  const onFixRow = (key) => {
+    if (key === DONE_FOLD) setDoneOpen(!doneOpen);
+    else showFixPage(key);
+  };
+  const onFixesDecided = (answer) => {
+    fixesList.setData(answer.list);
+    const next = pageAfterDecision(answer.list, fixPageId);
+    if (next !== fixPageId) {
+      setFixPage(next);
+      setFixId(null);
+    }
+    outline.reload();
   };
   const openSuggestion = (item) => {
     if (busy) return;
@@ -180,9 +239,10 @@ function OutlineTool({ tool }) {
     outline.reload();
   };
 
+  const listNames = { [SUGGESTIONS_VIEW]: "Suggestions", [FIXES_VIEW]: "Fixes" };
   const toList = narrow ? (
     <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
-      ‹ {view === SUGGESTIONS_VIEW ? "Suggestions" : "Pages"}
+      ‹ {listNames[view] ?? "Pages"}
     </button>
   ) : null;
   const nav = entry && {
@@ -202,7 +262,33 @@ function OutlineTool({ tool }) {
       </Panel>
     );
   }
-  else if (view === SUGGESTIONS_VIEW) {
+  else if (view === FIXES_VIEW) {
+    if (fixPage) {
+      const fixNav = {
+        previous: waitingPage(fixes, fixPageId, -1),
+        next: waitingPage(fixes, fixPageId, 1),
+        onPrevious: () => showFixPage(waitingPage(fixes, fixPageId, -1)),
+        onNext: () => showFixPage(waitingPage(fixes, fixPageId, 1)),
+      };
+      main = (
+        <FixesPanel
+          key={fixPageId}
+          pageId={fixPageId}
+          title={fixPage.title}
+          fixId={fixId}
+          onFix={setFixId}
+          list={fixes}
+          nav={fixNav}
+          back={toList}
+          busy={busy}
+          onBusy={setBusy}
+          onDecided={onFixesDecided}
+          titles={titles}
+          marks={marks}
+        />
+      );
+    } else main = <FixesOverview fixes={fixes} loading={fixesList.loading} error={fixesList.error} onRetry={fixesList.reload} back={toList} onOpen={showFixPage} />;
+  } else if (view === SUGGESTIONS_VIEW) {
     if (!entry) main = <SuggestionsOverview suggestions={suggestions} back={toList} onOpen={showItem} />;
     else if (entry.item.state === "waiting") {
       main = <MovePanel key={entry.key} source={entry.item} suggestion={entry.item} group={entry.group} nav={nav} back={toList} onDismiss={(item) => onDecide("dismiss", item)} {...shared} />;
@@ -243,6 +329,10 @@ function OutlineTool({ tool }) {
         onPage={onPage}
         query={query}
         onQuery={setQuery}
+        fixes={fixes}
+        fixRows={fixRows(fixes, doneOpen)}
+        fixPageId={fixPageId}
+        onFixRow={onFixRow}
       />
     </PanelState>
   );
@@ -268,7 +358,7 @@ function OutlineTool({ tool }) {
   return (
     <>
       {narrow ? (
-        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId }) === DETAIL_SCREEN ? shown : list} />
+        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId, fixes, fixPageId }) === DETAIL_SCREEN ? shown : list} />
       ) : (
         <Layout toolId={tool.id} toolbar={toolbar} list={list} main={shown} listWidth={{ initial: 340 }} />
       )}

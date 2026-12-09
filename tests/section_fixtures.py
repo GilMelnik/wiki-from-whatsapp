@@ -72,7 +72,6 @@ class SectionWorkspace(PagesWorkspace):
         super().__init__(root)
         self.assignments_artifact = Artifact(self.assignments_path,
                                              root / "assignments_edited.json")
-        self.moves_path = root / "section_moves.json"
         result = self.run(FakeWriter(respond=answer))
         assert result["write"] == 4
         for state in self.pages()["metadata"]["pages"].values():
@@ -80,7 +79,8 @@ class SectionWorkspace(PagesWorkspace):
 
     def mover(self) -> SectionMover:
         return SectionMover(pages=self.artifact, assignments=self.assignments_artifact,
-                            sources=self.sources, plan_path=self.plan_path, model=FakeWriter().model)
+                            sources=self.sources, plan_path=self.plan_path, model=FakeWriter().model,
+                            moves=self.moves_path, fixes=self.fixes_path)
 
     def store(self) -> SectionStore:
         return SectionStore(self.mover(), self.moves_path)
@@ -97,9 +97,19 @@ class SectionWorkspace(PagesWorkspace):
                  self.assignments_artifact.edited, *((self.moves_path,) if log else ()))
         return {path.name: path.read_bytes() if path.is_file() else None for path in paths}
 
+    def assert_current_for_step_8(self) -> None:
+        """Step 8 writes no page in full and has no claim to ask any page about: a page a move
+        touched is due only to be asked for fixes about the move (task 98)."""
+        estimate = self.step_8(estimate=True)
+        assert "write" not in estimate["modes"]
+        assert estimate["estimate"] and all(row["reasons"] == ["moves"]
+                                            for row in estimate["estimate"])
+
     def assert_kept_by_step_8(self) -> None:
-        """Step 8's estimate keeps every page, and its run makes no call and writes nothing."""
+        """Step 8's estimate keeps every page, and its run makes no call (it may write once:
+        the moves log is one of its inputs) and the next one writes nothing."""
         assert self.step_8(estimate=True)["modes"] == {"keep": 4}
+        assert self.step_8()["calls"] == []
         result = self.step_8()
         assert result["calls"] == [] and result["written"] is False
 
@@ -111,7 +121,8 @@ class SectionWorkspace(PagesWorkspace):
         llm, update = FakeWriter(), FakeWriter("fake-update")
         result = run(sources=self.sources, plan_path=self.plan_path,
                      assignments_path=resolve(self.assignments_artifact), artifact=self.artifact,
-                     llm=llm, update_llm=update, count_tokens=lambda *args: 0, **kwargs)
+                     llm=llm, update_llm=update, count_tokens=lambda *args: 0,
+                     moves_path=self.moves_path, fixes_path=self.fixes_path, **kwargs)
         return {**result, "calls": llm.tasks() + update.tasks()}
 
     def step_7_asks(self) -> set[str]:

@@ -24,8 +24,11 @@ cited on a page that was answered: then it is not due again).
 
 Which pages are due: a page is sent when it cites a claim (a ``[^g-…]`` mark of its effective
 body) that the step has not yet seen on any page; the record keeps every claim cited on a page
-whose request was answered (``claims_seen``). So a page is due when step 8 wrote it or an update
-brought it a new claim. A text that changed without a new claim (proofreading, a section or a
+whose request was answered (``claims_seen``). A claim whose assignment the owner pinned by hand
+(``manual: true`` in the effective assignments: a claim moved in the Plan tool or with a section)
+counts as seen too: the owner chose its page, and the check is not paid to check that page for it
+(the assignments are read for that only; they make no page due and the record not stale). So a
+page is due when step 8 wrote it or an update brought it a new claim. A text that changed without a new claim (proofreading, a section or a
 paragraph moved by code, which carries its claims to a page they were seen on before, a hand
 fix) makes no page due, and neither does a change of the plan alone. A page that cites no claim
 is never due. ``--rebuild`` sends every page. When nothing is due the step calls no model; it
@@ -86,7 +89,15 @@ from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
-from utils.paths import PLACEMENT_PATH, SECTION_SUGGESTIONS_PATH, STEP_9, WIKI_PAGES, Artifact
+from utils.paths import (
+    ASSIGNMENTS,
+    PLACEMENT_PATH,
+    SECTION_SUGGESTIONS_PATH,
+    STEP_9,
+    WIKI_PAGES,
+    Artifact,
+    resolve,
+)
 from utils.reconcile import guarded_write
 from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
@@ -111,13 +122,15 @@ def request_id(index: int) -> str:
 class PlacementRun:
     """One run of the check over the effective wiki and the step's record."""
 
-    def __init__(self, wiki: PlacementInput, record: Mapping[str, Any], *, rebuild: bool) -> None:
+    def __init__(self, wiki: PlacementInput, record: Mapping[str, Any], *, rebuild: bool,
+                 pinned: Collection[str] = ()) -> None:
         self.wiki = wiki
         self.record = record
         self.seen = set(record.get("claims_seen") or [])
         self.cited = {page_id: cited_ids(wiki.bodies[page_id]) for page_id in wiki.page_ids}
+        known = self.seen | set(pinned)
         self.due = [page_id for page_id in wiki.page_ids
-                    if rebuild or not set(self.cited[page_id]) <= self.seen]
+                    if rebuild or not set(self.cited[page_id]) <= known]
         self.requests = wiki.requests(self.due)
         self.rebuild = rebuild
 
@@ -237,6 +250,7 @@ def run(
     suggestions_path: Path = SECTION_SUGGESTIONS_PATH,
     pages_artifact: Artifact = WIKI_PAGES,
     plan_path: Path | None = None,
+    assignments_path: Path | None = None,
     rebuild: bool = False,
     estimate: bool = False,
     use_batch: bool = True,
@@ -245,7 +259,8 @@ def run(
 ) -> dict[str, Any]:
     """Check the pages that are due; see the module docstring.
 
-    Inputs default to the effective pages and plan. ``estimate``: no model call, nothing
+    Inputs default to the effective pages, plan and assignments (read for the claims pinned
+    by hand only). ``estimate``: no model call, nothing
     written; returns ``estimate`` (``request``, ``pages``, ``input_tokens``), ``calls``,
     ``pages_due``, ``input_tokens``, ``batch`` and ``usd``. ``use_batch=False`` (``--sync``):
     one call per request. ``llm`` defaults to the stage's client, ``count_tokens`` (estimate
@@ -259,7 +274,11 @@ def run(
     plan, plan_path = effective_plan(plan_path)
     sources = {"plan": plan_path, "pages": pages_path}
     record = read_json_if_present(path) or {"claims_seen": [], "findings": [], "runs": []}
-    job = PlacementRun(PlacementInput(plan, pages.get("pages") or {}), record, rebuild=rebuild)
+    assignments = (read_json_if_present(assignments_path or resolve(ASSIGNMENTS)) or {})
+    pinned = {sid for sid, entry in (assignments.get("assignments") or {}).items()
+              if entry.get("manual")}
+    job = PlacementRun(PlacementInput(plan, pages.get("pages") or {}), record, rebuild=rebuild,
+                       pinned=pinned)
     model = llm.model if llm is not None else stage_model(STAGE)
     batch = use_batch and (llm.supports_batch() if llm is not None else batch_available(STAGE))
     result: dict[str, Any] = {"pages_due": len(job.due), "calls": len(job.requests),

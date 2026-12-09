@@ -97,6 +97,8 @@ def test_every_placeholder_is_counted_from_its_file(tmp_path: Path) -> None:
         "pages": 2,
         "placement_findings": 2,  # the third has a problem
         "moved_units": 1,  # the other move was undone
+        "fixes_proposed": 3,  # also the one dropped when its page was asked again
+        "fixes_accepted": 1,
         "proofread_changes": 2,
     }
 
@@ -200,7 +202,9 @@ def test_every_numbers_sentence_of_config_uses_known_placeholders() -> None:
     assert all({ratio.numerator, ratio.denominator} <= known - set(RATIOS) for ratio in RATIOS.values())
     used = [name for step in ABOUT["steps"] if "numbers" in step for name in placeholders(step["numbers"])]
     assert used and set(used) <= known
-    assert known <= set(used)  # every count the owner asked for is on the page
+    # every count the owner asked for is on the page; the fixes' counts (task 98) wait for the
+    # owner's wording of their sentence
+    assert known - {"fixes_proposed", "fixes_accepted"} <= set(used)
 
 
 def test_the_build_fills_every_sentence_and_stops_on_a_missing_file(tmp_path: Path) -> None:

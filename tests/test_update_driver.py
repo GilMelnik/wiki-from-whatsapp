@@ -96,7 +96,7 @@ def test_an_export_already_in_the_updates_folder_keeps_its_stamp(world: World) -
 
 def test_it_stops_at_every_review_point_and_goes_on_when_run_again(world: World) -> None:
     stops = run_to_the_end(world, world.export(newer_chat()), pay=PAID_STEPS)
-    assert stops == [STEP_2, STEP_3, STEP_4, STEP_5, STEP_7, STEP_9]
+    assert stops == [STEP_2, STEP_3, STEP_4, STEP_5, STEP_7, STEP_8, STEP_9]
     assert world.calls == UPDATE_ORDER  # no step was redone after a stop
 
 
@@ -192,7 +192,7 @@ def test_a_saved_update_stopped_at_the_removed_step_goes_on(world: World) -> Non
     update["stopped"] = {"kind": "review", "step": REMOVED_STEP, "message": "review", "at": "x"}
     world.write_json(world.paths.state, state)
     world.calls.clear()
-    assert run_to_the_end(world, pay=PAID_STEPS) == [STEP_5, STEP_7, STEP_9]
+    assert run_to_the_end(world, pay=PAID_STEPS) == [STEP_5, STEP_7, STEP_8, STEP_9]
     assert world.calls == UPDATE_ORDER[4:]
     assert world.state()["update"]["steps"][REMOVED_STEP]["gate_passed"] is True
 
@@ -243,7 +243,37 @@ def test_the_stop_after_step_9_names_the_outline_tool(world: World) -> None:
     assert outcome.status == STOPPED and world.calls == UPDATE_ORDER[:-2]
     assert world.state()["update"]["stopped"]["step"] == STEP_9
     assert "python -m review_tool --tool outline" in outcome.message
-    assert UPDATE_CONFIG["review_hints"]["outline"] in outcome.message
+    assert UPDATE_CONFIG["review_hints"]["section_suggestions"] in outcome.message
+
+
+def test_the_stop_after_step_8_names_the_outline_tool_and_the_fixes(world: World) -> None:
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_7)
+    outcome = world.run(pay=PAID_STEPS)
+    assert outcome.status == STOPPED and world.state()["update"]["stopped"]["step"] == STEP_8
+    assert "python -m review_tool --tool outline" in outcome.message
+    assert UPDATE_CONFIG["review_hints"]["page_fixes"] in outcome.message
+
+
+def test_a_step_8_run_that_proposes_no_fix_does_not_stop(world: World) -> None:
+    world.shows_nothing_new = {STEP_8}  # the pages changed, the fixes did not
+    stops = run_to_the_end(world, world.export(newer_chat()), pay=PAID_STEPS)
+    assert STEP_8 not in stops and STEP_9 in stops
+
+
+@pytest.mark.parametrize(("waiting", "fixes_file_changed", "stops"), [
+    (0, True, False),   # asked, no fix proposed: the fixes file changed, nothing to review
+    (2, False, True),   # fixes still wait from an earlier run: the file did not change
+])
+def test_step_8_stops_exactly_while_fixes_wait(world: World, waiting: int,
+                                               fixes_file_changed: bool, stops: bool) -> None:
+    """Step 8's result says how many pages' fixes wait; that decides its stop."""
+    world.review_waiting = {STEP_8: waiting}
+    if not fixes_file_changed:
+        world.shows_nothing_new = {STEP_8}
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_7)
+    outcome = world.run(pay=PAID_STEPS)
+    stopped = outcome.status == STOPPED and world.state()["update"]["stopped"]["step"] == STEP_8
+    assert stopped is stops
 
 
 def test_a_step_9_run_that_writes_no_suggestion_does_not_stop(world: World) -> None:
@@ -272,7 +302,7 @@ def test_after_a_plan_edit_7_and_8_run_again_before_the_site(world: World) -> No
     stops = run_to_the_end(world, pay=PAID_STEPS)
     # step 9 is not asked again; proofreading reads the pages step 8 rewrote
     assert world.calls == [STEP_7, STEP_8, STEP_10, STEP_11]
-    assert stops == [STEP_7]  # its output changed: proposals to look at
+    assert stops == [STEP_7, STEP_8]  # proposals to look at, then fixes
 
 
 def test_a_second_identical_export_is_a_no_op(world: World) -> None:
@@ -342,6 +372,9 @@ def test_through_the_plan_step_is_refused(world: World) -> None:
 def test_every_review_point_names_a_served_tool_with_a_hint() -> None:
     tools = {step.spec.review_tool for step in SERVED_STEPS.steps} - {None}
     assert tools == {"threads", "pii", "entities", "plan", "withheld", "outline"}
-    assert tools <= {spec.name for spec in TOOL_SPECS} and tools <= set(UPDATE_CONFIG["review_hints"])
+    assert tools <= {spec.name for spec in TOOL_SPECS}
     assert "suggestions" not in {spec.name for spec in TOOL_SPECS}  # the old review's tool is gone
-    assert set(UPDATE_CONFIG["review_hints"]) <= tools
+    # a stop's hint is keyed by what the tool shows: the review artifact, else the tool
+    keys = {step.spec.review_artifact or step.spec.review_tool for step in SERVED_STEPS.steps
+            if step.spec.review_tool}
+    assert keys == set(UPDATE_CONFIG["review_hints"])

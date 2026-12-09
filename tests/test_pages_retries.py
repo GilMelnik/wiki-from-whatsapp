@@ -17,9 +17,10 @@ import pytest
 from step_8_write_pages.checks import AnswerRules, problems, rules_for, statements
 from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
 from step_8_write_pages.points import point_report, told_cap
-from step_8_write_pages.prompts import update_prompt, write_prompt
+from step_8_write_pages.prompts import write_prompt
+from step_8_write_pages.update_prompt import ClaimDelta, update_prompt, update_request
 from step_8_write_pages.second_ask import edits_prompt, retry_prompt
-from step_8_write_pages.writer import ClaimDelta, PageWriter
+from step_8_write_pages.writer import PageWriter
 from tests.claim_fixtures import claim_record
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
 from utils.llm_client import _flatten
@@ -92,22 +93,6 @@ def test_a_page_with_many_marks_per_sentence_is_written_in_one_call_and_untouche
     assert text.body == MANY and text.points == PAIR
     assert text.report["repairs"] == [] and text.report["uncited_required"] == []
     assert text.report["marks"] == 9
-
-
-def test_an_update_leaves_the_marks_of_a_new_sentence_alone(
-        page: tuple[Corpus, PageContext]) -> None:
-    corpus, context = page
-    current = {"body": LEAD + f"Old and heavy.{_m(1, 2, 3, 4)}\nStill the rest.{_m(5, 6, 7)}\n",
-               "questions": ["q?"], "related": [], "left_out": [],
-               "points": _points(("change", [1, 2, 3, 4, 6]), ("fact", [5, 7, 8, 9]))}
-    body = current["body"] + f"A new sentence.{_m(9, 8, 7, 5, 1)}\n"
-    llm = FakeWriter(respond=lambda system, user, task: {
-        **_answer(body, current["points"]), "no_change": False})
-    text = PageWriter(FakeWriter(), llm, corpus.plan, LOGGER).update(
-        context, current, ClaimDelta(new=(IDS[9],)))
-    assert len(llm.calls) == 1 and text.report["calls"] == 1
-    assert text.report["final_problems"] == [] and text.report["repairs"] == []
-    assert text.body == body
 
 
 # ------------------------------------------------------------------ the cap per kind
@@ -218,24 +203,24 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     nothing tied to one place in one town, reason ``local``; more fixed spellings; the model
     writes no summary, so the update's ``<current_article>`` meta shows none). The sixth hash,
     the second ask by edits (task 92), was taken with ``pages.prompt_version`` 8; the whole
-    answer's second ask (the fifth) is unchanged since 71b. The fourth, the update's user prompt,
-    was retaken in task 97 without the editor request the old review's apply added (an update
-    step 8 sends never had one, so its text did not change)."""
+    answer's second ask (the fifth) is unchanged since 71b. The second and the fourth, the
+    update's system and user prompts, were retaken in task 98: the update asks for fixes, never
+    the page (the write prompt, the first and the third, did not change)."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
     write_system, write_user = write_prompt(context)
     current = {"body": "גוף.\n", "questions": ["ש?"], "related": [], "points": [],
                "left_out": []}
-    update_system, update_user = update_prompt(context, current, new=(), changed=(), removed=(),
-                                               brief_changed=False)
+    request = update_request(context, current, ClaimDelta(), [], {}, {})
+    update_system, update_user = update_prompt(context, request)
     retry = retry_prompt(write_user, {"body": "x"}, ["a problem"])
     edits = edits_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry), _flatten(edits))] == [
         "b030e03aab91beead40f46cee20946b5b43f6aeb308904814fb202e3619ba42e",
-        "f9ed74a09f3c6ed9d247d6d7180f1e9db380ab6bfa90129a8dd1a94769d07cc2",
+        "012496e6baefa8bdb0c27cbc75bacab66ad90467b2d342b5792669afcdb41022",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
-        "92e8d95060baec83e489c76c93f81ac6f5f9d020d839984fa333e7124e8ff8f2",
+        "81a44eae38928fcce3873d1297d1c4198fd94db4897be36eaad9d85f1ca4ec69",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548",
         "5d6fb83484122e00de1f386e35392297da47a10c3dceeb6d080bbaba36210e11"]

@@ -24,6 +24,9 @@ The counts:
   record, ``PLACEMENT_PATH``: the findings without a ``problem``); the record must exist, else
   the check never ran; ``moved_units``: the sections and paragraphs the owner moved, the moves
   of the move log (``SECTION_MOVES_PATH``) that were not undone (no log: none moved);
+- ``fixes_proposed`` / ``fixes_accepted``: the fixes step 8's update call proposed for written
+  pages (every fix any ask returned, also those dropped when the page was asked again) and the
+  ones the owner accepted (the fixes file, ``PAGE_FIXES_PATH``; no file: none);
 - ``proofread_changes``: the replacements step 10 applied, summed over the pages' last pass
   (``language_edits.applied``); the pass's record must exist, else proofreading never ran;
 - ``entity_tags``: the tag pages of named things; not in a file: step 11 counts them while it
@@ -65,11 +68,13 @@ from step_1_threads_split.run import load_export_messages
 from step_3_extract.run import knowledge_thread_ids
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
 from step_5_same_complaint.release import withheld_ids
+from step_8_write_pages.fixes_file import read_fixes, summary
 from utils.config import section
 from utils.json_io import read_json_file, read_json_if_present
 from utils.paths import (
     ASSIGNMENTS,
     CHAT_ANDROID_PATH,
+    PAGE_FIXES_PATH,
     PLACEMENT_PATH,
     PROOFREAD_RECORD,
     SECTION_MOVES_PATH,
@@ -141,6 +146,7 @@ class PipelineFiles:
     pages: Path | None = None
     placement: Path = PLACEMENT_PATH
     moves: Path = SECTION_MOVES_PATH
+    fixes: Path = PAGE_FIXES_PATH
     proofread: Path = PROOFREAD_RECORD
 
 
@@ -221,6 +227,12 @@ class PipelineCounts:
         log = read_json_if_present(self.files.moves) or {"moves": []}
         return sum(1 for move in log["moves"] if not move.get("undone"))
 
+    def fixes_proposed(self) -> int:
+        return summary(read_fixes(self.files.fixes))["proposed"]
+
+    def fixes_accepted(self) -> int:
+        return summary(read_fixes(self.files.fixes))["accepted"]
+
     def proofread_changes(self) -> int:
         if not self.files.proofread.is_file():
             raise FileNotFoundError(f"the record of step 10 is missing: {self.files.proofread} "
@@ -245,6 +257,8 @@ class PipelineCounts:
             "pages": self.pages,
             "placement_findings": self.placement_findings,
             "moved_units": self.moved_units,
+            "fixes_proposed": self.fixes_proposed,
+            "fixes_accepted": self.fixes_accepted,
             "proofread_changes": self.proofread_changes,
         }
 

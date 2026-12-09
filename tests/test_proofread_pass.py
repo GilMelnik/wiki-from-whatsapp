@@ -17,7 +17,7 @@ from step_8_write_pages.sections import LAST, Place
 from step_10_proofread.run import MOVED, run
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, prompt_chars
 from update_run.estimate import Estimator
-from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace, main_ids_in, points_of
+from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace
 from tests.placement_support import FakePlacer, place
 from tests.section_fixtures import SectionWorkspace, request
 from tests.site_fixtures import make_page, make_site_plan, run_site
@@ -73,12 +73,13 @@ def record(ws: WrittenWorkspace) -> dict[str, Any]:
 
 
 def adds(sentence: str) -> Any:
-    """A fake ``update`` model that keeps the page it is given and adds ``sentence``."""
+    """A fake ``update`` model that proposes one fix: ``sentence`` added after the last line of
+    the page it is given."""
 
     def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
-        return {**points_of(main_ids_in(user)), "no_change": False,
-                "body": f"{current_body(user)}\n{sentence}", "summary": "תקציר",
-                "questions": ["שאלה?"], "related": []}
+        last = current_body(user).strip().splitlines()[-1]
+        return {"fixes": [{"kind": "new_claim", "why": "synthetic", "joins": [], "points": [],
+                           "left_out": [], "edits": [{"old": last, "new": f"{last}\n{sentence}"}]}]}
 
     return respond
 
@@ -171,7 +172,7 @@ def test_a_sentence_the_owner_typed_is_proofread_alone_on_the_next_pass(
     assert clinics["language_edits"]["dropped"] == {"frozen": 1}
 
 
-def test_step_7_keeps_the_proofread_text_and_an_update_sends_only_its_new_sentence(
+def test_step_8_keeps_the_proofread_text_and_an_accepted_fix_sends_only_its_new_sentence(
         ws: WrittenWorkspace) -> None:
     proofread(ws, FakeProofreader(lead_edit))
     edited = ws.pages(edited=True)["pages"]["costs"]
@@ -188,7 +189,8 @@ def test_step_7_keeps_the_proofread_text_and_an_update_sends_only_its_new_senten
     claims = ws.claims()
     claims[0]["supporter_count"] += 1  # agencies changes: an update
     ws.write_claims(claims)
-    assert ws.run(update_llm=FakeWriter("fake-update", respond=adds(NEW)))["update"] == 1
+    assert ws.run(update_llm=FakeWriter("fake-update", respond=adds(NEW)))["fixes"] == 1
+    assert ws.fix_store().accept("agencies")["finished"]  # stored by the owner's accept
     agencies = ws.pages()["pages"]["agencies"]
     assert agencies["body_md"].startswith(proofread_lead("agencies"))  # from the effective text
     assert agencies["language_edits"]["applied"] == lead_edit("agencies", "")  # carried over

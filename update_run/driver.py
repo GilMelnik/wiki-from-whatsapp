@@ -18,7 +18,8 @@ One update, start to end:
    kept as ``updates/<stamp>_previous_chat_android.json``; if step 1 fails the old input is
    put back. Messages the export lacks stay in the input unless ``--drop-missing``.
 4. After a step with a review tool whose output changed (for step 9: the suggested moves the
-   Outline tool shows, ``StepSpec.review_artifact``), the update stops (unless ``--no-stops``
+   Outline tool shows, ``StepSpec.review_artifact``), or whose result says its review waits
+   (``review_waiting`` > 0: step 8, while proposed fixes wait), the update stops (unless ``--no-stops``
    or ``--through``); running the command again means "reviewed, go on". A
    finished step is never redone, except as in 2.
 5. Before a step whose review comes first (``review_before``: step 3's Tagged members), the log
@@ -387,8 +388,11 @@ class UpdateDriver:
             return self._stop(report, THROUGH, step, f"Stopped after {step.spec.title} "
                                                      f"(--through). Run `{COMMAND}` to go on.")
         tool = step.spec.review_tool
-        if tool and changed and not options.no_stops and options.through is None:
-            hint = UPDATE_CONFIG["review_hints"][tool]
+        # A step may say itself whether its review waits (step 8: pages whose fixes wait).
+        waiting = result.get("review_waiting") if isinstance(result, Mapping) else None
+        review = changed if waiting is None else waiting > 0
+        if tool and review and not options.no_stops and options.through is None:
+            hint = UPDATE_CONFIG["review_hints"][step.spec.review_artifact or tool]
             return self._stop(report, REVIEW, step,
                               f"Stopped after {step.spec.title}: review {hint} with "
                               f"`python -m review_tool --tool {tool}`, then run `{COMMAND}` "

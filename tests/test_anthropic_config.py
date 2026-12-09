@@ -214,7 +214,8 @@ def test_every_configured_stage_builds_a_client() -> None:
     # "I accept review fable, applying review opus, update opus." (the review's apply is gone:
     # code moves sections now; the review stage is the placement check's)
     ("review", "claude-fable-5-2", "high"),
-    ("update", "claude-opus-5-5", "medium"),
+    # 2026-12-09: the update call returns fixes, on fable (task 98)
+    ("update", "claude-fable-5-2", "high"),
 ])
 def test_the_stages_the_owner_chose_a_model_for_send_only_what_it_takes(
     stage: str, model: str, effort: str

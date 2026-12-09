@@ -29,6 +29,10 @@ from step_8_write_pages.inputs import PAGES_CONFIG
 POINTS_CONFIG = PAGES_CONFIG["points"]
 KINDS = tuple(POINTS_CONFIG["kinds"])
 REASONS = tuple(POINTS_CONFIG["left_out_reasons"])
+# The left-out reason code gives a new claim whose only fix the wiki's editor rejected
+# (``step_8_write_pages.fixes_file``). Never offered to the model: the write prompt lists
+# ``REASONS`` only, and the answer schemas allow only them.
+EDITOR_REASON = PAGES_CONFIG["fixes"]["editor_reason"]
 TOLD_CONFIG = PAGES_CONFIG["max_statements_per_point"]
 Point = dict[str, Any]
 LeftOut = dict[str, str]
@@ -91,7 +95,8 @@ def account(points: Sequence[Point], left_out: Sequence[LeftOut],
         foreign=tuple(sid for sid in listed if sid not in mains),
         empty=sum(1 for point in points if not point["claims"]),
         kinds=tuple(dict.fromkeys(p["kind"] for p in points if p["kind"] not in KINDS)),
-        reasons=tuple(dict.fromkeys(e["reason"] for e in left_out if e["reason"] not in REASONS)),
+        reasons=tuple(dict.fromkeys(e["reason"] for e in left_out
+                                    if e["reason"] not in (*REASONS, EDITOR_REASON))),
     )
 
 

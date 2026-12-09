@@ -1,6 +1,7 @@
 """The written wiki as an outline: every page of the plan in the plan's order, under its
 categories, with its lead and its ``##`` / ``###`` units, the words and claims of each, and
-whether step 8 would keep the page as it is (a page that is due cannot take part in a move).
+whether the page can take part in a move (``Job.movable``: a page due for step 8's claims or a
+full write cannot; moves to be asked about and fixes waiting do not count).
 
 Built from one snapshot of the files (``step_8_write_pages.section_move.Wiki``) and step 8's
 decision per page (``SectionMover.runner``); the text is the EFFECTIVE page (the owner's
@@ -18,7 +19,7 @@ from step_6_plan.model import find_node, iter_nodes
 from step_8_write_pages.checks import cited_ids, prose_words, strip_definitions
 from step_8_write_pages.paragraphs import own_blocks, own_end
 from step_8_write_pages.run import Job
-from step_8_write_pages.section_move import KEEP, Wiki
+from step_8_write_pages.section_move import Wiki
 from step_8_write_pages.sections import (
     Section,
     UnitRef,
@@ -64,7 +65,7 @@ class OutlineView:
         job = self.jobs.get(page_id)
         body = self.body(page_id)
         entry = {"id": page_id, "title": page["title_he"], "path": path,
-                 "written": body is not None, "due": job is not None and job.mode != KEEP,
+                 "written": body is not None, "due": job is not None and not job.movable,
                  "words": 0, "claims": 0, "lead": None, "sections": []}
         if body is None:
             return entry

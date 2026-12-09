@@ -1,0 +1,165 @@
+"""What step 8 does with each planned page in a run (``PagePlanner``; the run itself is
+``step_8_write_pages.run.PagesRun``).
+
+A page is WRITTEN in full when it has no text yet, its writer changed, ``--rebuild`` asks for
+it, or more than ``pages.update.rewrite_changed_share`` of its claims changed. Otherwise it is
+asked for FIXES (``update``; task 98) when its claims or brief changed since its text was
+stored, or when a section move touched it and it has not been asked about that move
+(``moves_due``); one request covers both. A page whose fixes still wait for the owner (the
+fixes file, ``fixes_file``) and that nothing changed for since it was asked is WAITING: no call
+until something changes again. A page asked again covers again what the asks whose fixes it
+drops covered (their moves; their claims stay due in its delta). Every other page is KEPT.
+
+A page's claims are DUE (``Job.claims_due``: no section may move from or to it) when they or its
+brief changed since its text was stored and no ask whose fixes still wait covers that change,
+apart from the claims moves carried (the owner is in the middle of moving: a page whose fixes
+wait stays movable after a move).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from step_8_write_pages.fixes import Fix
+from step_8_write_pages.fixes_file import asked_moves, latest_ask, proposed
+from step_8_write_pages.front_matter import LabelRule
+from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext, page_state, writer_fingerprint
+from step_8_write_pages.moves_due import Touch, due
+from step_8_write_pages.update_prompt import ClaimDelta
+from step_8_write_pages.writer import UpdateCall, changed_share
+from utils.reconcile import diff_inputs
+
+UPDATE_CONFIG = PAGES_CONFIG["update"]
+KEEP, WAITING, UPDATE, WRITE = "keep", "waiting", "update", "write"
+
+
+@dataclass
+class Job:
+    """What happens to one page in this run: ``write``, ``update`` (ask for fixes), ``keep``
+    or ``waiting`` (asked about its state already; its fixes wait for the owner).
+    ``touches``: the move events it is due for; ``claims_due``: its claims or brief changed
+    since its text was stored and it was not asked about that yet."""
+
+    page_id: str
+    mode: str
+    context: PageContext
+    state: dict[str, Any]
+    source: dict[str, Any] | None = None   # the effective page (owner edits included)
+    delta: ClaimDelta | None = None
+    touches: list[Touch] = field(default_factory=list)
+    claims_due: bool = False
+
+    @property
+    def movable(self) -> bool:
+        """Whether a section may be moved from or to the page now: it is written and step 8
+        has nothing to write for its claims (moves to be asked about and fixes waiting do not
+        count)."""
+        return self.mode in (KEEP, WAITING) or (self.mode == UPDATE and not self.claims_due)
+
+    @property
+    def reasons(self) -> list[str]:
+        """Why an update asks the page: ``claims`` and / or ``moves``."""
+        return [reason for reason, due in (("claims", self.claims_due),
+                                           ("moves", bool(self.touches))) if due]
+
+
+class PagePlanner:
+    """What happens to every planned page in one run (see the module docstring)."""
+
+    def __init__(self, corpus: Corpus, previous: Mapping[str, Any], effective: Mapping[str, Any],
+                 *, model: str, rebuild: bool, only: Collection[str] | None,
+                 logger: logging.Logger, fixes: Mapping[str, Any] | None = None,
+                 moves: Sequence[Mapping[str, Any]] = ()) -> None:
+        self.corpus = corpus
+        self.model = model
+        self.writer = writer_fingerprint(model)
+        self.logger = logger
+        self.rebuild = rebuild
+        self.scope = None if only is None else set(only)
+        self.old_pages: dict[str, Any] = dict(previous.get("pages") or {})
+        meta = previous.get("metadata") or {}
+        self.old_inputs: dict[str, str] = dict(meta.get("inputs") or {})
+        self.old_states: dict[str, Any] = dict(meta.get("pages") or {})
+        self.effective = effective
+        self.labels = LabelRule(corpus, list(corpus.plan["pages"]))
+        self.stats: Counter[str] = Counter()
+        self.carried: dict[str, Any] = {}
+        self.jobs: list[Job] = []
+        self.failed: dict[str, str] = {}
+        self.fixes: Mapping[str, Any] = fixes or {}
+        self.touches = due(moves, asked_moves(self.fixes))
+        # The moves a page asked again is asked about: also those of the asks whose
+        # still-proposed fixes the new request drops.
+        self.asked_again = due(moves, asked_moves(self.fixes, settled=True))
+        self.asks: dict[str, tuple[UpdateCall, list[Fix]]] = {}
+        self.finished: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+
+    def plan(self) -> list[Job]:
+        """Decide what happens to every planned page (see the module docstring)."""
+        catalogue = self.corpus.catalogue()
+        for page_id in self.corpus.plan["pages"]:
+            old_page = self.old_pages.get(page_id)
+            if self.scope is not None and page_id not in self.scope:
+                if old_page is not None:
+                    self.carried[page_id] = old_page
+                continue
+            context = self.corpus.context(page_id, catalogue)
+            if context is None:
+                self.stats["no_claims"] += 1
+                self.logger.info(f"{page_id}: no claims on this page; not written"
+                                 + (" (its old text is dropped)" if old_page else ""))
+                continue
+            self.jobs.append(self._job(page_id, context, old_page))
+        dropped = sorted(set(self.old_pages) - set(self.corpus.plan["pages"]))
+        if dropped:
+            self.logger.info(f"Pages no longer in the plan, dropped: {dropped}")
+        self.stats["dropped"] += len(dropped)
+        return self.jobs
+
+    def _job(self, page_id: str, context: PageContext, old_page: dict[str, Any] | None) -> Job:
+        state = page_state(context, self.writer)
+        old_state = self.old_states.get(page_id)
+        source = self.effective.get(page_id, old_page) or old_page
+        if self.rebuild or old_page is None or old_state is None or old_state["writer"] != self.writer:
+            return Job(page_id, WRITE, context, state)
+        touches = self.touches.get(page_id, [])
+        again = self.asked_again.get(page_id, [])
+        waiting = bool(proposed(self.fixes, page_id))
+        if all(state[key] == old_state[key] for key in ("brief", "claims")):
+            if touches:
+                return Job(page_id, UPDATE, context, state, source, ClaimDelta(), again)
+            return Job(page_id, WAITING if waiting else KEEP, context, {**old_state, **state},
+                       source)
+        diff = diff_inputs(old_state["claims"], state["claims"])
+        delta = ClaimDelta(diff.new, diff.changed, diff.removed,
+                           brief_changed=state["brief"] != old_state["brief"])
+        share = changed_share(delta, len(context.records))
+        if share > UPDATE_CONFIG["rewrite_changed_share"]:
+            self.logger.info(f"{page_id}: {share:.0%} of its claims changed; rewriting in full")
+            return Job(page_id, WRITE, context, state)
+        claims_due = not waiting or self._unasked(page_id, state, again)
+        if not claims_due and not touches:
+            return Job(page_id, WAITING, context, state, source, delta)
+        if source != old_page:
+            self.logger.info(f"{page_id}: its manual edit is the text this update asks fixes to")
+        return Job(page_id, UPDATE, context, state, source, delta, again, claims_due=claims_due)
+
+    def _unasked(self, page_id: str, state: Mapping[str, Any], touches: Sequence[Touch]) -> bool:
+        """Whether a page whose fixes wait has a claim or brief change its latest ask did not
+        cover, apart from the claims of the moves due for it."""
+        ask = latest_ask(self.fixes, page_id)
+        if ask is None:
+            return True
+        asked = ask["page_state"]
+        moved = {sid for touch in touches for sid in touch.event.claims}
+        changed = {sid for sid in {*asked["claims"], *state["claims"]}
+                   if asked["claims"].get(sid) != state["claims"].get(sid)}
+        return bool(changed - moved) or asked["brief"] != state["brief"]
+
+    def due(self) -> list[Job]:
+        """The jobs that make a model call (``write`` and ``update``)."""
+        return [job for job in self.jobs if job.mode in (WRITE, UPDATE)]

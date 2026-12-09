@@ -224,6 +224,7 @@ def write_reconciled(
     refresh_keys: Collection[str] = (),
     rebuild: bool = False,
     lock_timeout: float | None = None,
+    settle: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> ReconcileReport:
     """Write a step's fresh output and carry the user's manual edits over to it.
 
@@ -239,6 +240,10 @@ def write_reconciled(
     cannot block it), the edited file is backed up and becomes ``payload`` too, and every item
     is reported as ``added``.
 
+    ``settle``: called under the locks, before anything is read for the merge, with the
+    payload; returns the payload to write instead (a step that ran long puts back what another
+    writer stored meanwhile; it may read both files, as no lock is taken again).
+
     Raises before writing anything: ``ValueError`` if a file is malformed or an id is missing
     or duplicated, ``TypeError`` if ``payload`` is not JSON-serialisable, ``TimeoutError`` if a
     lock cannot be taken. Every call backs up the edited file, so call it once per run; never
@@ -246,8 +251,10 @@ def write_reconciled(
     """
     # Compare like with like: the fresh items as JSON stores them (a tuple becomes a list).
     payload = json.loads(json.dumps(payload, ensure_ascii=False))
-    fresh = _index_items(payload, items_key, id_key, "payload")
     with _locked((artifact.original, artifact.edited), lock_timeout):
+        if settle is not None:
+            payload = json.loads(json.dumps(settle(payload), ensure_ascii=False))
+        fresh = _index_items(payload, items_key, id_key, "payload")
         base: dict[str, Any] = {}
         edited: dict[str, Any] | None = None
         if not rebuild:

@@ -1,4 +1,4 @@
-import { DELETED_CLASS } from "@shell";
+import { ADDED_CLASS, DELETED_CLASS } from "@shell";
 import { blocks, inline } from "./markdown.js";
 
 // A written page's text, read comfortably on a phone: Hebrew, right to left, a large font with
@@ -6,7 +6,7 @@ import { blocks, inline } from "./markdown.js";
 // In a move preview, the changes the server marked are drawn in place, each with a colour AND a
 // word or a strike-through (never colour alone): a sentence that loses a reference mark, one
 // left with none (stronger: it needs a hand edit), the mark that goes, a link that becomes
-// plain text.
+// plain text; in a proposed fix, the words it takes out and the words it puts in.
 
 const HEADING_SIZES = { 1: "text-xl", 2: "text-lg", 3: "text-base", 4: "text-base", 5: "text-sm", 6: "text-sm" };
 
@@ -15,6 +15,9 @@ export const CHANGE_LOOKS = {
   loses: { text: "rounded-sm bg-amber-100", badge: "badge-amber", label: "loses a reference" },
   bare: { text: "rounded-sm bg-rose-100 font-semibold ring-2 ring-rose-400", badge: "badge-rose", label: "no reference left: edit by hand" },
   unlinked: { text: "rounded-sm bg-sky-100 underline decoration-dashed underline-offset-4", badge: "badge-sky", label: "was a link to this page" },
+  // A proposed fix: what it takes out and what it puts in (struck / bold: never colour alone).
+  removed: { text: DELETED_CLASS },
+  added: { text: ADDED_CLASS },
 };
 
 /** The word that names a change, as a small badge (English, left to right). */

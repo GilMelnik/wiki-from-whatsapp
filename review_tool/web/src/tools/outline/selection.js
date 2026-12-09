@@ -1,5 +1,5 @@
-// Pure helpers of the Outline tool's list (no React): the two views of the list (the suggested
-// moves, the pages), the rows of each, which suggestion comes before and after the one shown,
+// Pure helpers of the Outline tool's list (no React): the views of the list (the suggested
+// moves, the pages, the proposed fixes: fixes.js), the rows of each, which suggestion comes before and after the one shown,
 // and what to show after a move or a dismissal. The server says what each suggestion is now
 // (waiting, moved, dismissed, cannot be used); these only order and fold.
 
@@ -7,6 +7,7 @@ import { countText, formatCount } from "@shell";
 
 export const SUGGESTIONS_VIEW = "suggestions";
 export const PAGES_VIEW = "pages";
+export const FIXES_VIEW = "fixes";
 export const WAITING = "waiting";
 // The two screens of a phone: the list, or the one item chosen.
 export const LIST_SCREEN = "list";
@@ -121,11 +122,13 @@ export function pageSizeText(page) {
 
 /**
  * The screen a phone shows: the chosen item only while it still exists. A remembered
- * suggestion gone from the file, or a page gone from the plan (merged, deleted, renamed),
- * falls back to the list; so does a page view before the pages are read.
+ * suggestion gone from the file, a page gone from the plan (merged, deleted, renamed), or a
+ * page with fixes gone from the fixes list falls back to the list; so does a page view before
+ * the pages are read.
  */
-export function shownScreen({ screen, view, suggestions, selectedKey, pages, pageId }) {
+export function shownScreen({ screen, view, suggestions, selectedKey, pages, pageId, fixes = null, fixPageId = null }) {
   if (screen !== DETAIL_SCREEN) return LIST_SCREEN;
+  if (view === FIXES_VIEW) return (fixes?.pages ?? []).some((page) => page.page_id === fixPageId) ? DETAIL_SCREEN : LIST_SCREEN;
   if (view === SUGGESTIONS_VIEW) return selectedKey && !findItem(suggestions, selectedKey) ? LIST_SCREEN : DETAIL_SCREEN;
   return pages.some((page) => page.id === pageId) ? DETAIL_SCREEN : LIST_SCREEN;
 }

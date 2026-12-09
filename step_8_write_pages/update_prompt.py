@@ -1,0 +1,237 @@
+"""The update call's prompt: FIXES to a written page, never the page again (task 98).
+
+The system prompt is the writer's own rules (``prompts.SYSTEM_RULES``, unchanged) followed by
+the update's part (``UPDATE_RULES``, the fix kinds of ``pages.fixes.kinds``) and what to return
+(``UPDATE_SCHEMA``: ``{fixes: [{kind, why, edits, joins, points, left_out}]}``,
+``step_8_write_pages.fixes``). The request (``update_prompt``), after the catalogue segment:
+``<page>``, ``<current_article>`` (the body as code left it, ``fixes.base_page``: the marks of
+claims that are no longer the page's taken out), ``<current_points>``, ``<changes>`` and
+``<claims>``, which holds only the new and the changed claims and the claims the arrived units
+cite (the page's other claims are told by sentences that stay as they are).
+
+``<changes>`` lists, one per line: ``new: <id>``, ``changed: <id>``, ``removed: <id>``, each
+sentence that lost a mark (as it reads now), each point whose last claim left the page, each
+unit that ``arrived`` (``step_8_write_pages.moves_due.Arrived``) or ``left`` (``Left``), and a
+line when the page's title, description or scope changed.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from step_8_write_pages.fixes import FIX_KINDS, FIXES_CONFIG, Base, PageParts, base_page
+from step_8_write_pages.inputs import PageContext
+from step_8_write_pages.moves_due import ARRIVED, Arrived, Left, Touch, arrived, left
+from step_8_write_pages.points import Point
+from step_8_write_pages.prompts import (
+    POINTS_PROPERTIES,
+    SYSTEM_RULES,
+    catalogue_segment,
+    claims_block,
+    object_schema,
+    page_block,
+)
+from step_8_write_pages.second_ask import EDIT_SCHEMA
+from utils.llm_client import CacheSegment
+
+_UPDATE_RULES = """
+
+## Updating an existing article
+You do not write from scratch and you do not return the article. You return FIXES to \
+<current_article>, because something about the page changed. The current article may contain \
+edits by the wiki's editor: keep them. Everything a fix does not touch stays exactly as it is. \
+Each fix is shown to the editor, who accepts or rejects it alone: a fix must make sense, and \
+leave the article correct, without any other fix.
+
+- <current_points> lists the points the current article was written from (`kind | statement \
+| claims`) and the claims it left out.
+- <changes> lists what changed:
+  - claims that are `new` to the page (no sentence tells them yet), `changed` (counts, dates, \
+role or wording; their line in <claims> shows the current version) and `removed` (their marks \
+are already taken out; the sentences that lost a mark are listed);
+  - units that `arrived` from another page: the text was written for that page and was moved \
+here word for word, under the heading named. `also_cited` lists the claims that are cited both \
+inside the unit and by a sentence elsewhere in the article. `linking` lists the sentences \
+elsewhere in the article that link to the page the unit came from;
+  - units that `left` for another page, with the points they took: that subject is now told \
+there;
+  - whether the page's title, description or scope changed (see <page>).
+- <claims> holds the new and the changed claims and the claims the arrived units cite. The \
+page's other claims are not shown: the article already tells them, and their sentences stay.
+
+What a fix may do (its `kind`):
+{kinds}
+
+Rules for every fix:
+- A fix states nothing that the article or the claims shown do not already say.
+- Everything you add or change follows the writing rules.
+- Do not improve wording, order or structure that the changes did not disturb.
+- Every new claim is accounted for: told by a fix or left out by a fix.
+- An empty list is the right answer for a page that needs nothing.
+
+## What you return
+A JSON object with `fixes`: the list of fixes, in the order the editor should read them. Each \
+fix has:
+- `kind`: one of the kinds above.
+- `why`: one or two English sentences for the wiki's editor: what is wrong and what the fix \
+does.
+- `edits`: the changes to the body of <current_article>. Each is `{{old, new}}`: `old` is a \
+piece of the current body copied exactly, marks and links included, long enough to occur only \
+once in it; `new` is the text that replaces it. To add text, take the sentence before the \
+place as `old` and return it followed by the addition as `new`. An empty `new` deletes `old`. \
+No two edits, of one fix or of two, touch the same text. A fix that only leaves a claim out \
+has no edits.
+- `joins`: one `{{claim, to}}` for each claim that joins the point that holds the claim `to` (a \
+repeat that is merged; a new claim that an existing sentence already tells).
+- `points`: the new points the fix makes, each with `kind`, `statement` (the point in one \
+short Hebrew sentence, no marks, no links) and `claims`.
+- `left_out`: one `{{claim, reason}}` for each main claim the fix decides not to tell.
+A claim named in `joins`, in a new point or in `left_out` leaves the point it was in, and a \
+point left with no claim is dropped. `questions` and `related` stay as they are."""
+
+UPDATE_RULES = _UPDATE_RULES.format(kinds="\n".join(
+    f"- `{name}`: {text}" for name, text in FIXES_CONFIG["kinds"].items()))
+UPDATE_SYSTEM = SYSTEM_RULES + UPDATE_RULES
+
+_TEXT = {"type": "string"}
+_LIST = "array"
+UPDATE_SCHEMA = object_schema({"fixes": {"type": _LIST, "items": object_schema({
+    "kind": {"type": "string", "enum": list(FIX_KINDS)},
+    "why": _TEXT,
+    "edits": {"type": _LIST, "items": EDIT_SCHEMA},
+    "joins": {"type": _LIST, "items": object_schema({"claim": _TEXT, "to": _TEXT})},
+    "points": POINTS_PROPERTIES["points"],
+    "left_out": POINTS_PROPERTIES["left_out"],
+})}})
+
+
+@dataclass(frozen=True)
+class ClaimDelta:
+    """What changed on a page since its text was written: short ids new to it, changed
+    (record fingerprint differs) and removed, and whether its title / description / scope
+    changed."""
+
+    new: tuple[str, ...] = ()
+    changed: tuple[str, ...] = ()
+    removed: tuple[str, ...] = ()
+    brief_changed: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"new": list(self.new), "changed": list(self.changed),
+                "removed": list(self.removed), "brief_changed": self.brief_changed}
+
+
+@dataclass(frozen=True)
+class UpdateRequest:
+    """Everything one page is asked about: its base (``fixes.base_page``), its claim delta,
+    the units that arrived and left by moves, the ids of those moves, the page titles by id
+    and its current questions and related pages (shown, never asked for)."""
+
+    base: Base
+    delta: ClaimDelta
+    arrived: list[Arrived] = field(default_factory=list)
+    left: list[Left] = field(default_factory=list)
+    moves: tuple[int, ...] = ()
+    titles: Mapping[str, str] = field(default_factory=dict)
+    meta: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def page(self) -> PageParts:
+        return self.base.page
+
+    def shown_claims(self) -> set[str]:
+        """The claims ``<claims>`` holds."""
+        return {*self.delta.new, *self.delta.changed,
+                *(sid for unit in self.arrived for sid in unit.claims)}
+
+
+def update_request(context: PageContext, current: Mapping[str, Any], delta: ClaimDelta,
+                   touches: Sequence[Touch], points_of: Mapping[str, Sequence[Point]],
+                   titles: Mapping[str, str]) -> UpdateRequest:
+    """The request for ``context``'s page from its effective text ``current``
+    (``writer.current_text``), its claim ``delta`` and the move events due for it
+    (``moves_due.due``); ``points_of``: each page's stored points (a unit that left names the
+    points it took to the page that holds it now). A claim no sentence tells any more after
+    code deleted a sentence (``Base.orphaned``) is a new claim of the delta."""
+    base = base_page(current, context)
+    if base.orphaned:  # no sentence tells them any more: asked about as new claims
+        delta = replace(delta, new=tuple(dict.fromkeys([*delta.new, *base.orphaned])),
+                        changed=tuple(sid for sid in delta.changed if sid not in base.orphaned))
+    came = [arrived(base.page.body, touch.event, context.ids)
+            for touch in touches if touch.role == ARRIVED]
+    went = [left(touch.event, points_of.get(touch.event.holder, ()))
+            for touch in touches if touch.role != ARRIVED]
+    moves = tuple(sorted({move for touch in touches for move in touch.event.moves}))
+    meta = {key: current[key] for key in ("questions", "related")}
+    return UpdateRequest(base, delta, came, went, moves, titles, meta)
+
+
+def point_line(point: Point) -> str:
+    """One stored point as an update reads it: ``kind | statement | claims``."""
+    return f"{point['kind']} | {point['statement']} | {', '.join(point['claims'])}"
+
+
+def _current_block(request: UpdateRequest) -> str:
+    return "\n".join([
+        "<current_article>",
+        f"<meta>{json.dumps(dict(request.meta), ensure_ascii=False)}</meta>",
+        "<body>", request.page.body, "</body>",
+        "</current_article>",
+    ])
+
+
+def _points_block(page: PageParts) -> str:
+    if not page.points and not page.left_out:
+        return "<current_points>\nnone stored\n</current_points>"
+    lines = [f"- {point_line(point)}" for point in page.points]
+    if page.left_out:
+        lines.append("left out: " + ", ".join(f"{e['claim']} ({e['reason']})"
+                                              for e in page.left_out))
+    return "<current_points>\n" + "\n".join(lines) + "\n</current_points>"
+
+
+def _page_name(page_id: str, titles: Mapping[str, str]) -> str:
+    return f"{page_id} ({titles[page_id]})" if page_id in titles else page_id
+
+
+def _quoted(texts: Sequence[str]) -> str:
+    return "; ".join(f"«{text}»" for text in texts) or "none"
+
+
+def _changes_block(request: UpdateRequest) -> str:
+    delta, titles = request.delta, request.titles
+    lines = [f"new: {sid}" for sid in delta.new]
+    lines += [f"changed: {sid}" for sid in delta.changed]
+    lines += [f"removed: {sid}" for sid in delta.removed]
+    lines += [f"sentence that lost a mark: «{change.after}»"
+              + (" (it rests on no claim now)" if change.unreferenced else "")
+              for change in request.base.lost]
+    lines += [f"point gone (its last claim left the page): {point_line(point)}"
+              for point in request.base.gone]
+    lines += [f"arrived: under {_quoted(unit.headings)}, from {_page_name(unit.source, titles)}; "
+              f"claims: {', '.join(unit.claims) or 'none'}; "
+              f"also_cited: {', '.join(unit.also_cited) or 'none'}; "
+              f"linking: {_quoted(unit.linking)}" for unit in request.arrived]
+    lines += [f"left: «{unit.heading}», now on {_page_name(unit.holder, titles)}; "
+              f"points: {_quoted(unit.statements)}" for unit in request.left]
+    if delta.brief_changed:
+        lines.append("the page's title, description or scope changed (see <page>)")
+    return "<changes>\n" + "\n".join(lines) + "\n</changes>"
+
+
+def update_prompt(context: PageContext, request: UpdateRequest
+                  ) -> tuple[str, list[CacheSegment]]:
+    """``(system, user)`` of an update (see the module docstring)."""
+    shown = request.shown_claims()
+    tail = "\n\n".join([
+        page_block(context),
+        _current_block(request),
+        _points_block(request.page),
+        _changes_block(request),
+        claims_block([record for record in context.records if record["id"] in shown]),
+        "Return the fixes.",
+    ])
+    return UPDATE_SYSTEM, [catalogue_segment(context), CacheSegment(tail)]

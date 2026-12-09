@@ -28,11 +28,13 @@ from utils.paths import (
     ENTITIES,
     ENTITY_TAG_DECISIONS_PATH,
     GOLD_THREADS_PATH,
+    PAGE_FIXES_PATH,
     PLACEMENT_PATH,
     PLAN,
     PROOFREAD_RECORD,
     SAME_COMPLAINT_PATH,
     SAME_COMPLAINT_VETOES_PATH,
+    SECTION_MOVES_PATH,
     SECTION_SUGGESTIONS_PATH,
     STEP_1,
     STEP_2,
@@ -225,9 +227,13 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
             "assignments", "Claims assigned to pages", ASSIGNMENTS, STEP_7,
             ("claims", "entities", "plan"),
         ),
+        # The owner's section moves (hand-made in the Outline tool, no step): step 8 asks the
+        # pages a move touched for fixes, so a move makes the pages stale.
+        ArtifactNode("section_moves", "Section moves", SECTION_MOVES_PATH),
         ArtifactNode.from_pair(
             "pages", "Wiki pages", WIKI_PAGES, STEP_8,
-            ("claims", "entities", "plan", "assignments", "same_complaint", "withheld_vetoes"),
+            ("claims", "entities", "plan", "assignments", "same_complaint", "withheld_vetoes",
+             "section_moves"),
         ),
         # The placement check's record: the sections and paragraphs on the wrong page (a human
         # gate: the owner moves them, or not, in the Outline tool).
@@ -238,6 +244,10 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
         # own groups by step 9 (no step produces the file; the update stops at the Outline
         # tool when step 9 changed it: ``review_tool.steps.StepSpec.review_artifact``).
         ArtifactNode("section_suggestions", "Suggested section moves", SECTION_SUGGESTIONS_PATH),
+        # The fixes step 8's update call proposed for written pages and the owner's decisions
+        # (no step produces the file alone; the update stops at the Outline tool when step 8
+        # changed it: ``review_tool.steps.StepSpec.review_artifact``).
+        ArtifactNode("page_fixes", "Proposed page fixes", PAGE_FIXES_PATH),
         # The Hebrew language edit after the owner's moves: it rewrites the pages' edited
         # file; its record stands for the pass (stale when a page changed since).
         ArtifactNode(

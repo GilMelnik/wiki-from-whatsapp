@@ -17,7 +17,9 @@ behind ``python -m <module>`` (``None`` while the step has no command line), and
   when the step changed what the tool shows.
 - ``review_artifact``: what the tool shows, when it is not the artifact the step produces
   (step 9 produces its record; the Outline tool shows the suggested moves the step writes
-  there): the update driver stops only when that artifact changed.
+  there; step 8 writes the pages, and the Outline tool shows the fixes it proposed): the
+  update driver stops only when that artifact changed. The stop's hint
+  (``update.review_hints``) is keyed by it, else by the tool.
 - ``review_before``: the review tool where a person decides what the step reads, before it
   runs (step 3: the Tagged members page); the update driver says how many decisions wait
   (``update.waiting_hints``) and goes on.
@@ -78,7 +80,10 @@ STEP_SPECS: tuple[StepSpec, ...] = (
         "assignments", "Step 7 · Assign claims to pages", "step_7_assign.run",
         incremental_safe=True, paid=True, review_tool="plan",
     ),
-    StepSpec("pages", "Step 8 · Write the pages", "step_8_write_pages.run", incremental_safe=True, paid=True),
+    StepSpec(
+        "pages", "Step 8 · Write the pages", "step_8_write_pages.run", incremental_safe=True,
+        paid=True, review_tool="outline", review_artifact="page_fixes",
+    ),
     StepSpec(
         "placement", "Step 9 · Check where sections belong", "step_9_review.run",
         incremental_safe=True, paid=True, review_tool="outline",

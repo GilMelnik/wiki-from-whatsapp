@@ -22,7 +22,8 @@ from step_8_write_pages.inputs import (
     writer_fingerprint,
 )
 from step_8_write_pages.prompts import write_prompt
-from step_8_write_pages.writer import ClaimDelta, PageWriter
+from step_8_write_pages.update_prompt import ClaimDelta, update_request
+from step_8_write_pages.writer import PageWriter
 from tests.pages_fixtures import (
     IDS,
     SECRET,
@@ -31,7 +32,6 @@ from tests.pages_fixtures import (
     article,
     claim_ids_in,
     edits_answer,
-    main_ids_in,
     page_id_in,
     points_of,
 )
@@ -240,19 +240,17 @@ def test_a_good_answer_takes_one_call(corpus: Corpus) -> None:
 
 def test_update_sends_the_current_page_and_the_changes(corpus: Corpus) -> None:
     context = _context(corpus)
-    update = FakeWriter("fake-update", respond=lambda s, u, t: {
-        **points_of(main_ids_in(u)), "no_change": True, "body": "",
-        "questions": [], "related": []})
+    update = FakeWriter("fake-update")
     current = {"body": article(sorted(context.ids), "agencies", "עריכה ידנית של הבעלים."),
                "questions": ["ש?"], "related": [], **points_of(context.main_ids)}
-    text = PageWriter(FakeWriter(), update, corpus.plan, LOGGER).update(
-        context, current, ClaimDelta(changed=(IDS[0],), removed=("g-000000ff",)))
+    writer = PageWriter(FakeWriter(), update, corpus.plan, LOGGER)
+    request = update_request(context, current,
+                             ClaimDelta(changed=(IDS[0],), removed=("g-000000ff",)), [], {}, {})
+    assert writer.ask_fixes(writer.update_call(context, request)) == []
     user = _flatten(update.calls[0]["user"])
     assert "עריכה ידנית של הבעלים." in user
-    assert f"changed: {IDS[0]} |" in user and "removed: g-000000ff" in user
-    assert set(claim_ids_in(update.calls[0]["user"])) == context.ids
-    assert not text.changed and "עריכה ידנית של הבעלים." in text.body
-    assert text.questions == ["ש?"]
+    assert f"changed: {IDS[0]}\n" in user and "removed: g-000000ff" in user
+    assert claim_ids_in(update.calls[0]["user"]) == [IDS[0]]  # only the claim that changed
     assert "summary" not in user
 
 
@@ -305,7 +303,7 @@ def _with_lead(words: str, **extra: Any) -> Callable[[Any, Any, str], dict[str, 
     return respond
 
 
-def test_write_and_update_store_the_lead_as_the_summary_and_never_ask_for_one(
+def test_write_and_an_accepted_fix_store_the_lead_as_the_summary_and_never_ask_for_one(
         tmp_path: Path) -> None:
     ws = PagesWorkspace(tmp_path)
     write = FakeWriter(respond=_with_lead("פתיח"))
@@ -313,16 +311,17 @@ def test_write_and_update_store_the_lead_as_the_summary_and_never_ask_for_one(
     pages = ws.pages()["pages"]
     assert {pid: page["front_matter"]["summary"] for pid, page in pages.items()} == {
         pid: f'פתיח {pid} בארה"ב.' for pid in ("agencies", "costs", "clinics", "hospital")}
-    for agencies in range(2):  # an update that changes the lead, then one with no change
-        claims = ws.claims()
-        claims[8]["supporter_count"] += 1  # a claim of agencies
-        ws.write_claims(claims)
-        update = FakeWriter("fake-update", respond=_with_lead(
-            "פתיח מעודכן", **({"no_change": True} if agencies else {})))
-        result = ws.run(FakeWriter(), update)
-        assert result["no_change" if agencies else "update"] == 1
-        summary = ws.pages()["pages"]["agencies"]["front_matter"]["summary"]
-        assert summary == 'פתיח מעודכן agencies בארה"ב.'
+    claims = ws.claims()
+    claims[8]["supporter_count"] += 1  # a claim of agencies
+    ws.write_claims(claims)
+    lead = {"kind": "opening", "why": "synthetic", "joins": [], "points": [], "left_out": [],
+            "edits": [{"old": "פתיח agencies", "new": "פתיח מעודכן agencies"}]}
+    update = FakeWriter("fake-update", respond=lambda s, u, t: {"fixes": [lead]})
+    assert ws.run(FakeWriter(), update)["asked"] == 1
+    assert ws.pages()["pages"]["agencies"]["front_matter"]["summary"] == 'פתיח agencies בארה"ב.'
+    ws.fix_store().accept("agencies")
+    summary = ws.pages()["pages"]["agencies"]["front_matter"]["summary"]
+    assert summary == 'פתיח מעודכן agencies בארה"ב.'
     for call in write.calls + update.calls:
         assert "summary" not in call["system"] and "summary" not in call["schema"]["properties"]
         assert "summary" not in _flatten(call["user"])
