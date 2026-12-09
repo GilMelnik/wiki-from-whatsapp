@@ -134,8 +134,37 @@ export function codeLines(code) {
   if (code?.deleted) {
     lines.push({ kind: "withheld", text: `${countText(code.deleted, "sentence")} deleted: they rested on claims no page may tell:`, claims: code.withheld ?? [] });
   }
+  if (code?.orphaned?.length) lines.push({ kind: "orphaned", text: "Claims whose only reference went with a deleted sentence (asked about as new):", claims: code.orphaned });
   if (code?.stripped?.length) lines.push({ kind: "stripped", text: "Reference marks taken out (the claims left the page; every word stays):", claims: code.stripped });
   return lines;
+}
+
+/** The new claims of the page (GET /fixes/page `new_claims`) that would be left off it if the
+ *  still-proposed fixes `fixIds` (null: all of them) were rejected: those they name and that
+ *  no accepted fix and no other proposed fix names. */
+export function claimsLeftOff(page, fixIds = null) {
+  const fixes = page?.fixes ?? [];
+  const rejected = fixes.filter((fix) => fix.status === PROPOSED && (fixIds === null || fixIds.includes(fix.id)));
+  const others = fixes.filter((fix) => fix.status !== "rejected" && !rejected.includes(fix));
+  const named = (list) => new Set(list.flatMap((fix) => [...(fix.joins ?? []).map((join) => join.claim), ...(fix.points ?? []).flatMap((point) => point.claims), ...(fix.left_out ?? []).map((entry) => entry.claim)]));
+  const byRejected = named(rejected);
+  const byOthers = named(others);
+  return (page?.new_claims ?? []).filter((claim) => byRejected.has(claim) && !byOthers.has(claim));
+}
+
+/** What the confirmation of "Accept all" / "Reject all" says: {title, text, claims}. */
+export function confirmText(route, page) {
+  const count = pageCounts(page).proposed;
+  const fixes = countText(count, "fix", formatCount, "fixes");
+  if (route === "accept") {
+    return { title: `Accept ${fixes}?`, text: `Each fix that still fits the page is applied, in order; one that does not stays proposed. "Undo the last accept" puts the page back.`, claims: [] };
+  }
+  const claims = claimsLeftOff(page);
+  return {
+    title: `Reject ${fixes}?`,
+    text: `A reject cannot be undone: the ${count === 1 ? "fix is" : "fixes are"} decided for good.`,
+    claims,
+  };
 }
 
 /** The legend's counts of a page's fixes (changes.legendCounts over their passages). */

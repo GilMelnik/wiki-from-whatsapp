@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { legendCounts } from "../src/tools/outline/changes.js";
 import {
   accountingLines,
+  claimsLeftOff,
+  confirmText,
   codeLines,
   decisionBody,
   decisionText,
@@ -136,4 +138,27 @@ test("what code did before the ask shows as information", () => {
   const lines = codeLines({ stripped: ["g-1"], withheld: ["g-2"], deleted: 2 });
   assert.deepEqual(lines.map((line) => [line.kind, line.claims]), [["withheld", ["g-2"]], ["stripped", ["g-1"]]]);
   assert.match(lines[0].text, /^2 sentences deleted/);
+});
+
+test("rejecting all says which new claims would be left off the page", () => {
+  const page = {
+    new_claims: ["g-1", "g-2", "g-3"],
+    fixes: [
+      fix("p:1.1", "accepted", { points: [{ kind: "fact", statement: "א", claims: ["g-3"] }] }),
+      fix("p:1.2", "proposed", { joins: [{ claim: "g-1", to: "g-9" }] }),
+      fix("p:1.3", "proposed", { points: [{ kind: "fact", statement: "ב", claims: ["g-2", "g-3"] }] }),
+      fix("p:1.4", "proposed", { left_out: [{ claim: "g-2", reason: "trivial" }] }),
+    ],
+  };
+  assert.deepEqual(claimsLeftOff(page), ["g-1", "g-2"]);
+  assert.deepEqual(claimsLeftOff(page, ["p:1.3"]), []); // g-2 is still told by p:1.4
+  assert.deepEqual(claimsLeftOff(page, ["p:1.2"]), ["g-1"]);
+  const reject = confirmText("reject", page);
+  assert.equal(reject.title, "Reject 3 fixes?");
+  assert.match(reject.text, /cannot be undone/);
+  assert.deepEqual(reject.claims, ["g-1", "g-2"]);
+  const accept = confirmText("accept", page);
+  assert.equal(accept.title, "Accept 3 fixes?");
+  assert.deepEqual(accept.claims, []);
+  assert.deepEqual(codeLines({ orphaned: ["g-5"] }).map((line) => [line.kind, line.claims]), [["orphaned", ["g-5"]]]);
 });

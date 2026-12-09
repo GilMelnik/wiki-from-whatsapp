@@ -9,9 +9,11 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
   the plan's order; ``last_accept``: ``{id, at, page_id, title, fixes}`` of the last accept
   that is not undone (``null``: none), the one an undo puts back.
 - ``fixes_page``: ``{page_id, title, digest, fixes: [fix + {acceptable, problem, passages}],
-  code: {stripped, withheld, deleted}, last_accept}``; ``code``: what code did to the page
-  before its latest ask, stored at that run (the claims whose marks it took out, the withheld
-  claims whose sentences it deleted, how many sentences). A proposed fix is checked on the page as it is now (``fixes.checked``, after
+  code: {stripped, withheld, deleted, orphaned}, new_claims, last_accept}``; ``code``: what
+  code did to the page before its latest ask, stored at that run (the claims whose marks it
+  took out, the withheld claims whose sentences it deleted, how many sentences, the claims
+  whose last mark went with them); ``new_claims``: the new main claims of that ask (a claim
+  only rejected fixes tell is left off the page: the screen warns before a reject). A proposed fix is checked on the page as it is now (``fixes.checked``, after
   what needs no model, ``fixes.base_page``): ``acceptable`` and, when not, ``problem`` (why);
   a decided fix is neither. ``passages``: each edit where it stands (``highlights.
   fix_passage``). ``digest`` (``fix_store.page_digest``) goes back with a decision, which is
@@ -29,16 +31,24 @@ from review_tool.tools.outline.highlights import fix_passage
 from review_tool.tools.outline.view import OutlineView
 from step_8_write_pages.fix_store import page_digest
 from step_8_write_pages.fixes import base_page, checked
-from step_8_write_pages.fixes_file import ACCEPTED, PROPOSED, REJECTED, latest_ask, page_fixes
+from step_8_write_pages.fixes_file import (
+    ACCEPTED,
+    PROPOSED,
+    REJECTED,
+    last_accept,
+    latest_ask,
+    page_fixes,
+)
 from step_8_write_pages.writer import current_text
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
 
 
-def last_accept(payload: Mapping[str, Any], titles: Mapping[str, str]) -> dict[str, Any] | None:
-    """The last accept that is not undone, as the screens show it (``None``: none)."""
-    entry = next((entry for entry in reversed(payload.get("accepts") or [])
-                  if not entry.get("undone")), None)
+def shown_accept(payload: Mapping[str, Any], titles: Mapping[str, str]
+                 ) -> dict[str, Any] | None:
+    """The last accept that is not undone (``fixes_file.last_accept``), as the screens show it
+    (``None``: none)."""
+    entry = last_accept(payload)
     if entry is None:
         return None
     return {"id": entry["id"], "at": entry["at"], "page_id": entry["page_id"],
@@ -67,7 +77,7 @@ def fixes_list(view: OutlineView, path: Path) -> dict[str, Any]:
     return {"file": str(path), "exists": path.is_file(),
             "counts": {status: total[status] for status in STATUSES},
             "pages_waiting": sum(1 for page in pages if not page["done"]), "pages": pages,
-            "last_accept": last_accept(payload, titles)}
+            "last_accept": shown_accept(payload, titles)}
 
 
 def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
@@ -95,5 +105,7 @@ def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
     return {"page_id": page_id, "title": titles.get(page_id),
             "digest": page_digest(view.wiki.page(page_id), fixes), "fixes": shown,
             "code": {key: ask.get(key) or ([] if key != "deleted" else 0)
-                     for key in ("stripped", "withheld", "deleted")},
-            "last_accept": last_accept(payload, titles)}
+                     for key in ("stripped", "withheld", "deleted", "orphaned")},
+            "new_claims": [sid for sid in (ask.get("delta") or {}).get("new") or []
+                           if job is None or sid in job.context.main_ids],
+            "last_accept": shown_accept(payload, titles)}

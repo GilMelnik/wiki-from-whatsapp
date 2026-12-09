@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
-import { ADDED_CLASS, Bidi, DELETED_CLASS, Ltr, Panel, PanelState, useResource, useToast } from "@shell";
+import { useEffect, useRef, useState } from "react";
+import { ADDED_CLASS, Bidi, DELETED_CLASS, Dialog, Ltr, Panel, PanelState, useResource, useToast } from "@shell";
 import { api } from "./api.js";
 import { Legend } from "./ChangedPage.jsx";
-import { accountingLines, codeLines, decisionBody, decisionText, fixAfterDecision, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
+import { accountingLines, codeLines, confirmText, decisionBody, decisionText, fixAfterDecision, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
 import { Markdown } from "./Markdown.jsx";
 
 // The main panel of the Fixes view: the fixes step 8's update call proposed for one page, in
@@ -145,6 +145,9 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
   const selected = shownFix(page, fixId);
   const waiting = (page?.fixes ?? []).filter((fix) => fix.status === PROPOSED).length;
   const lastAccept = list?.last_accept ?? null;
+  // "Accept all" / "Reject all" wait for a confirmation (the route, or null).
+  const [confirming, setConfirming] = useState(null);
+  const confirm = confirming && page ? confirmText(confirming, page) : null;
 
   const settle = (answer, decided) => {
     if (answer.page) loaded.setData(answer.page);
@@ -180,10 +183,10 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
 
   const footer = (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className="btn btn-primary" disabled={busy || !waiting} onClick={() => decide("accept")}>
+      <button type="button" className="btn btn-primary" disabled={busy || !waiting} onClick={() => setConfirming("accept")}>
         Accept all
       </button>
-      <button type="button" className="btn" disabled={busy || !waiting} onClick={() => decide("reject")}>
+      <button type="button" className="btn" disabled={busy || !waiting} onClick={() => setConfirming("reject")}>
         Reject all
       </button>
       {lastAccept && (
@@ -203,22 +206,46 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
   );
 
   return (
-    <Panel title="Proposed fixes" subtitle={list ? listSummary(list) : null} actions={back} footer={footer}>
-      <PanelState loading={loaded.loading} error={loaded.error} hasData={Boolean(page)} onRetry={loaded.reload}>
-        {page && (
-          <div className="max-w-4xl space-y-4 p-4 text-sm">
-            <p>
-              On <Bidi className="font-semibold">{title ?? page.title ?? pageId}</Bidi> · {statusText(pageCounts(page))}
+    <>
+      <Dialog
+        open={Boolean(confirm)}
+        title={confirm?.title}
+        confirmLabel={confirming === "reject" ? "Reject them" : "Accept them"}
+        tone={confirming === "reject" ? "danger" : "primary"}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => decide(confirming)}
+      >
+        <div className="space-y-2 text-sm">
+          <p>{confirm?.text}</p>
+          {confirm?.claims.length > 0 && (
+            <p className="note note-warning">
+              These new claims will be left off the page, with the reason that the editor decided:{" "}
+              {confirm.claims.map((claim) => (
+                <Ltr key={claim} className="me-1 font-mono">
+                  {claim}
+                </Ltr>
+              ))}
             </p>
-            <CodeNote code={page.code} />
-            <Legend counts={fixLegendCounts(page)} plainNote={PLAIN_NOTE} />
-            {page.fixes.map((fix) => (
-              <FixCard key={fix.id} fix={fix} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} titles={titles} marks={marks} />
-            ))}
-          </div>
-        )}
-      </PanelState>
-    </Panel>
+          )}
+        </div>
+      </Dialog>
+      <Panel title="Proposed fixes" subtitle={list ? listSummary(list) : null} actions={back} footer={footer}>
+        <PanelState loading={loaded.loading} error={loaded.error} hasData={Boolean(page)} onRetry={loaded.reload}>
+          {page && (
+            <div className="max-w-4xl space-y-4 p-4 text-sm">
+              <p>
+                On <Bidi className="font-semibold">{title ?? page.title ?? pageId}</Bidi> · {statusText(pageCounts(page))}
+              </p>
+              <CodeNote code={page.code} />
+              <Legend counts={fixLegendCounts(page)} plainNote={PLAIN_NOTE} />
+              {page.fixes.map((fix) => (
+                <FixCard key={fix.id} fix={fix} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} titles={titles} marks={marks} />
+              ))}
+            </div>
+          )}
+        </PanelState>
+      </Panel>
+    </>
   );
 }
 

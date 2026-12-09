@@ -49,7 +49,8 @@ def test_the_list_and_a_page_show_each_fix_checked_where_it_stands(setup: Setup)
     assert listing["pages"] == [{"page_id": "clinics", "title": listing["pages"][0]["title"],
                                  "proposed": 2, "accepted": 0, "rejected": 0, "done": False}]
     page = setup.get("/fixes/page", page_id="clinics")
-    assert page["code"] == {"stripped": [], "withheld": [], "deleted": 0}
+    assert page["code"] == {"stripped": [], "withheld": [], "deleted": 0, "orphaned": []}
+    assert page["new_claims"] == []
     first, second = page["fixes"]
     assert first["id"] == "clinics:1.1" and first["kind"] == "pointer" and first["why"]
     assert first["acceptable"] and first["problem"] == ""
