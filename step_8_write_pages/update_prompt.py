@@ -43,8 +43,13 @@ _UPDATE_RULES = """
 You do not write from scratch and you do not return the article. You return FIXES to \
 <current_article>, because something about the page changed. The current article may contain \
 edits by the wiki's editor: keep them. Everything a fix does not touch stays exactly as it is. \
-Each fix is shown to the editor, who accepts or rejects it alone: a fix must make sense, and \
-leave the article correct, without any other fix.
+Each fix is shown to the editor, who accepts or rejects it as a whole. A fix is one problem \
+with everything its solution needs: all the edits, joins, points and left-out claims that \
+only make sense together go into the same fix, wherever in the article they are. Changes \
+that depend on each other are never split across fixes, and two problems that need to \
+change the same sentence are one fix. Problems that can be solved apart are separate \
+fixes, so that the editor can accept one and reject another: whichever of them the editor \
+accepts, the article must read correctly.
 
 - <current_points> lists the points the current article was written from (`kind | statement \
 | claims`) and the claims it left out.
@@ -68,7 +73,11 @@ What a fix may do (its `kind`):
 Rules for every fix:
 - A fix states nothing that the article or the claims shown do not already say.
 - Everything you add or change follows the writing rules.
-- Do not improve wording, order or structure that the changes did not disturb.
+- Every fix answers a line of <changes>. To take a change in, a fix may rewrite or \
+restructure text that the change did not touch, for example an existing sentence that \
+takes in a detail from an arrived unit or from a new claim. Propose nothing that no line \
+of <changes> gives a reason for: the wording of the rest of the article is checked in a \
+later step.
 - Every new claim is accounted for: told by a fix or left out by a fix.
 - An empty list is the right answer for a page that needs nothing.
 
