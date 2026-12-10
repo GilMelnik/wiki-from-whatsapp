@@ -94,7 +94,8 @@ place as `old` and return it followed by the addition as `new`. An empty `new` d
 No two edits, of one fix or of two, touch the same text. A fix that only leaves a claim out \
 has no edits.
 - `joins`: one `{{claim, to}}` for each claim that joins the point that holds the claim `to` (a \
-repeat that is merged; a new claim that an existing sentence already tells).
+repeat that is merged; a new claim that an existing sentence already tells). A claim that \
+gets a sentence of its own is not a join: make it a new point in `points`.
 - `points`: the new points the fix makes, each with `kind`, `statement` (the point in one \
 short Hebrew sentence, no marks, no links) and `claims`.
 - `left_out`: one `{{claim, reason}}` for each main claim the fix decides not to tell.
