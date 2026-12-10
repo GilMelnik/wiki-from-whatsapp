@@ -19,8 +19,9 @@ to a page (``FixMisfit`` when it does not fit: an ``old`` not found exactly once
 the same text, a ``joins`` whose ``to`` is in no point). ``checked`` runs step 8's own checks
 (``checks.problems``, with the sentences of the body before as kept text) before and after:
 a problem that was not there before is NEW (a problem of the same kind whose list only shrank
-is not new), and so is a claim whose last mark the fix takes out without accounting for it. A
-fix that does not fit or brings a new problem cannot be accepted. A fix is all or nothing.
+is not new), and so is a main claim whose last mark the fix takes out without accounting for
+it (a mention claim cannot be accounted for on this page, so its last mark may go). A fix that
+does not fit or brings a new problem cannot be accepted. A fix is all or nothing.
 """
 
 from __future__ import annotations
@@ -206,12 +207,13 @@ def new_problems(before: Collection[str], after: Sequence[str]) -> list[str]:
 
 
 def unaccounted_marks(before: str, after: str, fix: Mapping[str, Any],
-                      page_ids: Collection[str]) -> list[str]:
-    """The page's claims cited before the fix and nowhere after it that the fix does not
-    account for."""
+                      main_ids: Collection[str]) -> list[str]:
+    """The page's main claims cited before the fix and nowhere after it that the fix does not
+    account for. A mention claim lives on another page and is neither in points nor left out
+    here, so its last mark may go with its sentence."""
     cited, named = set(cited_ids(after)), set(named_claims(fix))
     return [sid for sid in cited_ids(before)
-            if sid in page_ids and sid not in cited and sid not in named]
+            if sid in main_ids and sid not in cited and sid not in named]
 
 
 def fix_rules(context: PageContext, plan: Mapping[str, Any], body: str) -> AnswerRules:
@@ -244,7 +246,7 @@ def checked(page: PageParts, fix: Mapping[str, Any], context: PageContext,
         return Checked(after, "It changes nothing on the page as it is now.")
     rules = fix_rules(context, plan, page.body)
     found = new_problems(problems(page.answer(), rules), problems(after.answer(), rules))
-    dropped = unaccounted_marks(page.body, after.body, fix, context.ids)
+    dropped = unaccounted_marks(page.body, after.body, fix, context.main_ids)
     if dropped:
         found.append(f"it takes out the last mark of claims it does not account for: "
                      f"{', '.join(dropped)}")

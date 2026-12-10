@@ -108,6 +108,20 @@ def test_a_fix_that_drops_a_claims_last_mark_without_accounting_cannot_be_accept
     assert checked(before, accounted_for, context, plan).acceptable
 
 
+def test_a_fix_may_delete_the_only_sentence_of_a_mention_claim(tmp_path: Path) -> None:
+    space = PagesWorkspace(tmp_path)
+    corpus = Corpus.load(space.sources, space.plan_path, space.assignments_path)
+    context = corpus.context("costs", corpus.catalogue())
+    main = IDS[1]
+    assert B in context.ids and B not in context.main_ids  # B lives on agencies
+    body = f"פתיח על עלויות.[^{main}] עוד על כך ראו [[agencies|סוכנויות]].[^{B}]\n"
+    before = page(body, point(main))
+    pointer = fix("pointer", edits=[(f" עוד על כך ראו [[agencies|סוכנויות]].[^{B}]", "")])
+    result = checked(before, pointer, context, corpus.plan)
+    assert result.acceptable, result.problem
+    assert B not in result.after.body and result.after.left_out == []
+
+
 def test_a_problem_whose_list_only_shrank_is_not_new() -> None:
     before = ["these main claims are in no point and not in left_out; put each: g-1, g-2"]
     assert new_problems(before, ["these main claims are in no point and not in left_out; "
