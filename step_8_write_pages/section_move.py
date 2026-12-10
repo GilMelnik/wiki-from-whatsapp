@@ -32,7 +32,9 @@ call that is the point of a cut (the flow that writes a new page from cut sectio
 
 Both pages must be CURRENT for step 8 before a move (``jobs.Job.movable``: step 8 has
 nothing to write for their claims; a page that is due only to be asked about earlier moves, or
-whose fixes wait for the owner, is current, task 98); otherwise the move is refused, so a move
+whose fixes wait for the owner, is current, task 98, and so is a page that only lost claims it
+never told, task 99: they stay in its stored state until a run settles them or an ask covers
+them); otherwise the move is refused, so a move
 never hides a change step 8 still has to write. After the move each page is stored as step 8
 stores a page (``PagesRun.item``: the front matter built in code, the withheld claims
 accounted for) with the state step 8 computes for it from the new assignments

@@ -42,6 +42,8 @@ short id), and
   what the ask covered (``fixes_file.finished_state``; never back past a move made since).
   Above ``pages.update.rewrite_changed_share`` a full rewrite (its waiting fixes are dropped
   and the moves made before it count as covered);
+- a page that only lost claims it never told (no mark, no move due; ``jobs``, ``settle``) ->
+  no call: code's changes are stored as for a waiting page (``code_only``);
 - a page that left the plan, or has no claims any more, is dropped.
 The step does not proofread: the Hebrew language edit runs after the placement check and the
 owner's moves (``step_10_proofread.run``) and writes into the EDITED file. A page stored after
@@ -117,6 +119,7 @@ from step_8_write_pages.inputs import (
 )
 from step_8_write_pages.jobs import (
     KEEP,
+    SETTLE,
     UPDATE_CONFIG,
     WAITING,
     WRITE,
@@ -306,7 +309,9 @@ class PagesRun(PagePlanner):
 
     def code_only(self, job: Job) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """A waiting page whose code changes (``fixes.base_page``) are not stored yet (a run
-        that died between the fixes file and the pages): stored now, as at its ask."""
+        that died between the fixes file and the pages), or a page that only lost claims it
+        never told (``settle``: they leave its ``left_out`` and points): stored now, as at an
+        ask, with nothing in the fixes file."""
         base = base_page(current_text(job.source), job.context)
         stored = code_state(self.old_states[job.page_id], job.state, base.orphaned)
         if base.page == stored_parts(job.source) and stored == {
@@ -331,7 +336,7 @@ class PagesRun(PagePlanner):
                 self.stats[job.mode] += 1
             elif job.page_id in self.finished:
                 pages[job.page_id], states[job.page_id] = self.finished[job.page_id]
-            elif job.mode == WAITING and (stored := self.code_only(job)) is not None:
+            elif job.mode in (WAITING, SETTLE) and (stored := self.code_only(job)) is not None:
                 pages[job.page_id], states[job.page_id] = stored
             elif job.page_id in self.old_pages and job.page_id in self.old_states:
                 pages[job.page_id] = self.old_pages[job.page_id]
@@ -342,6 +347,7 @@ class PagesRun(PagePlanner):
         inputs = {pid: input_fingerprint(states[pid]) for pid in states}
         self.stats["kept"] = sum(1 for job in self.jobs if job.mode == KEEP) + len(self.carried)
         self.stats["waiting"] = sum(1 for job in self.jobs if job.mode == WAITING)
+        self.stats["settled"] = sum(1 for job in self.jobs if job.mode == SETTLE)
         reports = [s["report"] for s in states.values() if "report" in s]
         withheld = self.corpus.withheld_list()
         return {
@@ -401,8 +407,8 @@ def run(
     page; otherwise the batch API when ``pages.batch`` is on and both clients have one.
     ``llm`` / ``update_llm`` default to the ``pages.write`` / ``pages.update`` stages.
     ``moves_path`` / ``fixes_path``: the moves log and the fixes file. Returns the run counters
-    (``write``, ``asked``, ``fixes``, ``kept``, ``waiting``, ``dropped``, ``no_claims``,
-    ``failed``, ``skipped_claims``), ``summary``, ``batch``, ``written``, ``backup`` and
+    (``write``, ``asked``, ``fixes``, ``kept``, ``waiting``, ``settled``, ``dropped``,
+    ``no_claims``, ``failed``, ``skipped_claims``), ``summary``, ``batch``, ``written``, ``backup`` and
     ``review_waiting`` (pages whose fixes wait for the owner: the update run stops for them).
     """
     logger = setup_step_logging(STEP_8)

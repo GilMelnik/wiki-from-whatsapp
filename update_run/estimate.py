@@ -44,6 +44,7 @@ from step_3_extract.price import extract_price
 from step_3_extract.prompt import EXTRACT_SYSTEM
 from step_7_assign.proposals import PROPOSALS_CONFIG
 from step_7_assign.rules import ASSIGN_CONFIG
+from step_8_write_pages.jobs import SETTLE
 from step_8_write_pages.run import UPDATE_CONFIG as PAGE_UPDATE_CONFIG
 from step_8_write_pages.run import WRITE_CONFIG
 from step_10_proofread.proofreader import PROOFREAD_CONFIG
@@ -199,7 +200,8 @@ class Estimator:
             f"{len(result['estimate'])} pages to write or ask ({modes.get('write', 0)} in full, "
             f"{modes.get('update', 0)} asked for fixes: {reasons.get('claims', 0)} for changed "
             f"claims, {reasons.get('moves', 0)} for moves), {result.get('waiting', 0)} wait "
-            f"for the owner's decisions on their fixes, {modes.get('keep', 0)} untouched",
+            f"for the owner's decisions on their fixes, {modes.get(SETTLE, 0)} settled by code "
+            f"with no call, {modes.get('keep', 0)} untouched",
             f"{result['input_tokens']} input tokens by characters, output at a typical figure "
             f"per page (+ retries){', batch price' if result['batch'] else ''}",
         )

@@ -1,6 +1,7 @@
 """Step 8's estimate (``run --estimate``): the input tokens of every call a run would make,
-the pages due by reason (claims changed, moves) and those whose fixes wait for the owner; no
-model call, nothing written. And the route of a run's calls."""
+the pages due by reason (claims changed, moves), those whose fixes wait for the owner and
+those code settles with no call (``jobs``, ``settle``: they only lost claims they never told);
+no model call, nothing written. And the route of a run's calls."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from step_8_write_pages.fixes_file import proposed
-from step_8_write_pages.jobs import KEEP
+from step_8_write_pages.jobs import KEEP, SETTLE
 from step_8_write_pages.writer import PageWriter
 from utils.llm_client import _flatten
 from utils.token_counters import TokenCounter
@@ -36,9 +37,11 @@ def estimate_run(run: PagesRun, writer: PageWriter, count_tokens: TokenCounter, 
     total = sum(row["input_tokens"] for row in rows)
     reasons = Counter(reason for row in rows for reason in row["reasons"])
     waiting = [job.page_id for job in run.jobs if proposed(run.fixes, job.page_id)]
+    settled = [job.page_id for job in run.jobs if job.mode == SETTLE]
     run.logger.info(f"estimate: {len(rows)} calls, {total} input tokens; updates due for "
                     f"claims {reasons['claims']}, for moves {reasons['moves']}; "
                     f"{len(waiting)} pages wait for the owner's decisions on their fixes; "
+                    f"{len(settled)} pages code settles at the run with no call (free) {settled}; "
                     f"{sum(1 for job in run.jobs if job.mode == KEEP)} pages untouched; "
                     f"route: {route(batch)}")
     return {"estimate": rows, "input_tokens": total, "written": False, "batch": batch,
