@@ -1,13 +1,16 @@
 """The Fixes list of the Outline tool: what the update call proposed for each page, and whether
-each proposed fix can be accepted NOW on the page as it stands (task 98).
+each proposed fix can be accepted NOW on the page as it stands (task 98); and the Language list,
+the same for the language edits step 10 proposed (task 106).
 
 Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file and what step
 8 would do per page); the decisions themselves are ``page_engine.runs.fix_store``'s.
 
-- ``fixes_list``: ``{file, exists, counts: {proposed, accepted, rejected}, pages_waiting,
-  pages: [{page_id, title, proposed, accepted, rejected, done}], last_accept}``, the pages in
-  the plan's order; ``last_accept``: ``{id, at, page_id, title, fixes}`` of the last accept
-  that is not undone (``null``: none), the one an undo puts back.
+- ``fixes_list`` (``kind``: ``FIXES``, or ``LANGUAGE`` for the language edits): ``{file,
+  exists, counts: {proposed, accepted, rejected}, pages_waiting, pages: [{page_id, title,
+  proposed, accepted, rejected, done}], last_accept}``, the pages in the plan's order;
+  ``last_accept``: ``{id, at, page_id, title, fixes}`` of the last accept that is not undone,
+  when it is of that kind (``null``: none, or one of the other kind), the one an undo puts
+  back.
 - ``fixes_page``: ``{page_id, title, digest, fixes: [fix + {acceptable, problem, passages}],
   code: {stripped, withheld, deleted, orphaned}, new_claims, last_accept}``; ``code``: what
   code did to the page before its latest ask, stored at that run (the claims whose marks it
@@ -24,6 +27,11 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
   decided fix (its ``edits`` are shown as proposed) and when the page has no base. ``digest``
   (``fix_store.page_digest``) goes back with a decision, which is refused when the page or
   its fixes changed since.
+- ``language_page``: one page's language edits in the same shape (``{page_id, title, digest,
+  fixes, last_accept}``), each edit with ``edits`` (its one ``{old, new}``, so it is drawn as a
+  fix is), its ``warning`` and, while proposed, ``acceptable`` / ``problem`` (``language.
+  LanguageCheck.alone`` on the page as it stands, as the store checks it) and its passage
+  drawn without context (``fix_passages(context=False)``: the paragraph it stands in only).
 """
 
 from __future__ import annotations
@@ -36,27 +44,33 @@ from typing import Any
 from page_engine.fixes.fix import base_page, checked
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
+    FIXES,
+    LANGUAGE,
     PROPOSED,
     REJECTED,
+    language_edits,
     last_accept,
     latest_ask,
     page_fixes,
+    page_proposals,
 )
+from page_engine.fixes.language import page_check
 from page_engine.model.names_in_text import link_text
 from page_engine.model.text import current_text
 from page_engine.runs.fix_store import page_digest
+from page_engine.runs.language_store import page_and_context
 from review_tool.tools.outline.highlights import fix_passages
 from review_tool.tools.outline.view import OutlineView
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
 
 
-def shown_accept(payload: Mapping[str, Any], titles: Mapping[str, str]
+def shown_accept(payload: Mapping[str, Any], titles: Mapping[str, str], kind: str = FIXES
                  ) -> dict[str, Any] | None:
-    """The last accept that is not undone (``fixes_file.last_accept``), as the screens show it
-    (``None``: none)."""
+    """The last accept that is not undone (``fixes_file.last_accept``), as the screens of
+    ``kind`` show it (``None``: none, or an accept of the other kind)."""
     entry = last_accept(payload)
-    if entry is None:
+    if entry is None or entry.get("kind", FIXES) != kind:
         return None
     return {"id": entry["id"], "at": entry["at"], "page_id": entry["page_id"],
             "title": titles.get(entry["page_id"]), "fixes": list(entry["fixes"])}
@@ -66,15 +80,15 @@ def _titles(view: OutlineView) -> dict[str, str]:
     return {page_id: page["title_he"] for page_id, page in view.plan["pages"].items()}
 
 
-def fixes_list(view: OutlineView, path: Path) -> dict[str, Any]:
-    """The pages that have fixes (see the module docstring)."""
+def fixes_list(view: OutlineView, path: Path, kind: str = FIXES) -> dict[str, Any]:
+    """The pages that have proposals of ``kind`` (see the module docstring)."""
     payload, titles = view.wiki.fixes, _titles(view)
     stored = list(payload.get("pages") or {})
     order = [*(pid for pid in view.page_ids() if pid in stored),
              *(pid for pid in stored if pid not in titles)]
     pages, total = [], Counter()
     for page_id in order:
-        counts = Counter(fix["status"] for fix in page_fixes(payload, page_id))
+        counts = Counter(fix["status"] for fix in page_proposals(payload, page_id, kind))
         if not counts:
             continue
         total.update(counts)
@@ -84,7 +98,7 @@ def fixes_list(view: OutlineView, path: Path) -> dict[str, Any]:
     return {"file": str(path), "exists": path.is_file(),
             "counts": {status: total[status] for status in STATUSES},
             "pages_waiting": sum(1 for page in pages if not page["done"]), "pages": pages,
-            "last_accept": shown_accept(payload, titles)}
+            "last_accept": shown_accept(payload, titles, kind)}
 
 
 def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
@@ -118,3 +132,30 @@ def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
             "new_claims": [sid for sid in (ask.get("delta") or {}).get("new") or []
                            if job is None or sid in job.context.main_ids],
             "last_accept": shown_accept(payload, titles)}
+
+
+def language_page(view: OutlineView, page_id: str) -> dict[str, Any]:
+    """One page's language edits (see the module docstring); ``KeyError`` when it has none."""
+    payload, titles = view.wiki.fixes, _titles(view)
+    edits = language_edits(payload, page_id)
+    if not edits:
+        raise KeyError(page_id)
+    found = page_and_context(view.wiki, page_id)
+    check = None if found is None else page_check(*found, view.plan)
+    shown = []
+    for edit in edits:
+        acceptable, problem = False, ""
+        drawn: dict[str, list[dict[str, Any]]] = {"passages": [], "undrawn": []}
+        if edit["status"] == PROPOSED:
+            if check is None:
+                problem = "The page has no text or no claims now."
+            else:
+                alone = check.alone(edit)
+                acceptable, problem = not alone.reason, alone.problem
+                drawn = fix_passages(check.body, [edit], lambda link: link_text(link, view.plan),
+                                     context=False)
+        shown.append({**edit, "edits": [{"old": edit["old"], "new": edit["new"]}],
+                      "acceptable": acceptable, "problem": problem, **drawn})
+    return {"page_id": page_id, "title": titles.get(page_id),
+            "digest": page_digest(view.wiki.page(page_id), edits), "fixes": shown,
+            "last_accept": shown_accept(payload, titles, LANGUAGE)}

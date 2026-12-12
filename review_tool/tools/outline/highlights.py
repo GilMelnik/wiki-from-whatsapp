@@ -40,7 +40,9 @@ page and which touch the text of an earlier one is the very answer the fix is ap
 (``page_engine.model.edits``: ``locate``, ``touching``, as ``fix.edited_body``), so the
 drawing and the applying never disagree: edits the fix applies whose whole lines overlap (one
 changes a line break on a line another edit changes) are drawn together, as one edit of those
-lines. An edit whose ``old`` is not on the page exactly once, that touches the text of an
+lines. A LANGUAGE EDIT (``page_engine.fixes.language``) is drawn by the same code as a fix of
+one edit, without context (``context=False``): a changed block alone, under its headings, as a
+language edit changes a few words and the paragraphs around it add nothing. An edit whose ``old`` is not on the page exactly once, that touches the text of an
 earlier edit, or that changes nothing, or every edit of a page that holds the characters of
 the marks, is not drawn (``undrawn``: ``{old, new, found}``).
 """
@@ -354,11 +356,12 @@ def _drawn_together(drawable: Sequence[tuple[int, Located, int, int]]
     return groups
 
 
-def fix_passages(body: str, edits: Sequence[Mapping[str, str]], visible: Visible
-                 ) -> dict[str, list[dict[str, Any]]]:
+def fix_passages(body: str, edits: Sequence[Mapping[str, str]], visible: Visible, *,
+                 context: bool = True) -> dict[str, list[dict[str, Any]]]:
     """A proposed fix's edits where they stand on ``body`` (see the module docstring):
     ``{passages: [{where, parts: [{kind, text}]}], undrawn: [{old, new, found}]}``, the
-    passages in page order; ``visible(link)``: what a reader sees of a wiki link."""
+    passages in page order; ``visible(link)``: what a reader sees of a wiki link;
+    ``context=False``: the changed blocks only, no block around them."""
     unmarkable = OPEN in body or CLOSE in body
     found = [locate(body, edit) for edit in edits]
     drawable = []
@@ -383,7 +386,8 @@ def fix_passages(body: str, edits: Sequence[Mapping[str, str]], visible: Visible
     changed = [OPEN in block.text for block in blocks]
     reaches: list[list[int]] = []
     for index in (index for index, change in enumerate(changed) if change):
-        first, last = _reach(blocks, changed, index, -1), _reach(blocks, changed, index, 1)
+        first, last = ((_reach(blocks, changed, index, -1), _reach(blocks, changed, index, 1))
+                       if context else (index, index))
         if reaches and first <= reaches[-1][1] + 1:
             reaches[-1][1] = max(reaches[-1][1], last)
         else:
