@@ -26,6 +26,6 @@ What a tool author imports:
 - ``review_tool.steps``: the step registry (``STEP_SPECS``)
 - ``review_tool.jobs``: ``JobRunner.run_step`` (a step as a subprocess of the server)
 
-The pipeline's steps and ``pipeline.py`` import ``review_tool.steps``, ``artifacts``, ``port``
-and ``settings``, never ``review_tool.tools``.
+The update run (``update_run``) imports ``review_tool.steps``, ``artifacts``, ``port`` and
+``settings``, never ``review_tool.tools``.
 """

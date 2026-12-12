@@ -23,7 +23,7 @@ row also says:
   (``update.waiting_hints``) and goes on.
 
 The rows are the one description of the pipeline: their order is the order the steps run in
-(``pipeline.py`` and the update run walk them), ``Step.run_function`` is the step's own
+(the update run walks them), ``Step.run_function`` is the step's own
 ``run()``. ``SERVED_STEPS`` is the registry the server uses.
 """
 
