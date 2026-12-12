@@ -62,7 +62,7 @@ Output (contract C12, the placement record; replaces the old review's suggestion
 
 Every run appends to ``runs`` and its findings to ``findings`` (a rebuild too: the record keeps
 every finding of every run); ``problem`` is "" for a usable finding. ``paragraphs`` and
-``blocks`` (the block ids of ``step_8_write_pages.paragraphs`` at the time of the run) are
+``blocks`` (the block ids of ``page_engine.model.paragraphs`` at the time of the run) are
 empty for a whole unit; ``near`` is ``null`` when the model named no unit of the target page.
 The file is written under its lock after a backup (``write_record``, which also writes a
 record made by hand with given claims, findings and run rows; a hand-made row whose findings are
@@ -77,7 +77,7 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from step_8_write_pages.checks import cited_ids, strip_definitions
+from page_engine.model.checks import cited_ids, strip_definitions
 from step_9_review.inputs import effective_pages, effective_plan
 from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput
 from step_9_review.prompt import SCHEMA, SYSTEM, checked

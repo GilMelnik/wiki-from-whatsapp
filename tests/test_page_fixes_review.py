@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-import step_8_write_pages.inputs as inputs
+import page_engine.model.inputs as inputs
+from page_engine.model.sections import Place
 from step_8_write_pages.fix_store import FixRefused, FixStore
 from step_8_write_pages.fixes import edited_body
 from step_8_write_pages.fixes_file import (
@@ -21,7 +22,6 @@ from step_8_write_pages.fixes_file import (
 )
 from step_8_write_pages.moves_due import due
 from step_8_write_pages.run import run
-from step_8_write_pages.sections import Place
 from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, place_claim, step_8
 from tests.pages_fixtures import IDS, FakeWriter
 from tests.section_fixtures import SectionWorkspace, request

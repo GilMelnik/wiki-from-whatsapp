@@ -7,7 +7,7 @@ An entity (step 4; any review status, people included) gets a tag when ALL hold:
    A page cites the claims of its points (C9 ``points[].claims``); a withheld claim never
    counts, and a left-out claim is not in the points, so a tag never shows that a claim was
    withheld. The text must hold the entity's canonical name or one of its aliases
-   (``step_8_write_pages.names_in_text``, the rule a page's ``entities`` list follows too), so
+   (``page_engine.model.names_in_text``, the rule a page's ``entities`` list follows too), so
    a tag never lists a page whose text does not name the entity, even when the writer left the
    name out on purpose;
 3. the plan does not cover it already. Every name of the entity (its canonical name and its
@@ -47,12 +47,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from page_engine.model.inputs import load_entity_names
+from page_engine.model.names_in_text import TextNames, prefix_stems
 from step_4_entities.normalize import normalize_name
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
 from step_5_same_complaint.release import withheld_ids
 from step_6_plan.model import iter_nodes
-from step_8_write_pages.inputs import load_entity_names
-from step_8_write_pages.names_in_text import TextNames, prefix_stems
 from utils.config import section
 from utils.json_io import read_json_file, read_json_if_present, write_json_file
 from utils.logging_setup import setup_step_logging
@@ -278,7 +278,7 @@ def entity_tags(
     texts: Mapping[str, TextNames] | None = None,
 ) -> EntityTags:
     """The owner's rule (module docstring) over the claim records (C6), the entities' names
-    (``step_8_write_pages.inputs.entity_names``), the plan (C7), the claims each published page
+    (``page_engine.model.inputs.entity_names``), the plan (C7), the claims each published page
     cites (``cited_claims`` or ``assigned_claims``; pages not in the plan are left out), the owner's
     decisions, the short ids of the withheld claims (``withheld_ids``) and, for written pages,
     the names each page's text holds (``page_texts``; ``None`` for the assignments' estimate,

@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
+from page_engine.model.checks import sentences
+from page_engine.model.sections import LAST, Place
 from review_tool.steps import SERVED_STEPS
-from step_8_write_pages.checks import sentences
-from step_8_write_pages.sections import LAST, Place
 from step_10_proofread.run import MOVED, run
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, prompt_chars
 from update_run.estimate import Estimator

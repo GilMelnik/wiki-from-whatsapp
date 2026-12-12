@@ -32,8 +32,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.checks import (
+from page_engine.model.checks import (
     AnswerRules,
     cited_ids,
     new_problems,
@@ -42,10 +41,11 @@ from step_8_write_pages.checks import (
     sentences,
     without_withheld,
 )
-from step_8_write_pages.edits import locate, spliced, touching
-from step_8_write_pages.inputs import PAGES_CONFIG, PageContext
-from step_8_write_pages.points import LeftOut, Point, tidy
-from step_8_write_pages.sections import SentenceChange, strip_marks
+from page_engine.model.edits import locate, spliced, touching
+from page_engine.model.inputs import PAGES_CONFIG, PageContext
+from page_engine.model.points import LeftOut, Point, tidy
+from page_engine.model.sections import SentenceChange, strip_marks
+from step_5_same_complaint.withhold import REASON as WITHHELD
 
 FIXES_CONFIG = PAGES_CONFIG["fixes"]
 FIX_KINDS = tuple(FIXES_CONFIG["kinds"])
@@ -88,8 +88,8 @@ class Base:
 
 
 def base_page(current: Mapping[str, Any], context: PageContext) -> Base:
-    """``current`` (``writer.current_text``) with what needs no model done: every sentence
-    that cites a withheld claim deleted whole (``checks.without_withheld``: a lone negative
+    """``current`` (``page_engine.model.text.current_text``) with what needs no model done:
+    every sentence that cites a withheld claim deleted whole (``checks.without_withheld``: a lone negative
     claim about a named provider never stays on a page), the marks of the other claims that
     are no longer the page's taken out (every word stays), and the points tidied to its main
     claims. A page claim whose last mark went with a deleted sentence leaves its point: it is
@@ -135,7 +135,7 @@ def _joined(left: str, new: str, right: str) -> str:
 
 def edited_body(body: str, edits: Sequence[Mapping[str, str]]) -> str:
     """``body`` with ``edits`` made (see the module docstring); ``FixMisfit`` when one does
-    not fit. The edits are applied against ``body`` (``step_8_write_pages.edits``); a deletion
+    not fit. The edits are applied against ``body`` (``page_engine.model.edits``); a deletion
     is closed up where it was (``_joined``); nothing else changes."""
     found = [locate(body, edit) for edit in edits]
     for edit, place in zip(edits, found):

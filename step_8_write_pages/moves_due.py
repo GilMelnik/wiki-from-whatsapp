@@ -30,9 +30,9 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from step_8_write_pages.checks import cited_ids, sentence_spans
-from step_8_write_pages.points import Point
-from step_8_write_pages.sections import SectionError, UnitRef, find_unit, outline
+from page_engine.model.checks import cited_ids, sentence_spans
+from page_engine.model.points import Point
+from page_engine.model.sections import SectionError, UnitRef, find_unit, outline
 from utils.wiki_links import find_wiki_links
 
 ARRIVED = "arrived"

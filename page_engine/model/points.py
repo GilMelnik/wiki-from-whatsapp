@@ -24,7 +24,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from step_8_write_pages.inputs import PAGES_CONFIG
+from page_engine.model.inputs import PAGES_CONFIG
 
 POINTS_CONFIG = PAGES_CONFIG["points"]
 KINDS = tuple(POINTS_CONFIG["kinds"])

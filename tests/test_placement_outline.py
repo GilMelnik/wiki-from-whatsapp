@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.paragraphs import block_id
+from page_engine.model.paragraphs import block_id
 from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput, first_sentence, units_of
 from tests.plan_fixtures import make_plan
 

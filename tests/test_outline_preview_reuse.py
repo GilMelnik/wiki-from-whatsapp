@@ -1,6 +1,6 @@
 """A move preview reuses the Outline's snapshot of the files while they stay as they are, and
 loads again when one changed (``review_tool.tools.outline.tool``); the corpus works out its
-pages' claims once (``step_8_write_pages.inputs.Corpus``). Synthetic pages; no model."""
+pages' claims once (``page_engine.model.inputs.Corpus``). Synthetic pages; no model."""
 
 from __future__ import annotations
 

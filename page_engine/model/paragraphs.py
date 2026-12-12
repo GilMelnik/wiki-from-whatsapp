@@ -1,6 +1,6 @@
 """A paragraph of a written page's section, and what a move takes off the source page.
 
-Pure text work beside ``step_8_write_pages.sections``. A unit's OWN TEXT is the text under its
+Pure text work beside ``page_engine.model.sections``. A unit's OWN TEXT is the text under its
 heading line before the next heading line of any level (its first ``###`` or ``####``), or
 before its end. Its BLOCKS are the pieces of that text between BLANK lines: lines that are
 empty or hold only white space (outside a fenced code block; inside one no line separates).
@@ -32,8 +32,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
-from step_8_write_pages.checks import CITATION
-from step_8_write_pages.sections import (
+from page_engine.model.checks import CITATION
+from page_engine.model.sections import (
     TOP,
     Section,
     SectionError,

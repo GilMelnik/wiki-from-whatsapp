@@ -23,8 +23,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from step_8_write_pages.checks import CITATION, cited_ids, spaced_lists, strip_definitions
-from step_8_write_pages.inputs import hebrew_month
+from page_engine.model.checks import CITATION, cited_ids, spaced_lists, strip_definitions
+from page_engine.model.inputs import hebrew_month
 from utils.config import section
 
 REFERENCES_CONFIG = section("site")["references"]

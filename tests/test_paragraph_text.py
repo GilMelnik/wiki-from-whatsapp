@@ -1,4 +1,4 @@
-"""The text work of a paragraph move (``step_8_write_pages.paragraphs``), on synthetic bodies."""
+"""The text work of a paragraph move (``page_engine.model.paragraphs``), on synthetic bodies."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import hashlib
 
 import pytest
 
-from step_8_write_pages.paragraphs import (
+from page_engine.model.paragraphs import (
     Paragraph,
     block_id,
     checked_heading,
@@ -14,7 +14,7 @@ from step_8_write_pages.paragraphs import (
     own_blocks,
     taken,
 )
-from step_8_write_pages.sections import (
+from page_engine.model.sections import (
     Place,
     SectionError,
     UnitRef,

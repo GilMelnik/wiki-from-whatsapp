@@ -1,7 +1,7 @@
 """Step 8: write the wiki's pages (contract C9) from the plan, the claims and their pages.
 
 How it works, in plain words: for every page of the reviewed plan (C7) the step collects the
-claims assigned to it (C8; the claim records of C6, ``step_8_write_pages.inputs``) and asks
+claims assigned to it (C8; the claim records of C6, ``page_engine.model.inputs``) and asks
 the ``write`` stage (Opus 5.5) for the whole page in one call: first the page's points (each
 one thing the page says, with every claim behind it, ``points``: the same thing said in many
 conversations is one point), then the article written from them, one
@@ -97,10 +97,21 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from page_engine.model.checks import problems, rules_for, strip_definitions
+from page_engine.model.front_matter import page_front_matter
+from page_engine.model.inputs import (
+    PAGES_CONFIG,
+    UPDATE_CONFIG,
+    WRITE_CONFIG,
+    Corpus,
+    input_fingerprint,
+)
+from page_engine.model.points import LeftOut, Point
+from page_engine.model.text import PageText, current_text, text_report
 from step_4_entities.match_judge import CALL_ERRORS
 from step_5_same_complaint.claim_records import ClaimSources
+from step_5_same_complaint.withhold import WITHHOLD_CONFIG
 from step_8_write_pages.batch import BatchRounds
-from step_8_write_pages.checks import problems, rules_for, strip_definitions
 from step_8_write_pages.fixes import FIXES_CONFIG, Fix, PageParts, base_page, checked
 from step_8_write_pages.fixes_file import (
     STATE_KEYS,
@@ -111,34 +122,11 @@ from step_8_write_pages.fixes_file import (
     read_fixes,
     stored_parts,
 )
-from step_8_write_pages.front_matter import page_front_matter
-from step_8_write_pages.inputs import (
-    PAGES_CONFIG,
-    Corpus,
-    input_fingerprint,
-)
-from step_8_write_pages.jobs import (
-    KEEP,
-    SETTLE,
-    UPDATE_CONFIG,
-    WAITING,
-    WRITE,
-    Job,
-    PagePlanner,
-)
-from step_8_write_pages.points import LeftOut, Point
+from step_8_write_pages.jobs import KEEP, SETTLE, WAITING, WRITE, Job, PagePlanner
 from step_8_write_pages.run_estimate import estimate_run, route
 from step_8_write_pages.run_guard import store_run
-from step_5_same_complaint.withhold import WITHHOLD_CONFIG
 from step_8_write_pages.update_prompt import update_request
-from step_8_write_pages.writer import (
-    PageCall,
-    PageText,
-    PageWriter,
-    UpdateCall,
-    current_text,
-    text_report,
-)
+from step_8_write_pages.writer import PageCall, PageWriter, UpdateCall
 from utils.json_io import read_json_if_present
 from utils.llm_client import LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
@@ -147,7 +135,6 @@ from utils.reconcile import load_previous
 from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
-WRITE_CONFIG = PAGES_CONFIG["write"]
 FIXES_MODE = FIXES_CONFIG["mode"]
 
 

@@ -10,7 +10,7 @@ from the pipeline's files, plus the entity tag pages counted here.
 
 A page's ``entities`` (front matter, and so the MCP index) are published as true for the body
 that is published: a listed name stays only when the page's text holds it or one of its
-entity's aliases (``step_8_write_pages.names_in_text``, the rule step 8 and step 10 list them
+entity's aliases (``page_engine.model.names_in_text``, the rule step 8 and step 10 list them
 by). Steps 8 and 10 store the list by that rule already; filtering here again covers a body
 that reached the site without passing through either (a hand edit of the pages file, a page
 stored before the rule). Filtering never adds a name: step 8's next run does.
@@ -39,13 +39,13 @@ from typing import Any
 
 import yaml
 
+from page_engine.model.checks import cited_ids
+from page_engine.model.inputs import hebrew_month
+from page_engine.model.names_in_text import TextNames
 from step_6_plan.model import check_plan, iter_nodes
 from step_11_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_tags, page_texts
 from step_11_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
 from step_11_site.process_numbers import ProcessNumbers
-from step_8_write_pages.checks import cited_ids
-from step_8_write_pages.inputs import hebrew_month
-from step_8_write_pages.names_in_text import TextNames
 from step_11_site.references import References
 from utils.config import section
 from utils.okf import render_page, validate_front_matter

@@ -22,7 +22,7 @@ marks after it, followed by white space: a dot inside a token (an e-mail or web 
 decimal, ``U.S.A``) ends nothing. Nor does a dot after a known abbreviation: a single Latin
 letter (``J. Smith``), letter-dot-letter forms (``U.S.``, ``a.m.``) and the words of
 ``pages.hebrew_first.abbreviations`` (``Dr. Smith``). A colon, a semicolon or a dash never
-starts a sentence. This splitter is the rule's own: ``step_8_write_pages.checks.sentence_spans``
+starts a sentence. This splitter is the rule's own: ``page_engine.model.checks.sentence_spans``
 cuts at every dot, which is right for counting statements and wrong for asking what a sentence
 opens with.
 

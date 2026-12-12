@@ -19,7 +19,7 @@ empty line (``joined``). ``strip_marks`` takes claims out of the text left on a 
 removes their marks only, every word stays, and reports each sentence that lost a mark, and
 whether it is left with none. ``unlinked`` turns the wiki links of a text to one page into
 plain text. One paragraph of a unit's own text, and what any move takes off the source page:
-``step_8_write_pages.paragraphs``.
+``page_engine.model.paragraphs``.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from itertools import accumulate
 
-from step_8_write_pages.checks import CITATION
+from page_engine.model.checks import CITATION
 from utils.markdown import LIST_MARKER, heading_scan
 from utils.wiki_links import WikiLink, replace_wiki_links
 

@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from page_engine.model.sections import Place
 from step_8_write_pages.run import run
-from step_8_write_pages.sections import Place
 from tests.pages_fixtures import IDS, FakeWriter, page_id_in
 from tests.section_fixtures import SectionWorkspace, request
 from utils.json_io import write_json_file

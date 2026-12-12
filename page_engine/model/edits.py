@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from step_8_write_pages.prompts import object_schema
+from page_engine.model.rules import object_schema
 
 EDIT_SCHEMA = object_schema({"old": {"type": "string"}, "new": {"type": "string"}})
 Span = tuple[int, int]

@@ -1,9 +1,9 @@
-"""The shared mechanism for a model's ``{old, new}`` edits (``step_8_write_pages.edits``): both
+"""The shared mechanism for a model's ``{old, new}`` edits (``page_engine.model.edits``): both
 ways of applying, what touching means, an edit that is not located, an empty ``new``."""
 
 from __future__ import annotations
 
-from step_8_write_pages.edits import Located, RunningBody, locate, spliced, touches, touching
+from page_engine.model.edits import Located, RunningBody, locate, spliced, touches, touching
 
 BODY = "one two three. four five six.\n"
 

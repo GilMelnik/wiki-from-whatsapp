@@ -28,7 +28,7 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
   change while the editor read them. Step 8 decides by its inputs, which proofreading never
   touches, and step 9 by the claims a page cites, which it never changes either; an update
   starts from the proofread text and keeps the record. A page's summary is
-  always its lead (``step_8_write_pages.front_matter.lead_summary``) and its ``entities`` the
+  always its lead (``page_engine.model.front_matter.lead_summary``) and its ``entities`` the
   names its text holds (``page_entities``): an edited page gets both again here, and step 8's
   next run copies them into the step's own file (no call).
 - ``proofread.enabled: false``: the command does nothing.
@@ -54,11 +54,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from page_engine.model.checks import strip_definitions
+from page_engine.model.front_matter import lead_summary, page_entities
+from page_engine.model.inputs import Corpus, PageContext
 from step_5_same_complaint.claim_records import ClaimSources
-from step_8_write_pages.checks import strip_definitions
 from step_8_write_pages.fixes_file import proposed, read_fixes
-from step_8_write_pages.front_matter import lead_summary, page_entities
-from step_8_write_pages.inputs import Corpus, PageContext
 from step_9_review.inputs import effective_pages
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
@@ -105,7 +105,7 @@ class DuePage:
 def proofread_page(due: DuePage, outcome: Proofread, corpus: Corpus) -> dict[str, Any]:
     """The page ``due`` read after a successful pass: the edited body (when an edit was
     applied, with the front matter's summary and entities taken again from it,
-    ``step_8_write_pages.front_matter``) and the pass's ``language_edits`` record."""
+    ``page_engine.model.front_matter``) and the pass's ``language_edits`` record."""
     page = due.page
     out = {key: value for key, value in page.items()
            if key not in ("language_edits", "input_fingerprint")}

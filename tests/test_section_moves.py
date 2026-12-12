@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from page_engine.model.checks import SENTENCES, sentences
+from page_engine.model.sections import Place
 from step_8_write_pages import section_move
-from step_8_write_pages.checks import SENTENCES, sentences
 from step_8_write_pages.section_move import MoveRefused
-from step_8_write_pages.sections import Place
 from tests.pages_fixtures import IDS
 from tests.section_fixtures import SectionWorkspace, body_of, request
 from utils.json_io import read_json_file

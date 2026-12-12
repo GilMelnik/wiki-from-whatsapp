@@ -11,7 +11,7 @@ writer sends them back in its one second ask, ``step_8_write_pages.second_ask``)
   of a text written before the rule), no heading, list item or sentence that holds Hebrew
   opening with a Latin letter (``step_6_plan.hebrew_first``; one whose opening is in kept text
   is not held to it);
-- the points (``step_8_write_pages.points``): every main claim in exactly one point or left
+- the points (``page_engine.model.points``): every main claim in exactly one point or left
   out with a reason; no mark on a claim that was left out; every point carried by a statement
   that cites one of its claims (a statement may carry any number of marks);
   a point told in at most ``pages.max_statements_per_point`` statements after the lead (that
@@ -39,17 +39,10 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from page_engine.model.inputs import MAIN, PAGES_CONFIG, Record
+from page_engine.model.points import Statement, account, citing, retold, tidy, told_cap
 from step_3_extract.short_ids import SHORT_ID_PREFIX
 from step_6_plan.hebrew_first import fails, latin_first
-from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, Record
-from step_8_write_pages.points import (
-    Statement,
-    account,
-    citing,
-    retold,
-    tidy,
-    told_cap,
-)
 from utils.markdown import LIST_MARKER
 from utils.wiki_links import WikiLink, find_wiki_links, replace_wiki_links
 

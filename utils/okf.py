@@ -248,7 +248,7 @@ def build_front_matter(
       aliases {he, en}: other names for retrieval (C7 ``pages[id].aliases``);
       entities: canonical names (C6 ``entity_names``) of the entities of the cited claims
       that the body names by one of the entity's names
-      (``step_8_write_pages.names_in_text``), most cited first, at most
+      (``page_engine.model.names_in_text``), most cited first, at most
       ``pages.max_entities``;
       claims {total: number of claims, supporting / opposing: sums of C6
       supporter_count / opposer_count, first_claim_at / last_claim_at: min first_date /

@@ -10,7 +10,7 @@ paragraphs on the page they belong on. ``{max_findings}`` is ``placement.max_fin
 not on a page of the request; a target that is not a written page; the unit's own page as the
 target; a paragraph number the unit does not have; a paragraph finding that names no
 paragraph; paragraphs that are not neighbours; a heading that cannot be one
-(``step_8_write_pages.paragraphs.checked_heading``). A paragraph finding that names every
+(``page_engine.model.paragraphs.checked_heading``). A paragraph finding that names every
 paragraph of a unit with no heading under it is recorded as a finding of the whole unit (moving
 all its text is moving the unit). Only a finding without a problem makes a
 suggestion; every finding is kept in the step's record.
@@ -21,9 +21,9 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from step_8_write_pages.paragraphs import checked_heading
-from step_8_write_pages.prompts import object_schema
-from step_8_write_pages.sections import SectionError
+from page_engine.model.paragraphs import checked_heading
+from page_engine.model.rules import object_schema
+from page_engine.model.sections import SectionError
 from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput, Unit
 
 CERTAINTIES = ("high", "medium", "low")

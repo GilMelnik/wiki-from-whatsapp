@@ -13,8 +13,8 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from step_8_write_pages.paragraphs import find_run
-from step_8_write_pages.sections import SectionError, UnitRef, find_unit
+from page_engine.model.paragraphs import find_run
+from page_engine.model.sections import SectionError, UnitRef, find_unit
 from step_9_review.suggestions_file import DISMISSED, MOVED, Item
 
 WAITING, UNUSABLE = "waiting", "unusable"

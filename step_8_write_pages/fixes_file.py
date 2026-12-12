@@ -41,12 +41,12 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from page_engine.model.checks import cited_ids
+from page_engine.model.inputs import PageContext
+from page_engine.model.points import EDITOR_REASON
+from page_engine.model.text import current_text
 from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.checks import cited_ids
 from step_8_write_pages.fixes import Fix, PageParts, named_claims
-from step_8_write_pages.inputs import PageContext
-from step_8_write_pages.points import EDITOR_REASON
-from step_8_write_pages.writer import current_text
 from utils.json_io import read_json_if_present, write_json_file
 from utils.logging_setup import git_commit
 from utils.reconcile import fingerprint

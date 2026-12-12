@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.checks import AnswerRules, problems, repair, sentences
+from page_engine.model.checks import AnswerRules, problems, repair, sentences
+from page_engine.model.inputs import Corpus, PageContext
 from step_8_write_pages.fixes import PageParts, checked
-from step_8_write_pages.inputs import Corpus, PageContext
 from step_8_write_pages.second_ask import EDITS_SCHEMA
 from step_8_write_pages.writer import PageWriter
 from step_10_proofread.proofreader import Proofreader, ProofreadJob

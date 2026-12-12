@@ -33,16 +33,22 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from page_engine.model.front_matter import LabelRule
+from page_engine.model.inputs import (
+    UPDATE_CONFIG,
+    Corpus,
+    PageContext,
+    page_state,
+    writer_fingerprint,
+)
+from page_engine.model.text import current_text
 from step_8_write_pages.fixes import Fix, base_page
 from step_8_write_pages.fixes_file import asked_moves, latest_ask, proposed
-from step_8_write_pages.front_matter import LabelRule
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext, page_state, writer_fingerprint
 from step_8_write_pages.moves_due import Touch, due
 from step_8_write_pages.update_prompt import ClaimDelta
-from step_8_write_pages.writer import UpdateCall, changed_share, current_text
+from step_8_write_pages.writer import UpdateCall, changed_share
 from utils.reconcile import diff_inputs
 
-UPDATE_CONFIG = PAGES_CONFIG["update"]
 KEEP, WAITING, UPDATE, WRITE, SETTLE = "keep", "waiting", "update", "write", "settle"
 
 

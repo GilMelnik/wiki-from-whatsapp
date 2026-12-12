@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.checks import new_problems
+from page_engine.model.checks import new_problems
+from page_engine.model.inputs import Corpus, PageContext
 from step_8_write_pages.fixes import (
     FixMisfit,
     PageParts,
@@ -17,7 +18,6 @@ from step_8_write_pages.fixes import (
     edited_body,
     fix_from,
 )
-from step_8_write_pages.inputs import Corpus, PageContext
 from tests.pages_fixtures import IDS, PagesWorkspace
 
 A, B, C = IDS[0], IDS[4], IDS[8]  # the main claims of the page agencies

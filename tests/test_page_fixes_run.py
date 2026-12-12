@@ -14,12 +14,12 @@ from typing import Any
 
 import pytest
 
+from page_engine.model.points import EDITOR_REASON
+from page_engine.model.sections import Place
 from step_8_write_pages.fix_store import FixRefused, FixStore
 from step_8_write_pages.fixes_file import ACCEPTED, PROPOSED, read_fixes
-from step_8_write_pages.points import EDITOR_REASON
 from step_8_write_pages.run import run
 from step_8_write_pages.section_move import MoveRefused
-from step_8_write_pages.sections import Place
 from tests.fixes_support import (
     MOVE,
     SHORTER,

@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.checks import prose_words, problems, repair, rules_for, statements
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.points import KINDS, REASONS, account, point_report, tidy
+from page_engine.model.checks import prose_words, problems, repair, rules_for, statements
+from page_engine.model.inputs import PAGES_CONFIG, Corpus, PageContext
+from page_engine.model.points import KINDS, REASONS, account, point_report, tidy
 from step_8_write_pages.prompts import WRITE_SCHEMA, WRITE_SYSTEM, write_prompt
 from step_8_write_pages.update_prompt import UPDATE_SCHEMA, UPDATE_SYSTEM
 from step_8_write_pages.writer import PageWriter

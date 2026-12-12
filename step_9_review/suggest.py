@@ -39,8 +39,8 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from step_8_write_pages.paragraphs import find_run
-from step_8_write_pages.sections import (
+from page_engine.model.paragraphs import find_run
+from page_engine.model.sections import (
     AFTER,
     END_OF,
     LAST,

@@ -36,6 +36,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from page_engine.model.text import current_text
 from step_8_write_pages.fixes import PageParts, base_page, checked
 from step_8_write_pages.fixes_file import (
     ACCEPTED,
@@ -54,7 +55,6 @@ from step_8_write_pages.jobs import Job
 from step_8_write_pages.run import PagesRun
 from step_8_write_pages.section_move import SectionMover, Wiki
 from step_8_write_pages.section_store import changed_since, restore_written, write_pages
-from step_8_write_pages.writer import current_text
 from utils.file_lock import file_locks
 from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z

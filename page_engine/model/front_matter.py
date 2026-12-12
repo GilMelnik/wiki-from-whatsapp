@@ -6,7 +6,7 @@ the CITED claims (each footnote has its source: ``id`` = the short id, ``resourc
 ``pages.source_resource_prefix`` + the short id; ``usage_count`` = supporters + opposers,
 ``last_modified`` = the claim's last date); ``claims`` over all the page's claims;
 ``entities`` = ``page_entities``: the canonical names of the entities of the cited claims that
-the body names (by one of the entity's names, ``step_8_write_pages.names_in_text``), the most
+the body names (by one of the entity's names, ``page_engine.model.names_in_text``), the most
 frequent first, at most ``pages.max_entities`` after that filter; ``summary`` = the body's lead
 as plain text (``lead_summary``: marks removed, each link as its visible text; left out when
 the lead is empty; the model writes no summary); ``questions`` /
@@ -28,10 +28,10 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from page_engine.model.checks import cited_ids, lead, plain
+from page_engine.model.inputs import PAGES_CONFIG, Corpus, PageContext
+from page_engine.model.names_in_text import TextNames, link_text
 from step_6_plan.model import find_node
-from step_8_write_pages.checks import cited_ids, lead, plain
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.names_in_text import TextNames, link_text
 from utils.okf import build_front_matter
 
 LABEL_RULE = PAGES_CONFIG["labels"]

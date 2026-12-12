@@ -37,10 +37,11 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from page_engine.model.text import PageText
 from step_4_entities.match_judge import CALL_ERRORS
 from step_8_write_pages.second_ask import SecondAsk, second_ask
 from step_8_write_pages.fixes import Fix
-from step_8_write_pages.writer import PageCall, PageText, PageWriter, UpdateCall
+from step_8_write_pages.writer import PageCall, PageWriter, UpdateCall
 from utils.llm_client import BatchRequest, CacheSegment
 from utils.llm_client.ask import ask_json
 

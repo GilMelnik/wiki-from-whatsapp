@@ -7,7 +7,7 @@ Built from one snapshot of the files (``step_8_write_pages.section_move.Wiki``) 
 decision per page (``SectionMover.runner``); the text is the EFFECTIVE page (the owner's
 edited copy when there is one). Words are those a reader sees (``checks.prose_words``),
 claims the distinct claims the text cites. A section's paragraphs are the blocks of its own
-text (``step_8_write_pages.paragraphs``), each with the id a paragraph move names it by.
+text (``page_engine.model.paragraphs``), each with the id a paragraph move names it by.
 """
 
 from __future__ import annotations
@@ -15,12 +15,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from step_6_plan.model import find_node, iter_nodes
-from step_8_write_pages.checks import cited_ids, prose_words, strip_definitions
-from step_8_write_pages.jobs import Job
-from step_8_write_pages.paragraphs import own_blocks, own_end
-from step_8_write_pages.section_move import Wiki
-from step_8_write_pages.sections import (
+from page_engine.model.checks import cited_ids, prose_words, strip_definitions
+from page_engine.model.paragraphs import own_blocks, own_end
+from page_engine.model.sections import (
     Section,
     UnitRef,
     find_unit,
@@ -29,6 +26,9 @@ from step_8_write_pages.sections import (
     subsections,
     unit_text,
 )
+from step_6_plan.model import find_node, iter_nodes
+from step_8_write_pages.jobs import Job
+from step_8_write_pages.section_move import Wiki
 
 
 def counts(text: str) -> dict[str, int]:

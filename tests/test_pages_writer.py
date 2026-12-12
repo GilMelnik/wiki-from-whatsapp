@@ -10,10 +10,9 @@ from typing import Any
 import markdown
 import pytest
 
-from step_6_plan import operations
-from step_8_write_pages.checks import AnswerRules, cited_ids, problems, repair, rules_for
-from step_8_write_pages.front_matter import LabelRule, lead_summary, page_front_matter
-from step_8_write_pages.inputs import (
+from page_engine.model.checks import AnswerRules, cited_ids, problems, repair, rules_for
+from page_engine.model.front_matter import LabelRule, lead_summary, page_front_matter
+from page_engine.model.inputs import (
     PAGES_CONFIG,
     Corpus,
     PageContext,
@@ -21,6 +20,7 @@ from step_8_write_pages.inputs import (
     page_state,
     writer_fingerprint,
 )
+from step_6_plan import operations
 from step_8_write_pages.prompts import write_prompt
 from step_8_write_pages.update_prompt import ClaimDelta, update_request
 from step_8_write_pages.writer import PageWriter

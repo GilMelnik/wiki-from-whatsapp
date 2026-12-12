@@ -72,6 +72,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from page_engine.model.paragraphs import Paragraph
+from page_engine.model.sections import Place, SectionError, UnitRef
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.outline.fixes import fixes_list, fixes_page
@@ -80,10 +82,8 @@ from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_6_plan.model import PlanError
 from step_8_write_pages.fix_store import FixRefused, FixStore
-from step_8_write_pages.paragraphs import Paragraph
 from step_8_write_pages.section_move import MoveRefused, MoveRequest, SectionMover
 from step_8_write_pages.section_store import SectionStore
-from step_8_write_pages.sections import Place, SectionError, UnitRef
 from step_9_review.suggestions_file import (
     DISMISSED,
     Key,

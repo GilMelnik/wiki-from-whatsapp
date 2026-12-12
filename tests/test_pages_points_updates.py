@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.inputs import PAGES_CONFIG
+from page_engine.model.inputs import PAGES_CONFIG
 from tests.claim_fixtures import claim_record
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import short_id_of

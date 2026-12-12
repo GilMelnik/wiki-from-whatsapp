@@ -39,14 +39,13 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from page_engine.model.inputs import UPDATE_CONFIG as PAGE_UPDATE_CONFIG, WRITE_CONFIG
 from review_tool.steps import Step
 from step_3_extract.price import extract_price
 from step_3_extract.prompt import EXTRACT_SYSTEM
 from step_7_assign.proposals import PROPOSALS_CONFIG
 from step_7_assign.rules import ASSIGN_CONFIG
 from step_8_write_pages.jobs import SETTLE
-from step_8_write_pages.run import UPDATE_CONFIG as PAGE_UPDATE_CONFIG
-from step_8_write_pages.run import WRITE_CONFIG
 from step_10_proofread.proofreader import PROOFREAD_CONFIG
 from utils.config import section
 from utils.llm_client.settings import CLASSIFIER_CONFIG

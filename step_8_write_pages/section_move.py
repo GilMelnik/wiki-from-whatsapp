@@ -2,7 +2,7 @@
 no rewriting (the owner's flow of 2026-12-08). ``SectionMover.plan`` works it all out and
 stores nothing (the preview); ``step_8_write_pages.section_store`` stores a plan.
 
-What moves (``MoveRequest``; the text work is ``step_8_write_pages.sections``):
+What moves (``MoveRequest``; the text work is ``page_engine.model.sections``):
 
 - the UNIT's text exactly as written, with its marks; a wiki link in it to the target page
   becomes plain text (its visible text), a link to the source page stays (it is a valid link
@@ -20,7 +20,7 @@ What moves (``MoveRequest``; the text work is ``step_8_write_pages.sections``):
   require a mark on every sentence).
 
 A PARAGRAPH of a unit's own text moves the same way (``MoveRequest.paragraph``; the text work
-is ``step_8_write_pages.paragraphs``): its blocks leave the unit, and on the target they are a
+is ``page_engine.model.paragraphs``): its blocks leave the unit, and on the target they are a
 new unit under the heading the request carries, at its place. Everything above and below holds
 for it as for a unit: the same code works out both (``paragraphs.taken`` says what leaves). A
 paragraph that is no longer the text named, that is not in one unit's own text, or that is all
@@ -68,9 +68,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from step_5_same_complaint.claim_records import ClaimSources
-from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.checks import (
+from page_engine.model.checks import (
     SENTENCES,
     cited_ids,
     new_problems,
@@ -78,14 +76,11 @@ from step_8_write_pages.checks import (
     rules_for,
     sentences,
 )
-from step_8_write_pages.fixes_file import STATE_KEYS, carried_state, read_fixes
-from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.jobs import KEEP
-from step_8_write_pages.names_in_text import link_text
-from step_8_write_pages.paragraphs import Paragraph, taken
-from step_8_write_pages.points import LeftOut, Point
-from step_8_write_pages.run import WRITE_CONFIG, Job, PagesRun
-from step_8_write_pages.sections import (
+from page_engine.model.inputs import MAIN, PAGES_CONFIG, WRITE_CONFIG, Corpus, PageContext
+from page_engine.model.names_in_text import link_text
+from page_engine.model.paragraphs import Paragraph, taken
+from page_engine.model.points import LeftOut, Point
+from page_engine.model.sections import (
     AFTER,
     END_OF,
     START_OF,
@@ -99,7 +94,12 @@ from step_8_write_pages.sections import (
     strip_marks,
     unlinked,
 )
-from step_8_write_pages.writer import current_text, text_report
+from page_engine.model.text import current_text, text_report
+from step_5_same_complaint.claim_records import ClaimSources
+from step_5_same_complaint.withhold import REASON as WITHHELD
+from step_8_write_pages.fixes_file import STATE_KEYS, carried_state, read_fixes
+from step_8_write_pages.jobs import KEEP, Job
+from step_8_write_pages.run import PagesRun
 from utils.config import LLM_CONFIG
 from utils.json_io import read_json_if_present
 from utils.paths import ASSIGNMENTS, PAGE_FIXES_PATH, SECTION_MOVES_PATH, WIKI_PAGES, Artifact, resolve

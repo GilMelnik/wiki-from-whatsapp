@@ -31,7 +31,7 @@ of the unit's own text (the text under its heading before its first sub-heading)
 one block, or of a run of neighbouring blocks in order (a sentence that introduces a list, then
 the list). Blocks are cut at blank lines (empty or only white space) outside code fences, and a
 block's id is ``p-`` and 16 hex digits of the sha1 of its text without its reference marks;
-the exact rule is in ``step_8_write_pages.paragraphs``. Read the ids from the Outline tool's
+the exact rule is in ``page_engine.model.paragraphs``. Read the ids from the Outline tool's
 ``GET /api/outline/unit`` (each block of a section with its id) or make them with
 ``paragraphs.block_id`` over ``paragraphs.own_blocks``; do not work them out by hand. Such an
 item also carries ``new_heading``, the heading the paragraph gets on the target (one line of
@@ -40,7 +40,7 @@ owner sees it prefilled and may reword it.
 ``new_heading`` without ``blocks`` is refused (a unit keeps its heading). A unit has either one
 whole-unit item or paragraph items, and a block is in at most one item.
 
-``place`` is optional (``step_8_write_pages.sections.Place``: ``at`` first | last | after |
+``place`` is optional (``page_engine.model.sections.Place``: ``at`` first | last | after |
 start_of | end_of, with ``heading`` / ``parent`` for the three last; a paragraph arrives as a
 section without sub-sections, so every place is open to it). Whoever writes the file writes
 everything except ``status`` / ``moved_to`` / ``moved_by``, which only the tool writes:
@@ -68,9 +68,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from step_8_write_pages.paragraphs import checked_heading
+from page_engine.model.paragraphs import checked_heading
+from page_engine.model.sections import PLACES
 from step_8_write_pages.section_move import MoveRequest
-from step_8_write_pages.sections import PLACES
 from utils.grouped_file import GroupBase, GroupedFile, Raw, repeated
 from utils.json_io import write_json_file
 from utils.reconcile import backup_file

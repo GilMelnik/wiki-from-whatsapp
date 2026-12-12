@@ -33,6 +33,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from page_engine.model.names_in_text import link_text
+from page_engine.model.text import current_text
 from review_tool.tools.outline.highlights import fix_passages
 from review_tool.tools.outline.view import OutlineView
 from step_8_write_pages.fix_store import page_digest
@@ -45,8 +47,6 @@ from step_8_write_pages.fixes_file import (
     latest_ask,
     page_fixes,
 )
-from step_8_write_pages.names_in_text import link_text
-from step_8_write_pages.writer import current_text
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
 

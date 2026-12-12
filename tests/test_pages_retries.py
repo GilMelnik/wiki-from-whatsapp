@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.checks import AnswerRules, problems, rules_for, statements
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.points import point_report, told_cap
+from page_engine.model.checks import AnswerRules, problems, rules_for, statements
+from page_engine.model.inputs import PAGES_CONFIG, Corpus, PageContext
+from page_engine.model.points import point_report, told_cap
 from step_8_write_pages.prompts import write_prompt
 from step_8_write_pages.update_prompt import ClaimDelta, update_prompt, update_request
 from step_8_write_pages.second_ask import edits_prompt, retry_prompt

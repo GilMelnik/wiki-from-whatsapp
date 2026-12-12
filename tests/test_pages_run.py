@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
+from page_engine.model.checks import cited_ids
 from review_tool.artifacts import GRAPH
 from review_tool.steps import SERVED_STEPS
 from step_6_plan import operations
-from step_8_write_pages.checks import cited_ids
 from step_11_site.content import Site
 from tests.pages_fixtures import IDS, SECRET, FakeWriter, PagesWorkspace
 from utils.llm_client import _flatten

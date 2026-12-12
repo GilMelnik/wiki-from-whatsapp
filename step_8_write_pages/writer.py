@@ -1,11 +1,11 @@
 """The two model calls of step 8: write a page in full, or ask for FIXES to its current text.
 
 ``PageWriter.write(context)`` returns a ``PageText``: the page's points and the claims left
-out (``step_8_write_pages.points``), the body with its ``[^g-…]`` marks and no footnote
+out (``page_engine.model.points``), the body with its ``[^g-…]`` marks and no footnote
 definitions (step 11 renders the references from the claims), the questions, ``related`` in
 the C9 form ``[{slug, relation}]`` and a ``report`` (calls, problems found, the second ask,
 repairs, points by kind, claims left out and why, statements, marks, uncited disputed claims).
-Each answer is checked (``step_8_write_pages.checks``); a failing answer gets ONE second ask
+Each answer is checked (``page_engine.model.checks``); a failing answer gets ONE second ask
 that names the problems and asks only for the changes (``step_8_write_pages.second_ask``:
 edits to the body and, when they change, the points; the whole answer again only when the body
 was empty), then whatever is still wrong is repaired and recorded. A page leaving out more than
@@ -28,22 +28,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
-from step_8_write_pages.checks import (
-    AnswerRules,
-    problems,
-    prose_words,
-    repair,
-    rules_for,
-    statements,
-    strip_definitions,
-    uncited_required,
-)
+from page_engine.model.checks import AnswerRules, problems, repair, rules_for
+from page_engine.model.inputs import PAGES_CONFIG, PageContext
+from page_engine.model.text import PageText, text_report
 from step_8_write_pages.fixes import Fix, fix_from
-from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, PageContext
-from step_8_write_pages.points import LeftOut, Point, point_report
 from step_8_write_pages.prompts import WRITE_SCHEMA, write_prompt
 from step_8_write_pages.second_ask import SecondAsk, second_ask
 from step_8_write_pages.update_prompt import (
@@ -53,32 +44,6 @@ from step_8_write_pages.update_prompt import (
     update_prompt,
 )
 from utils.llm_client import CacheSegment, LLMClient
-from utils.wiki_links import find_wiki_links
-
-
-@dataclass
-class PageText:
-    """A written page's model-owned parts (see the module docstring)."""
-
-    body: str
-    questions: list[str]
-    related: list[dict[str, str]]
-    points: list[Point] = field(default_factory=list)
-    left_out: list[LeftOut] = field(default_factory=list)
-    report: dict[str, Any] = field(default_factory=dict)
-
-
-def current_text(page: Mapping[str, Any]) -> dict[str, Any]:
-    """The model-owned parts of a stored C9 page, as an update (and a move) reads them."""
-    front_matter = page["front_matter"]
-    return {
-        "body": strip_definitions(page["body_md"]),
-        "questions": list(front_matter.get("questions", [])),
-        "related": [{"page_id": r["slug"], "relation": r["relation"]}
-                    for r in front_matter.get("related", [])],
-        "points": list(page.get("points", [])),
-        "left_out": list(page.get("left_out", [])),
-    }
 
 
 @dataclass(frozen=True)
@@ -235,22 +200,6 @@ class PageWriter:
             left_out=fixed["left_out"],
             report=report,
         )
-
-
-def text_report(answer: Mapping[str, Any], rules: AnswerRules, context: PageContext
-                ) -> dict[str, Any]:
-    """The numbers of a page's stored text (``body``, ``points``, ``left_out`` of
-    ``answer``) in its run report: points by kind, claims left out, statements, marks,
-    uncited disputed claims, links, words and the page's claims."""
-    body = answer["body"]
-    return {
-        **point_report(answer["points"], answer["left_out"], statements(body), rules.main_ids),
-        "uncited_required": uncited_required(body, rules),
-        "links": len(find_wiki_links(body)),
-        "words": prose_words(body),
-        "main_claims": sum(1 for r in context.records if r["role"] == MAIN),
-        "claims": len(context.records),
-    }
 
 
 def changed_share(delta: ClaimDelta, claim_count: int) -> float:

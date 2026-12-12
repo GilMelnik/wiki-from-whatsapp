@@ -15,12 +15,12 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from page_engine.model.sections import Place, UnitRef
 from step_5_same_complaint.claim_records import load_claim_records
 from step_7_assign.run import AssignmentRun
 from step_8_write_pages.run import run
 from step_8_write_pages.section_move import MoveRequest, SectionMover
 from step_8_write_pages.section_store import SectionStore
-from step_8_write_pages.sections import Place, UnitRef
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace, main_ids_in, page_id_in, points_of
 from utils.json_io import read_json_file, write_json_file
 from utils.paths import Artifact, resolve
