@@ -14,9 +14,9 @@ import {
 const threads = { key: "threads", title: "Conversations", mtime: "2026-11-10T10:00:00.000+00:00", edited_mtime: null, stale_because: [] };
 const classified = { key: "classified", title: "Classified conversations", mtime: "2026-11-10T09:00:00.000+00:00", stale_because: ["threads"] };
 const byKey = { threads, classified };
-const safeStep = { key: "step_2", title: "Step 2", produces: "classified", incremental_safe: true, paid: false, command: "python -m step_2" };
+const safeStep = { key: "step_2", title: "Step 2", produces: "classified", paid: false, command: "python -m step_2" };
 
-test("a stale artifact offers the run button of an incremental-safe step", () => {
+test("a stale artifact offers the run button of its step", () => {
   const notice = artifactNotice({ artifact: classified, byKey, step: safeStep });
   assert.equal(notice.tone, "warning");
   assert.equal(notice.action, RUN_ACTION);
@@ -28,13 +28,6 @@ test("a stale artifact offers the run button of an incremental-safe step", () =>
 test("a paid step's button says a dialog follows", () => {
   const notice = artifactNotice({ artifact: classified, byKey, step: { ...safeStep, paid: true } });
   assert.equal(notice.actionLabel, "Run step…");
-});
-
-test("a step that is not incremental-safe has no button, only how to run it by hand", () => {
-  const notice = artifactNotice({ artifact: classified, byKey, step: { ...safeStep, incremental_safe: false } });
-  assert.equal(notice.action, null);
-  assert.equal(notice.actionLabel, null);
-  assert.match(notice.text, /python -m step_2/);
 });
 
 test("nothing to say about an up-to-date artifact or one no step produces", () => {
@@ -73,8 +66,6 @@ test("a run that failed after the change keeps a danger notice with the log", ()
 
 test("a quiet artifact keeps only the running, waiting and failed notices", () => {
   assert.equal(artifactNotice({ artifact: classified, byKey, step: safeStep, quiet: true }), null);
-  const manual = { ...safeStep, incremental_safe: false };
-  assert.equal(artifactNotice({ artifact: classified, byKey, step: manual, quiet: true }), null);
   const running = { id: "j1", title: "Step 2", state: RUNNING };
   assert.equal(artifactNotice({ artifact: classified, byKey, step: safeStep, running, quiet: true }).action, LOG_ACTION);
   const latest = { id: "j2", state: FAILED, exit_code: 1, started_at: "2026-11-10T10:05:00.000+00:00" };

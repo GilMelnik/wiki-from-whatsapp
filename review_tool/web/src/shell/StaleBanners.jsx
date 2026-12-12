@@ -6,8 +6,7 @@ import { useStepRun } from "./JobControls.jsx";
 
 // Automatic notices for every tool, from its `reads` and `writes` alone (no tool code):
 // - an artifact it reads is older than one of its inputs → which input changed and when, and
-//   the button that re-runs the producing step (or "run it by hand" when the step is not
-//   incremental-safe yet);
+//   the button that re-runs the producing step;
 // - a step is rewriting an artifact it reads or writes → "running", saves blocked (the server
 //   answers 423), log one click away;
 // - a step is rewriting one of its inputs → wait for it (no run button yet);

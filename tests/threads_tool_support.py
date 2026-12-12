@@ -73,7 +73,7 @@ class BusyRunner(JobRunner):
     produces = "threads"
 
     def running_jobs(self) -> list[Any]:
-        spec = StepSpec(self.produces, RUNNING_STEPS[self.produces], None)
+        spec = StepSpec(self.produces, RUNNING_STEPS[self.produces], "tests.fake_step")
         return [SimpleNamespace(step=SimpleNamespace(spec=spec))]
 
 

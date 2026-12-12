@@ -1,14 +1,12 @@
-"""The step registry: which pipeline step brings each artifact up to date, and whether the
-review tool may start it.
+"""The step registry: which pipeline step brings each artifact up to date.
 
 One row per step that produces an artifact of ``review_tool.artifacts.GRAPH``. A row names the
 artifact key it produces (the step id is that node's ``step``), an English title, the module
-behind ``python -m <module>`` (``None`` while the step has no command line), and two flags:
+behind ``python -m <module>`` and what the tools need to know about it. Every step follows
+contract C14 (it reprocesses only new and changed upstream items and keeps manual edits), so
+one click in the review tool cannot destroy work: every step can be started from the tool. A
+row also says:
 
-- ``incremental_safe``: the step follows contract C14 (it reprocesses only new and changed
-  upstream items and keeps manual edits), so one click in the review tool cannot destroy
-  work. Only these steps can be started from the tool; for every other step the stale notice
-  says to run it by hand. A step task that migrates its step to C14 flips this flag in its row.
 - ``paid``: a run makes paid API calls worth asking about first (the tool shows a
   confirmation dialog; the update driver runs it only when allowed, or when its estimate says
   it would make no paid call).
@@ -46,8 +44,7 @@ REBUILD_FLAG = "--rebuild"
 class StepSpec:
     produces: str
     title: str
-    module: str | None
-    incremental_safe: bool = False
+    module: str
     paid: bool = False
     review_tool: str | None = None
     review_before: str | None = None
@@ -55,45 +52,38 @@ class StepSpec:
 
 
 STEP_SPECS: tuple[StepSpec, ...] = (
-    StepSpec("threads", "Step 1 · Split into conversations", "step_1_threads_split.run", incremental_safe=True),
+    StepSpec("threads", "Step 1 · Split into conversations", "step_1_threads_split.run"),
     StepSpec(
-        "classified", "Step 2 · Classify conversations", "step_2_classify.run", incremental_safe=True,
+        "classified", "Step 2 · Classify conversations", "step_2_classify.run",
         review_tool="threads",
     ),
     StepSpec(
-        "claims", "Step 3 · Extract claims", "step_3_extract.run", incremental_safe=True,
+        "claims", "Step 3 · Extract claims", "step_3_extract.run",
         paid=True, review_tool="pii", review_before="tagged",
     ),
     StepSpec(
-        "entities", "Step 4 · Find entities", "step_4_entities.run", incremental_safe=True,
+        "entities", "Step 4 · Find entities", "step_4_entities.run",
         paid=True, review_tool="entities",
     ),
     StepSpec(
         "same_complaint", "Step 5 · Check same complaints", "step_5_same_complaint.run",
-        incremental_safe=True, paid=True, review_tool="withheld",
+        paid=True, review_tool="withheld",
     ),
-    StepSpec(
-        "plan", "Step 6 · Plan the wiki", "step_6_plan.run", incremental_safe=True, paid=True,
-        review_tool="plan",
-    ),
+    StepSpec("plan", "Step 6 · Plan the wiki", "step_6_plan.run", paid=True, review_tool="plan"),
     StepSpec(
         "assignments", "Step 7 · Assign claims to pages", "step_7_assign.run",
-        incremental_safe=True, paid=True, review_tool="plan",
+        paid=True, review_tool="plan",
     ),
     StepSpec(
-        "pages", "Step 8 · Write the pages", "step_8_write_pages.run", incremental_safe=True,
+        "pages", "Step 8 · Write the pages", "step_8_write_pages.run",
         paid=True, review_tool="outline", review_artifact="page_fixes",
     ),
     StepSpec(
         "placement", "Step 9 · Check where sections belong", "step_9_review.run",
-        incremental_safe=True, paid=True, review_tool="outline",
-        review_artifact="section_suggestions",
+        paid=True, review_tool="outline", review_artifact="section_suggestions",
     ),
-    StepSpec(
-        "proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run",
-        incremental_safe=True, paid=True,
-    ),
-    StepSpec("site", "Step 11 · Build the site", "step_11_site.run", incremental_safe=True),
+    StepSpec("proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run", paid=True),
+    StepSpec("site", "Step 11 · Build the site", "step_11_site.run"),
 )
 
 
@@ -107,14 +97,10 @@ class Step:
 
     def command(self, *, rebuild: bool = False) -> list[str]:
         """The subprocess command: this interpreter, ``-m <module>``, optionally ``--rebuild``."""
-        if self.spec.module is None:
-            raise ValueError(f"step {self.key!r} has no command line")
         return [sys.executable, "-m", self.spec.module, *([REBUILD_FLAG] if rebuild else [])]
 
     def run_function(self) -> Callable[..., dict[str, Any]]:
         """The step's own ``run()`` (its module is imported only now: some are heavy)."""
-        if self.spec.module is None:
-            raise ValueError(f"step {self.key!r} has no module")
         return import_module(self.spec.module).run
 
     def to_json(self) -> dict[str, Any]:
@@ -123,7 +109,6 @@ class Step:
             "key": self.key,
             "title": spec.title,
             "produces": spec.produces,
-            "incremental_safe": spec.incremental_safe,
             "paid": spec.paid,
             "review_tool": spec.review_tool,
             "review_before": spec.review_before,
@@ -131,10 +116,8 @@ class Step:
             "rebuild_command": self._shown(rebuild=True),
         }
 
-    def _shown(self, *, rebuild: bool) -> str | None:
+    def _shown(self, *, rebuild: bool) -> str:
         """The command as a user would type it (``python`` instead of this interpreter's path)."""
-        if self.spec.module is None:
-            return None
         return " ".join(["python", *self.command(rebuild=rebuild)[1:]])
 
 
@@ -159,10 +142,6 @@ class StepRegistry:
             )
         if spec.review_artifact is not None:
             graph.node(spec.review_artifact)  # an unknown key raises
-        if spec.incremental_safe and spec.module is None:
-            raise ValueError(
-                f"step {node.step!r} is marked incremental_safe but has no module to run"
-            )
         return Step(node.step, spec, node.upstream)
 
     @property

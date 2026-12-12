@@ -236,5 +236,5 @@ def test_pages_node_and_step_row() -> None:
     assert node.upstream == ("claims", "entities", "plan", "assignments", "same_complaint",
                              "withheld_vetoes", "section_moves")
     step = SERVED_STEPS.step(node.step)
-    assert step.spec.incremental_safe and step.spec.paid
+    assert step.spec.paid
     assert step.command()[1:] == ["-m", "step_8_write_pages.run"]

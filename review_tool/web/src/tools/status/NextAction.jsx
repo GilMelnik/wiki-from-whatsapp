@@ -1,4 +1,4 @@
-import { formatDateTime, JobLog, Ltr, useStepRun } from "@shell";
+import { formatDateTime, JobLog, useStepRun } from "@shell";
 
 // What the owner decides on the status tool, for the selected artifact: does its step need to
 // run, can it run from here, what will it cost. One note says why (which input changed and
@@ -32,18 +32,6 @@ function why({ artifact, state, step, running, latest, byKey }) {
 
 function RunButtons({ step, state, running }) {
   const run = useStepRun();
-  if (!step.incremental_safe) {
-    return (
-      <p className="text-slate-700">
-        {step.title} cannot run from here yet: it does not keep manual edits when it runs again.
-        {step.command && (
-          <>
-            {" "}Run it by hand: <Ltr>{step.command}</Ltr>
-          </>
-        )}
-      </p>
-    );
-  }
   const needed = state.kind === "stale" || state.kind === "failed" || state.kind === "missing";
   return (
     <div className="space-y-2">

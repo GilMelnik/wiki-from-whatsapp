@@ -72,8 +72,7 @@ def fake_registry(graph: ArtifactGraph) -> StepRegistry:
         (
             StepSpec("threads", "Threads step", FAKE_STEP),
             StepSpec(
-                "claims", "Claims step", FAKE_STEP, incremental_safe=True, paid=True,
-                review_tool="writer",
+                "claims", "Claims step", FAKE_STEP, paid=True, review_tool="writer",
             ),
         ),
         graph,
@@ -126,15 +125,11 @@ def the_job(runner: JobRunner, job_id: str) -> Job:
 # --------------------------------------------------------------------------- registry
 
 
-def test_served_registry_matches_the_graph_and_safe_steps_can_run() -> None:
+def test_served_registry_matches_the_graph_and_every_step_can_run() -> None:
     steps = {step.key: step for step in SERVED_STEPS.steps}
     for step in steps.values():
         assert GRAPH.node(step.spec.produces).step == step.key
-    # More steps join this set as they are migrated to incremental runs; these two were first.
-    safe = {key for key, step in steps.items() if step.spec.incremental_safe}
-    assert {"step_2_classify", "step_3_extract"} <= safe
-    for key in safe:
-        assert steps[key].command()[1] == "-m"
+        assert step.command()[1] == "-m"
     assert steps["step_3_extract"].spec.paid
     assert steps["step_2_classify"].command()[1:] == ["-m", "step_2_classify.run"]
     assert steps["step_2_classify"].command(rebuild=True)[-1] == "--rebuild"
@@ -143,12 +138,11 @@ def test_served_registry_matches_the_graph_and_safe_steps_can_run() -> None:
 def test_registry_rejects_rows_it_cannot_run(graph: ArtifactGraph) -> None:
     with pytest.raises(ValueError, match="no producing step"):
         StepRegistry((StepSpec("export", "Export", FAKE_STEP),), graph)
-    with pytest.raises(ValueError, match="no module"):
-        StepRegistry((StepSpec("claims", "Claims", None, incremental_safe=True),), graph)
     with pytest.raises(ValueError, match="twice"):
-        StepRegistry((StepSpec("claims", "A", None), StepSpec("claims", "B", None)), graph)
+        StepRegistry((StepSpec("claims", "A", FAKE_STEP), StepSpec("claims", "B", FAKE_STEP)),
+                     graph)
     with pytest.raises(KeyError, match="unknown artifact key"):
-        StepRegistry((StepSpec("nope", "Nope", None),), graph)
+        StepRegistry((StepSpec("nope", "Nope", FAKE_STEP),), graph)
 
 
 # --------------------------------------------------------------------------- running a job
@@ -260,8 +254,8 @@ def test_a_step_waits_for_the_step_that_feeds_it(
     graph = build_graph(tmp_path)
     registry = StepRegistry(
         (
-            StepSpec("threads", "Threads step", FAKE_STEP, incremental_safe=True),
-            StepSpec("claims", "Claims step", FAKE_STEP, incremental_safe=True),
+            StepSpec("threads", "Threads step", FAKE_STEP),
+            StepSpec("claims", "Claims step", FAKE_STEP),
         ),
         graph,
     )
@@ -275,10 +269,7 @@ def test_a_step_waits_for_the_step_that_feeds_it(
     assert runner.job(job_id)["state"] == CANCELLED
 
 
-def test_steps_that_are_not_incremental_safe_are_refused(runner: JobRunner) -> None:
-    with pytest.raises(JobRefused) as refused:
-        runner.run_step("step_1")
-    assert refused.value.status == 409 and FAKE_STEP in refused.value.detail
+def test_an_unknown_step_is_refused(runner: JobRunner) -> None:
     with pytest.raises(JobRefused) as unknown:
         runner.run_step("step_9")
     assert unknown.value.status == 404
@@ -345,15 +336,12 @@ def test_http_api_and_write_guard(
         "key": "step_3",
         "title": "Claims step",
         "produces": "claims",
-        "incremental_safe": True,
         "paid": True,
         "review_tool": "writer",
         "review_before": None,
         "command": f"python -m {FAKE_STEP}",
         "rebuild_command": f"python -m {FAKE_STEP} --rebuild",
     }
-    refused = client.post("/api/jobs", json={"step": "step_1"})
-    assert refused.status_code == 409 and refused.json()["detail"]
     assert client.post("/api/jobs", json={"step": "nope"}).status_code == 404
 
     fake_step(lines=1, hold=60)

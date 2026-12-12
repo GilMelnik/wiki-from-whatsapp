@@ -70,7 +70,7 @@ function newestInputChange(artifact, byKey) {
  * job rewriting it; `feeding`: a running job that rewrites one of its inputs; `latest`: the
  * newest job of its step. `quiet`: the tool says itself that the artifact is out of date (a
  * paid step the owner runs when ready), so only "running", "wait for the input" and "the last
- * run failed" are shown. Returns {tone, text, action: RUN_ACTION | LOG_ACTION | null, actionLabel, jobId?}.
+ * run failed" are shown. Returns {tone, text, action: RUN_ACTION | LOG_ACTION, actionLabel, jobId?}.
  */
 export function artifactNotice({ artifact, byKey, step, running, feeding, latest, writes, quiet = false }) {
   if (!artifact) return null;
@@ -107,15 +107,6 @@ export function artifactNotice({ artifact, byKey, step, running, feeding, latest
     };
   }
   if (quiet) return null;
-  if (!step.incremental_safe) {
-    const how = step.command ? `: ${step.command}` : "";
-    return {
-      tone: "warning",
-      text: `${stale} ${step.title} cannot run from here yet (it would not keep manual edits); run it by hand${how}.`,
-      action: null,
-      actionLabel: null,
-    };
-  }
   return {
     tone: "warning",
     text: `${stale} ${step.title} updates it, keeping manual edits.`,

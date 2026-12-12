@@ -222,6 +222,6 @@ def test_assignments_are_in_the_graph_and_the_registry() -> None:
     keys = [n.key for n in GRAPH.nodes]
     assert keys.index("plan") < keys.index("assignments") < keys.index("pages")
     step = SERVED_STEPS.step(node.step)
-    assert step.spec.incremental_safe and step.spec.paid
+    assert step.spec.paid
     assert step.command()[1:] == ["-m", "step_7_assign.run"]
     assert step.command(rebuild=True)[-1] == "--rebuild"
