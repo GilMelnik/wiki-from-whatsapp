@@ -73,7 +73,7 @@ def _step_lines(number: int, step: dict[str, Any], numbers: ProcessNumbers | Non
     sentence = numbers.sentence(step["numbers"]) if numbers and "numbers" in step else None
     if sentence:
         lines += [f"    {sentence}", ""]
-    models = [f"`{config_value(path)}`" for path in step["models"]]
+    models = list(dict.fromkeys(f"`{config_value(path)}`" for path in step["models"]))  # two stages on one model: named once
     if models:
         label = ABOUT_CONFIG["models_label" if len(models) > 1 else "model_label"]
         lines += [f"    {label} {', '.join(models)}", ""]

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from step_11_site.info_pages import about_body, config_value
+from step_11_site.info_pages import _step_lines, about_body, config_value
 from step_11_site.run import build_config
 from step_11_site.share_banner import banner_path, jpeg_size
 from step_6_plan import operations
@@ -198,6 +198,14 @@ def test_about_page_names_the_models_of_config_and_the_two_links(
     assert "https://github.com/GilMelnik/whatsapp-group-scraper" in html
 
 
+def test_about_step_names_a_model_once_when_two_of_its_stages_share_it() -> None:
+    """A step may list two stages (step 9: the placement check and the fix-up); when both run
+    on one model the line names it once, with the singular label."""
+    path = SITE["about"]["steps"][0]["models"][0]
+    lines = _step_lines(1, {"title": "a step", "text": "its text", "models": [path, path]}, None)
+    assert f"    {SITE['about']['model_label']} `{config_value(path)}`" in lines
+
+
 def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(built_site: Path) -> None:
     """Each step: its bold title alone (no period), then the text (with its bullets), the
     numbers and the models as paragraphs of the same item; eleven items, one list."""
@@ -210,9 +218,9 @@ def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(bu
     assert [number for number, item in enumerate(items, 1) if "<ul>" in item] == [1, 7, 8, 11]
     for item, step in zip(items, steps):
         paragraphs = re.findall(r"<p>(.*?)</p>", item, re.S)
-        label = SITE["about"]["models_label" if len(step["models"]) > 1 else "model_label"]
-        models = ", ".join(f"<code>{config_value(path)}</code>" for path in step["models"])
-        assert paragraphs[-1] == f"{label} {models}", step["title"]  # the models close the item
+        named = list(dict.fromkeys(f"<code>{config_value(path)}</code>" for path in step["models"]))
+        label = SITE["about"]["models_label" if len(named) > 1 else "model_label"]
+        assert paragraphs[-1] == f"{label} {', '.join(named)}", step["title"]  # the models close the item
     plan = json.loads((built_site / "plan.json").read_text(encoding="utf-8"))
     counts = {"plan_claims": "1,234", "plan_prompt_claims": "1,000", "plan_prompt_percent": "81",
               "plan_pages": len(plan["pages"]), "plan_labels": len(plan["labels"])}
