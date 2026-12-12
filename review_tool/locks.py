@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from review_tool.settings import SETTINGS
-from utils.file_lock import file_lock
+from utils.file_lock import file_lock, file_locks
 from utils.json_io import write_json_file
 
 
@@ -66,9 +66,7 @@ def artifact_lock(*paths: Path, timeout: float | None = None) -> Iterator[None]:
     ``timeout`` seconds (default: ``review.lock_timeout_seconds``).
     """
     wait = SETTINGS.lock_timeout_seconds if timeout is None else timeout
-    with ExitStack() as stack:
-        for path in sorted({path.resolve() for path in paths}):
-            stack.enter_context(_locked(path, wait))
+    with file_locks(*paths, lock=lambda path: _locked(path, wait)):
         yield
 
 
