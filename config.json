@@ -369,10 +369,6 @@
         "local": "useful only in one place in one town (a branch, a shop, a venue or an activity there)"
       }
     },
-    "consolidation_check": {
-      "pages": ["flights-and-travel", "surrogate-matching-and-contract", "destinations-and-legality"],
-      "report_file": "consolidation_check.html"
-    },
     "max_entities": 30,
     "sections": {
       "moves_file": "section_moves.json",
