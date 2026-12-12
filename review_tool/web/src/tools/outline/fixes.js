@@ -3,7 +3,9 @@
 // the fix and the page to show after a decision, the short word of each kind, a fix's claim
 // accounting as lines, how a fix's edits are drawn, and the request bodies of a decision. The
 // server (GET /fixes, GET /fixes/page) says what each fix is now, whether it can be accepted
-// and where its edits stand, marked; these only order and word.
+// and where its edits stand, marked; these only order and word. The Language list (the edits
+// step 10 proposes) is drawn by the same code with its own words (language.js); FIXES_KIND
+// gathers the Fixes list's.
 
 import { countText, formatCount } from "@shell";
 import { legendCounts } from "./changes.js";
@@ -39,10 +41,10 @@ export function kindLabel(kind) {
  * "page", page, section}), in the list's order, then one row folding the decided pages away
  * ({key: DONE_FOLD, kind: "fold", count, open}) and, when `open`, those pages under it.
  */
-export function fixRows(list, open = false) {
+export function fixRows(list, open = false, waitingSection = "Fixes to decide") {
   const pages = list?.pages ?? [];
   const row = (page, section) => ({ key: page.page_id, kind: "page", page, section });
-  const waiting = pages.filter((page) => !page.done).map((page) => row(page, "Fixes to decide"));
+  const waiting = pages.filter((page) => !page.done).map((page) => row(page, waitingSection));
   const done = pages.filter((page) => page.done);
   if (!done.length) return waiting;
   const fold = { key: DONE_FOLD, kind: "fold", count: done.length, open, section: "Decided" };
@@ -72,6 +74,11 @@ export function emptyText(list) {
   if (!list.exists) return "No fixes: neither step 8 nor step 9 has proposed any yet.";
   if (list.pages_waiting === 0) return "No fix waits: every proposed fix is accepted or rejected.";
   return null;
+}
+
+/** How many still-proposed fixes "Accept all" takes on a page (all of them). */
+export function acceptAllCount(page) {
+  return pageCounts(page).proposed;
 }
 
 /** "3 pages wait · 5 proposed · 2 accepted". */
@@ -223,3 +230,25 @@ export function decisionText(route, result) {
   const accepted = `${fixes(result.accepted.length)} accepted`;
   return refused ? `${accepted}; ${formatCount(refused)} could not be applied (see why on each)` : accepted;
 }
+
+// What the Fixes view says and where it asks: its routes (GET /fixes, /fixes/page, POST
+// /fixes/accept | reject | undo), its words, and the keys its choices are remembered under.
+export const FIXES_KIND = {
+  route: "/fixes",
+  title: "Proposed fixes",
+  tab: "Fixes",
+  waitingSection: "Fixes to decide",
+  waitingTitle: "Pages whose fixes wait for a decision",
+  rowTitle: "Fixes that wait for a decision",
+  overview:
+    "Step 8 proposes fixes to a page when its claims change; step 9 proposes them when a move touches it (after moving, run step 9 again). Nothing reaches a page until you accept a fix; each one is checked again on the page as it stands.",
+  openLabel: "Open the first page with fixes to decide",
+  plainNote:
+    "Grey text is the page as it stands around a change: the nearest paragraph before and after, and the headings between. A line at the side marks each paragraph the fix changes; the line above a passage says which section it is in.",
+  stored: { page: "fixPage", item: "fix", doneOpen: "fixesDoneOpen" },
+  emptyText,
+  kindLabel,
+  confirmText,
+  decisionText,
+  acceptAllCount,
+};
