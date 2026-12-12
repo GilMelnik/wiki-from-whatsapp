@@ -40,9 +40,9 @@ from step_8_write_pages.checks import (
     sentences,
     without_withheld,
 )
+from step_8_write_pages.edits import locate, spliced, touching
 from step_8_write_pages.inputs import PAGES_CONFIG, PageContext
 from step_8_write_pages.points import LeftOut, Point, tidy
-from step_8_write_pages.second_ask import find_once
 from step_8_write_pages.sections import SentenceChange, strip_marks
 
 FIXES_CONFIG = PAGES_CONFIG["fixes"]
@@ -134,23 +134,18 @@ def _joined(left: str, new: str, right: str) -> str:
 
 def edited_body(body: str, edits: Sequence[Mapping[str, str]]) -> str:
     """``body`` with ``edits`` made (see the module docstring); ``FixMisfit`` when one does
-    not fit. A deletion is closed up where it was (``_joined``); nothing else changes."""
-    spans = []
-    for edit in edits:
-        start = find_once(body, edit["old"])
-        if start is None:
+    not fit. The edits are applied against ``body`` (``step_8_write_pages.edits``); a deletion
+    is closed up where it was (``_joined``); nothing else changes."""
+    found = [locate(body, edit) for edit in edits]
+    for edit, place in zip(edits, found):
+        if place is None:
             count = body.count(edit["old"]) if edit["old"] else 0
             raise FixMisfit(f"the text «{_short(edit['old'])}» is "
                             + ("empty" if not edit["old"] else
                                "not in the page" if count == 0 else f"in the page {count} times"))
-        spans.append((start, start + len(edit["old"]), edit["new"]))
-    spans.sort()
-    for (_, end, _), (start, _, _) in zip(spans, spans[1:]):
-        if start < end:
-            raise FixMisfit("two of its edits touch the same text")
-    for start, end, new in reversed(spans):
-        body = _joined(body[:start], new, body[end:])
-    return body
+    if any(touching(found)):
+        raise FixMisfit("two of its edits touch the same text")
+    return spliced(body, found, _joined)
 
 
 def named_claims(fix: Mapping[str, Any]) -> list[str]:

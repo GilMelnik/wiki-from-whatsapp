@@ -27,6 +27,7 @@ from review_tool.tools.outline.highlights import (
     plain,
     wrapped,
 )
+from step_8_write_pages.fixes import FixMisfit, edited_body
 from step_8_write_pages.paragraphs import blocks_in
 from step_8_write_pages.sections import Place, SentenceChange, arrival_span, inserted, mark_changes, strip_marks
 from tests.pages_fixtures import IDS
@@ -273,3 +274,36 @@ def test_an_edit_that_cannot_be_drawn_is_left_for_the_fallback() -> None:
     assert len(found["passages"]) == 1
     marked = fix_passages(PAGE.replace("פתיח ראשון", f"פתיח {OPEN}"), edits[3:4], lambda link: None)
     assert marked == {"passages": [], "undrawn": [{"old": "כמה מילים", "new": "מילים", "found": True}]}
+
+
+NEW_PARAGRAPH = ("מילים.[^g-00000001]", "מילים.[^g-00000001]\n\nפסקה חדשה.")
+
+
+def test_two_edits_on_one_line_one_breaking_it_are_drawn_together_as_the_fix_applies_them() -> None:
+    """An edit that changes a line break is drawn as whole lines; another edit the fix applies
+    on the same line is drawn with it, never left undrawn for an overlap the fix does not see."""
+    for edits in ([("כמה", "מעט"), NEW_PARAGRAPH], [NEW_PARAGRAPH, ("כמה", "מעט")]):
+        assert _drawn(edits) == [(SECTION, [
+            (CONTEXT, "פתיח שני של הדף.\n\n## סעיף [[costs|עלויות]]"),
+            (CHANGED, "[-פסקה ראשונה בסעיף עם כמה מילים.[^g-00000001]]\n"
+                      "[+פסקה ראשונה בסעיף עם מעט מילים.[^g-00000001]]\n\n[+פסקה חדשה.]"),
+            (CONTEXT, SECOND)])]
+
+
+@pytest.mark.parametrize("edits", [
+    [("כמה", "מעט"), NEW_PARAGRAPH],
+    [NEW_PARAGRAPH, ("כמה", "מעט")],
+    [("כמה", "מעט"), ("בסעיף עם", "בסעיף, עם")],
+    [("כמה מילים", "מילים"), ("מילים.", "x")],
+    [(SECOND, "פסקה שנייה."), (f"{FIRST}\n\n{SECOND}", "פסקה.")],
+])
+def test_an_edit_is_drawn_exactly_when_the_fix_applies_it(edits: list[tuple[str, str]]) -> None:
+    as_dicts = [{"old": old, "new": new} for old, new in edits]
+    undrawn = fix_passages(PAGE, as_dicts, lambda link: None)["undrawn"]
+    try:
+        edited_body(PAGE, as_dicts)
+    except FixMisfit as exc:
+        assert exc.args[0] == "two of its edits touch the same text"
+        assert undrawn and all(edit["found"] for edit in undrawn)
+    else:
+        assert undrawn == []

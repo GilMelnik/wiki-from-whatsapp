@@ -35,10 +35,14 @@ each run of blocks of one kind one part ``{kind: "changed" | "context", text}`` 
 page's text from the run's first block to its last); ``where`` the headings its first changed
 block stands under on the page as it is, as plain text (``[]``: the opening, before the first
 heading; a heading the fix rewords or deletes stands under itself; a heading it adds under
-those above its level, or, a new top section, the section it follows). An edit whose ``old``
-is not on the page exactly once, that touches the text of an earlier edit, or that changes
-nothing, or every edit of a page that holds the characters of the marks, is not drawn
-(``undrawn``: ``{old, new, found}``).
+those above its level, or, a new top section, the section it follows). Which edits are on the
+page and which touch the text of an earlier one is the very answer the fix is applied by
+(``step_8_write_pages.edits``: ``locate``, ``touching``, as ``fixes.edited_body``), so the
+drawing and the applying never disagree: edits the fix applies whose whole lines overlap (one
+changes a line break on a line another edit changes) are drawn together, as one edit of those
+lines. An edit whose ``old`` is not on the page exactly once, that touches the text of an
+earlier edit, or that changes nothing, or every edit of a page that holds the characters of
+the marks, is not drawn (``undrawn``: ``{old, new, found}``).
 """
 
 from __future__ import annotations
@@ -50,9 +54,9 @@ from typing import Any
 
 from step_8_write_pages.checks import CITATION
 from step_8_write_pages.checks import plain as checks_plain
+from step_8_write_pages.edits import Located, locate, spliced, touching
 from step_8_write_pages.names_in_text import link_text
 from step_8_write_pages.paragraphs import Block, blocks_in, find_run, taken
-from step_8_write_pages.second_ask import find_once
 from step_8_write_pages.section_move import MovePlan
 from step_8_write_pages.sections import (
     SentenceChange,
@@ -318,32 +322,62 @@ def _passage(body: str, blocks: Sequence[Block], changed: Sequence[bool], first:
             "parts": [{"kind": kind, "text": body[start:end]} for kind, start, end in runs]}
 
 
+def _drawn_span(body: str, place: Located) -> tuple[int, int]:
+    """Where an edit located in ``body`` is drawn: its own text, or, where it changes a line
+    break, the whole lines of the page it stands on (so its lines line up)."""
+    if not _breaks_a_line(body[place.start:place.end], place.new):
+        return place.start, place.end
+    first = body.rfind("\n", 0, place.start) + 1
+    last = body.find("\n", place.end)
+    return first, len(body) if last < 0 else last
+
+
+def _marked_span(body: str, first: int, last: int, found: Sequence[Located]) -> str:
+    """``body[first:last]`` turned into itself with the edits ``found`` in it made, marked
+    (``_marked_edit``)."""
+    old = body[first:last]
+    new = spliced(old, [Located(place.start - first, place.end - first, place.new)
+                        for place in found])
+    return _marked_edit(old, new, not first or body[first - 1] == "\n")
+
+
+def _drawn_together(drawable: Sequence[tuple[int, Located, int, int]]
+                    ) -> list[list[tuple[int, Located, int, int]]]:
+    """The drawable edits ``(index, place, first, last)`` in page order, those whose drawn
+    spans overlap in one group."""
+    groups: list[list[tuple[int, Located, int, int]]] = []
+    for item in sorted(drawable, key=lambda item: item[2]):
+        if groups and item[2] < max(other[3] for other in groups[-1]):
+            groups[-1].append(item)
+        else:
+            groups.append([item])
+    return groups
+
+
 def fix_passages(body: str, edits: Sequence[Mapping[str, str]], visible: Visible
                  ) -> dict[str, list[dict[str, Any]]]:
     """A proposed fix's edits where they stand on ``body`` (see the module docstring):
     ``{passages: [{where, parts: [{kind, text}]}], undrawn: [{old, new, found}]}``, the
     passages in page order; ``visible(link)``: what a reader sees of a wiki link."""
     unmarkable = OPEN in body or CLOSE in body
-    spans: list[Edit] = []
-    undrawn = []
-    for edit in edits:
-        old, new = edit["old"], edit["new"]
-        start = find_once(body, old)
-        if start is None or unmarkable:
-            undrawn.append({"old": old, "new": new, "found": start is not None})
+    found = [locate(body, edit) for edit in edits]
+    drawable = []
+    for index, (place, touched) in enumerate(zip(found, touching(found))):
+        if place is None or unmarkable or touched:
             continue
-        end = start + len(old)
-        if _breaks_a_line(old, new):  # whole lines of the page, so lines line up
-            first = body.rfind("\n", 0, start) + 1
-            last = body.find("\n", end) if body.find("\n", end) >= 0 else len(body)
-            old, new = body[first:last], body[first:start] + new + body[end:last]
-            start, end = first, last
-        marked = _marked_edit(old, new, not start or body[start - 1] == "\n")
-        if OPEN not in marked or any(start < other_end and other_start < end
-                                     for other_start, other_end, _ in spans):
-            undrawn.append({"old": edit["old"], "new": edit["new"], "found": True})
-        else:
-            spans.append((start, end, marked))
+        first, last = _drawn_span(body, place)
+        if OPEN in _marked_span(body, first, last, [place]):  # else it changes nothing
+            drawable.append((index, place, first, last))
+    spans: list[Edit] = []
+    drawn: set[int] = set()
+    for group in _drawn_together(drawable):
+        first, last = group[0][2], max(item[3] for item in group)
+        marked = _marked_span(body, first, last, [item[1] for item in group])
+        if OPEN in marked:
+            spans.append((first, last, marked))
+            drawn.update(item[0] for item in group)
+    undrawn = [{"old": edit["old"], "new": edit["new"], "found": place is not None}
+               for index, (edit, place) in enumerate(zip(edits, found)) if index not in drawn]
     marked_body = _edited(body, 0, len(body), spans)[0]
     blocks = blocks_in(marked_body, 0, len(marked_body)) if spans else []
     changed = [OPEN in block.text for block in blocks]
