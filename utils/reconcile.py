@@ -308,20 +308,23 @@ def guarded_write(
     return backup_path
 
 
-def backup_file(path: Path) -> Path | None:
-    """Copy ``path`` into ``BACKUPS_DIR`` as ``<stem>_<YYYYmmdd_HHMMSS><suffix>``.
+def backup_file(path: Path, folder: Path | None = None, stamp_format: str = BACKUP_STAMP
+                ) -> Path | None:
+    """Copy ``path`` into ``folder`` (default ``BACKUPS_DIR``) as ``<stem>_<stamp><suffix>``
+    (the time now, by ``stamp_format``: ``YYYYmmdd_HHMMSS`` by default).
 
-    Never overwrites an earlier backup: a second copy within the same second gets a ``_<n>``
+    Never overwrites an earlier backup: a second copy with the same stamp gets a ``_<n>``
     suffix. Returns the copy's path, or ``None`` if ``path`` does not exist.
     """
     if not path.is_file():
         return None
-    BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime(BACKUP_STAMP)
-    target = BACKUPS_DIR / f"{path.stem}_{stamp}{path.suffix}"
+    folder = folder or BACKUPS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime(stamp_format)
+    target = folder / f"{path.stem}_{stamp}{path.suffix}"
     attempt = 1
     while target.exists():
-        target = BACKUPS_DIR / f"{path.stem}_{stamp}_{attempt}{path.suffix}"
+        target = folder / f"{path.stem}_{stamp}_{attempt}{path.suffix}"
         attempt += 1
     shutil.copy2(path, target)
     return target

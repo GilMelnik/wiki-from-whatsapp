@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -225,6 +226,8 @@ def test_freeze_refuses_to_overwrite_without_force(tmp_path: Path) -> None:
     rebuilt = freeze_gold(_threads(ALL_ALONE), WINDOWS, gold_path, backups, "second", force=True)
     assert rebuilt["metadata"]["cluster_count"] == 11
     assert [path.read_text(encoding="utf-8") for path in backups.iterdir()] == [before]
+    # named to the microsecond, in the folder freeze_gold is given
+    assert re.fullmatch(r"gold_\d{8}_\d{6}_\d{6}\.json", next(backups.iterdir()).name)
 
 
 def test_add_merges_new_windows_and_keeps_frozen_ones(tmp_path: Path) -> None:
