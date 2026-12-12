@@ -8,12 +8,21 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import os
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from utils.reconcile import InputDiff, diff_inputs, fingerprint, merge_edited
+from utils.reconcile import (
+    InputDiff,
+    diff_inputs,
+    fingerprint,
+    merge_edited,
+    not_older,
+    unchanged,
+)
 
 SCORED_BASE = {"a": {"label": "x", "p": 0.81}, "b": {"label": "y", "p": 0.4}}
 SCORED_EDITED = {"a": {"label": "by hand", "p": 0.81}, "b": {"label": "y", "p": 0.4}}
@@ -205,3 +214,33 @@ def test_merge_leaves_its_inputs_untouched() -> None:
     merge_edited(base, edited, fresh, is_same=same_but_p)
 
     assert (base, edited, fresh) == (SCORED_BASE, SCORED_EDITED, SCORED_FRESH)
+
+
+def _touch(path: Path, mtime_ns: int) -> Path:
+    path.write_text("{}", encoding="utf-8")
+    os.utime(path, ns=(mtime_ns, mtime_ns))
+    return path
+
+
+def test_not_older_compares_with_the_newest_input(tmp_path: Path) -> None:
+    out = _touch(tmp_path / "out.json", 2_000)
+    old, same, newer = (_touch(tmp_path / f"{name}.json", ns)
+                        for name, ns in (("old", 1_000), ("same", 2_000), ("newer", 3_000)))
+    assert not_older(out, [old, same]) and not not_older(out, [old, newer])
+    assert not not_older(tmp_path / "missing.json", [old])
+    with pytest.raises(FileNotFoundError):  # an input must exist
+        not_older(out, [tmp_path / "gone.json"])
+    with pytest.raises(ValueError):  # and there must be one
+        not_older(out, [])
+
+
+def test_unchanged_compares_the_named_keys_and_metadata_keys_only(tmp_path: Path) -> None:
+    out, source = _touch(tmp_path / "out.json", 2_000), _touch(tmp_path / "in.json", 1_000)
+    before = {"pages": {"a": 1}, "extra": 1, "metadata": {"inputs": {"a": "x"}, "at": "then"}}
+    fresh = {"pages": {"a": 1}, "extra": 2, "metadata": {"inputs": {"a": "x"}, "at": "now"}}
+    assert unchanged(fresh, before, out, [source], ("pages",), ("inputs",))
+    assert not unchanged(fresh, before, out, [source], ("pages", "extra"), ("inputs",))
+    assert not unchanged(fresh, before, out, [source], ("pages",), ("inputs", "at"))
+    assert not unchanged(fresh, {"pages": {"a": 1}}, out, [source], ("pages",), ("inputs",))
+    _touch(source, 3_000)  # an input newer than the output: write again
+    assert not unchanged(fresh, before, out, [source], ("pages",), ("inputs",))

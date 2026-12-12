@@ -75,7 +75,7 @@ from utils.json_io import read_json_if_present, write_json_file
 from utils.llm_client import LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.paths import PAGE_FIXES_PATH, PROOFREAD_RECORD, STEP_10, WIKI_PAGES, Artifact
-from utils.reconcile import backup_file, guarded_write
+from utils.reconcile import backup_file, guarded_write, not_older
 from utils.timestamps import utc_now_z
 
 MOVED = "the page changed while the editor read it; it is sent again on the next pass"
@@ -193,11 +193,6 @@ class ProofreadPass:
                 write_json_file(payload, artifact.edited)
         return saved, moved, backup
 
-    def current(self, record_path: Path) -> bool:
-        """The record is not older than anything the pass reads."""
-        newest = max(path.stat().st_mtime_ns for path in self.sources if path.is_file())
-        return record_path.is_file() and record_path.stat().st_mtime_ns >= newest
-
 
 def _page_rows(due: Sequence[DuePage], outcomes: Mapping[str, Proofread],
                moved: Collection[str]) -> dict[str, dict[str, Any]]:
@@ -264,7 +259,7 @@ def run(
         logger.info(f"Proofreading estimate: {len(rows)} calls, {sum(r['chars'] for r in rows)} "
                     f"prompt characters{' at the batch price' if batch else ''}")
         return {**result, "estimate": rows, "written": False}
-    if not job.due and job.current(record_path):
+    if not job.due and not_older(record_path, [p for p in job.sources if p.is_file()]):
         logger.info("Nothing to proofread and the record is current; no call, nothing written")
         return {**result, "proofread": 0, "failed": [], "language_edits": 0,
                 "left": job.unproofread, "written": False, "backup": None}

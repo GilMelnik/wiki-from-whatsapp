@@ -101,7 +101,7 @@ from utils.paths import (
     resolve,
     resolve_claims_path,
 )
-from utils.reconcile import diff_inputs, fingerprint, guarded_write
+from utils.reconcile import diff_inputs, fingerprint, guarded_write, unchanged
 from utils.timestamps import utc_now
 
 COMPARED = ("assignments", "proposals")
@@ -338,19 +338,6 @@ class AssignmentRun:
         }
 
 
-def _unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], original: Path,
-               inputs: Sequence[Path]) -> bool:
-    """Nothing to write: same content as before, and the output is not older than its inputs
-    (the review tool's stale notice is mtime-based, so an edit that changes no assignment
-    still gets a fresh file)."""
-
-    old_meta = before.get("metadata") or {}
-    newest_input = max(path.stat().st_mtime_ns for path in inputs)
-    return (original.is_file() and original.stat().st_mtime_ns >= newest_input
-            and all(payload[key] == before.get(key) for key in COMPARED)
-            and all(payload["metadata"][key] == old_meta.get(key) for key in COMPARED_METADATA))
-
-
 def run(
     *,
     sources: ClaimSources = ClaimSources(),
@@ -410,8 +397,9 @@ def run(
     job.propose(llm, ask=proposals)
     payload = job.payload(source, plan_source, classifier)
     result = {**job.stats, "summary": payload["metadata"]["summary"], "backup": None}
-    if not rebuild and _unchanged(payload, before, artifact.original,
-                                  (*sources.files().values(), plan_source)):
+    if not rebuild and unchanged(payload, before, artifact.original,
+                                 (*sources.files().values(), plan_source), COMPARED,
+                                 COMPARED_METADATA):
         logger.info(f"Assignments unchanged ({len(job.records)} claims); nothing written")
         return {**result, "written": False}
     backup = guarded_write(artifact.edited, payload, backup=True)

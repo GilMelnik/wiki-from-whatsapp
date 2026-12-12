@@ -21,7 +21,7 @@ import json
 import logging
 import operator
 import shutil
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, fields
 from datetime import datetime
@@ -196,6 +196,26 @@ def load_previous(artifact: Artifact) -> dict[str, Any]:
     edit only while the step's own output for that item is unchanged.
     """
     return _read_object(artifact.original) or {}
+
+
+def not_older(path: Path, inputs: Iterable[Path]) -> bool:
+    """``path`` exists and was written no earlier than the newest of ``inputs`` (by mtime; every
+    input must exist and there must be at least one)."""
+    newest = max(source.stat().st_mtime_ns for source in inputs)
+    return path.is_file() and path.stat().st_mtime_ns >= newest
+
+
+def unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], path: Path,
+              inputs: Iterable[Path], keys: Collection[str],
+              metadata_keys: Collection[str]) -> bool:
+    """Nothing to write: ``payload`` holds what ``before`` (the stored ``path``) holds under
+    ``keys`` and under ``metadata_keys`` of its ``metadata``, and ``path`` is ``not_older`` than
+    ``inputs`` (the review tool's stale notice is mtime-based, so an edit that changes nothing
+    still gets a fresh file)."""
+    old_meta = before.get("metadata") or {}
+    return (not_older(path, inputs)
+            and all(payload[key] == before.get(key) for key in keys)
+            and all(payload["metadata"][key] == old_meta.get(key) for key in metadata_keys))
 
 
 def write_reconciled(

@@ -31,13 +31,13 @@ from step_8_write_pages.inputs import input_fingerprint
 from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present
 from utils.paths import Artifact
-from utils.reconcile import ReconcileReport, write_reconciled
+from utils.reconcile import ReconcileReport, unchanged, write_reconciled
 
 # The fields of a C9 item step 8 always owns (refreshed on a kept manual edit).
 REFRESH_KEYS = ("front_matter", "input_fingerprint")
 Asks = Mapping[str, tuple[Mapping[str, Any], Any, Any]]
 
-# What a run compares with the stored file to find that nothing changed.
+# What a run compares with the stored file (besides its pages) to find that nothing changed.
 COMPARED_METADATA = ("inputs", "pages", "withheld")
 
 
@@ -75,16 +75,6 @@ def with_current(payload: Mapping[str, Any], changed: Collection[str],
     return fresh
 
 
-def unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], original: Path,
-               inputs: Collection[Path]) -> bool:
-    """Same pages and per-page state as before, and the output is not older than its inputs."""
-    old_meta = before.get("metadata") or {}
-    newest_input = max(path.stat().st_mtime_ns for path in inputs)
-    return (original.is_file() and original.stat().st_mtime_ns >= newest_input
-            and payload["pages"] == before.get("pages")
-            and all(payload["metadata"][key] == old_meta.get(key) for key in COMPARED_METADATA))
-
-
 class StoredRun:
     """What ``store_run`` did: whether it wrote the pages, its reconcile report and the pages
     another writer changed while the run went on (the run stored nothing of its own for
@@ -118,7 +108,8 @@ def store_run(artifact: Artifact, payload: dict[str, Any], *, previous: Mapping[
         return with_current(fresh, found, now)
 
     with file_lock(fixes_path):
-        if not rebuild and unchanged(payload, previous, artifact.original, inputs):
+        if not rebuild and unchanged(payload, previous, artifact.original, inputs, ("pages",),
+                                     COMPARED_METADATA):
             record(changed_since(previous, effective, artifact)[0])
             return done
         if rebuild:

@@ -98,7 +98,7 @@ from utils.paths import (
     Artifact,
     resolve,
 )
-from utils.reconcile import guarded_write
+from utils.reconcile import guarded_write, not_older
 from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
@@ -193,12 +193,6 @@ def write_record(path: Path, *, claims_seen: Collection[str], findings: Sequence
                     "claims_seen": len(payload["claims_seen"])},
     }
     return guarded_write(path, payload, backup=True)
-
-
-def _current(path: Path, sources: Sequence[Path]) -> bool:
-    """The record exists and is not older than anything the run read."""
-    newest = max(source.stat().st_mtime_ns for source in sources)
-    return path.is_file() and path.stat().st_mtime_ns >= newest
 
 
 class Writer:
@@ -297,7 +291,7 @@ def run(
     writer = Writer(path, suggestions_path, pages_artifact, sources, model, logger)
     caught_up = writer.earlier(record)
     if not job.requests:
-        if _current(path, list(sources.values())):
+        if not_older(path, sources.values()):
             logger.info("No page is due and the record is current; no call")
             return {**result, "findings": 0, "usable": 0, "failed": [],
                     "written": bool(caught_up), "backup": None}
