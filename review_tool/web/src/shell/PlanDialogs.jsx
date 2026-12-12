@@ -7,10 +7,10 @@ import { Bidi, Ltr } from "./text.jsx";
 // The plan operation dialogs every tool shares: a new page, category or label, a page split
 // off another, a merge. The owner types the new id (checked while typing) and the texts; the
 // plan tool's dry run shows whether the result is a valid plan. The plan tool saves with
-// them; a dialog can also start from someone else's proposal (the assignment step's, the
-// whole-wiki review's): `initial` (and `merged` / `survivorId` for a merge) prefills the form,
-// `intro` shows the proposal above it, `title` / `confirmLabel` / `note` say what confirming
-// does, and `save(op)` receives the operation as corrected.
+// them; a new page or label can also start from the assignment step's proposal: `initial`
+// prefills the form. `intro` shows what the owner decides on above the form, `title` /
+// `confirmLabel` / `note` say what confirming does, and `save(op)` receives the operation as
+// corrected.
 
 const SCOPE_HINT =
   "What belongs on the page and what does not. The classifier reads this to place every claim, so write clear boundaries: “Includes…”, “Does not include… (that is on the page …)”.";
@@ -85,10 +85,10 @@ export function AddPageDialog({ overview, parentId, onClose, save, initial, titl
   );
 }
 
-export function SplitDialog({ overview, itemId, onClose, save, initial, title, confirmLabel = "Split", intro = null, note }) {
+export function SplitDialog({ overview, itemId, onClose, save, title, confirmLabel = "Split", intro = null, note }) {
   const original = overview.pages[itemId];
-  const page = usePageForm(initial);
-  const [originalScope, setOriginalScope] = useState(initial?.originalScope ?? original.scope);
+  const page = usePageForm();
+  const [originalScope, setOriginalScope] = useState(original.scope);
   const [parent, setParent] = useState(nodeById(overview, itemId).parent_id);
   const samePlace = parent === nodeById(overview, itemId).parent_id;
   const op = {
@@ -204,14 +204,14 @@ export function KindField({ overview, value, onChange }) {
   );
 }
 
-/** Merge pages or labels into one. `merged` / `survivorId` prefill the choice (a suggested merge). */
-export function MergeDialog({ overview, itemId, onClose, save, merged = [], survivorId = itemId, title, confirmLabel = "Merge", intro = null, note }) {
+/** Merge pages or labels into one. */
+export function MergeDialog({ overview, itemId, onClose, save, title, confirmLabel = "Merge", intro = null, note }) {
   const isLabel = kindOf(overview, itemId) === "label";
   const candidates = isLabel
     ? labelItems(overview).filter((label) => label.id !== itemId)
     : Object.keys(overview.pages).filter((id) => id !== itemId).map((id) => ({ id, ...overview.pages[id] }));
-  const [others, setOthers] = useState(merged);
-  const [survivor, setSurvivor] = useState(survivorId);
+  const [others, setOthers] = useState([]);
+  const [survivor, setSurvivor] = useState(itemId);
   const all = [itemId, ...others];
   const toggle = (id) => {
     setOthers((list) => (list.includes(id) ? list.filter((other) => other !== id) : [...list, id]));
