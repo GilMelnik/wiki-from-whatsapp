@@ -14,7 +14,7 @@ from page_engine.fixes.fix import edited_body
 from page_engine.fixes.fixes_file import PROPOSED, read_fixes, record_ask, summary, write_fixes
 from page_engine.fixes.moves_due import due
 from page_engine.model.sections import Place
-from step_8_write_pages.fix_store import FixRefused, FixStore
+from page_engine.runs.fix_store import FixRefused, FixStore
 from step_8_write_pages.run import run
 from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, place_claim, step_8
 from tests.pages_fixtures import IDS, FakeWriter
@@ -314,7 +314,7 @@ def test_a_run_that_dies_between_its_two_writes_asks_nothing_new_next_time(
         ws: SectionWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
     """The asks are written before the pages: a run that dies after the first write leaves a
     state from which the next run sends the same request or none, never a different one."""
-    import step_8_write_pages.run_guard as guard
+    import page_engine.runs.run_guard as guard
 
     ws.move(MOVE)
     place_claim(ws, 11, "agencies")
@@ -359,7 +359,7 @@ def test_the_last_fix_of_a_page_due_for_a_full_write_can_be_rejected(ws: Section
 
 def test_after_such_a_crash_code_stores_its_own_change_on_the_waiting_page(
         ws: SectionWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
-    import step_8_write_pages.run_guard as guard
+    import page_engine.runs.run_guard as guard
 
     withhold(monkeypatch, 10)
     other = f"משפט על בדיקות.[^{IDS[6]}]"

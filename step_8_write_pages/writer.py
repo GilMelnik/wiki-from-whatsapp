@@ -27,7 +27,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from page_engine.fixes.update_prompt import ClaimDelta
 from page_engine.model.checks import AnswerRules, problems, repair, rules_for
 from page_engine.model.inputs import PAGES_CONFIG, PageContext
 from page_engine.model.text import PageText, text_report
@@ -151,10 +150,4 @@ class PageWriter:
             left_out=fixed["left_out"],
             report=report,
         )
-
-
-def changed_share(delta: ClaimDelta, claim_count: int) -> float:
-    """How much of a page's material changed: (new + changed + removed) / (now + removed)."""
-    touched = len(delta.new) + len(delta.changed) + len(delta.removed)
-    return touched / max(claim_count + len(delta.removed), 1)
 

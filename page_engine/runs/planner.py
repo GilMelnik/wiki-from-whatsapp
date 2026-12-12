@@ -1,5 +1,5 @@
-"""What step 8 does with each planned page in a run (``PagePlanner``; the run itself is
-``step_8_write_pages.run.PagesRun``).
+"""What happens to each planned page in a run of step 8 (``PagePlanner``; the run itself is
+``page_engine.runs.page_run.PageRun``), and what the mover and the fix store find a page due for.
 
 A page is WRITTEN in full when it has no text yet, its writer changed, ``--rebuild`` asks for
 it, or more than ``pages.update.rewrite_changed_share`` of its claims changed. Otherwise it is
@@ -47,10 +47,15 @@ from page_engine.model.inputs import (
     writer_fingerprint,
 )
 from page_engine.model.text import current_text
-from step_8_write_pages.writer import changed_share
 from utils.reconcile import diff_inputs
 
 KEEP, WAITING, UPDATE, WRITE, SETTLE = "keep", "waiting", "update", "write", "settle"
+
+
+def changed_share(delta: ClaimDelta, claim_count: int) -> float:
+    """How much of a page's material changed: (new + changed + removed) / (now + removed)."""
+    touched = len(delta.new) + len(delta.changed) + len(delta.removed)
+    return touched / max(claim_count + len(delta.removed), 1)
 
 
 @dataclass

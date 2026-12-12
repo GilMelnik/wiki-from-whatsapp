@@ -31,7 +31,7 @@ still-proposed fixes are dropped (the new request covers again what their asks c
 decided ones and every ask stay as history. When a move is undone, the still-proposed fixes of
 the asks that covered it are dropped.
 
-``accepts`` is the record each accept leaves for its undo (``step_8_write_pages.fix_store``).
+``accepts`` is the record each accept leaves for its undo (``page_engine.runs.fix_store``).
 Short ids, ids and the model's edits only; the file is private like the pages.
 """
 
