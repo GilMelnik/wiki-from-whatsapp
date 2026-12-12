@@ -42,6 +42,8 @@ from utils.config import section
 
 PLACEMENT_CONFIG = section("placement")
 _MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+# Looser than utils.markdown.LIST_MARKER (no "+", any number of digits) and kept so: it
+# shapes the placement check's requests, which must not change.
 _ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
 
 

@@ -27,16 +27,16 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from itertools import accumulate
 
 from step_8_write_pages.checks import CITATION
+from utils.markdown import LIST_MARKER, heading_scan
 from utils.wiki_links import WikiLink, replace_wiki_links
 
 TOP, SUB = 2, 3
 FIRST, LAST, AFTER, START_OF, END_OF = "first", "last", "after", "start_of", "end_of"
 PLACES = (FIRST, LAST, AFTER, START_OF, END_OF)
-_HEADING = re.compile(r"^(#{2,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
-FENCE = re.compile(r"^ {0,3}(?:```|~~~)")
-_LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")  # matched at a line's start
+_LIST_MARK = re.compile(rf"[ \t]*{LIST_MARKER}")  # matched at a line's start
 # A run of marks with the punctuation right after it: where a sentence's references end.
 _MARK_GROUP = re.compile(rf"(?:{CITATION.pattern})+[.!?,;:)\]»\"']*")
 _SPACED_MARK = re.compile(rf"([ \t]*){CITATION.pattern}")
@@ -99,15 +99,12 @@ class Section:
 
 
 def heading_lines(body: str) -> list[tuple[int, int, str, int]]:
-    """``(level, start, heading, line end)`` of every heading line outside code fences."""
-    found, offset, fenced = [], 0, False
-    for line in body.splitlines(keepends=True):
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced and (match := _HEADING.match(line.rstrip("\n"))):
-            found.append((len(match.group(1)), offset, match.group(2), offset + len(line)))
-        offset += len(line)
-    return found
+    """``(level, start, heading, line end)`` of every ``##`` to ``######`` heading line outside
+    code fences (``utils.markdown.heading_scan``; a ``#`` is the page's title)."""
+    lines = body.splitlines(keepends=True)
+    starts = [0, *accumulate(len(line) for line in lines)]
+    return [(level, starts[number], heading, starts[number + 1])
+            for number, level, heading in heading_scan(lines) if level >= TOP]
 
 
 def outline(body: str) -> list[Section]:

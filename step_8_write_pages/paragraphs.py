@@ -34,7 +34,6 @@ from dataclasses import dataclass
 
 from step_8_write_pages.checks import CITATION
 from step_8_write_pages.sections import (
-    FENCE,
     TOP,
     Section,
     SectionError,
@@ -45,6 +44,7 @@ from step_8_write_pages.sections import (
     without_marks,
     without_unit,
 )
+from utils.markdown import FENCE_OPEN
 
 _ID_PREFIX = "p-"
 _ID_DIGITS = 16
@@ -118,7 +118,7 @@ def blocks_in(body: str, begin: int, finish: int) -> list[Block]:
     found: list[Block] = []
     offset, start, end, fenced = begin, None, None, False
     for line in body[begin:finish].splitlines(keepends=True):
-        if FENCE.match(line):
+        if FENCE_OPEN.match(line):
             fenced = not fenced
         if line.strip() or fenced:
             start = offset if start is None else start

@@ -67,6 +67,7 @@ from step_8_write_pages.sections import (
     mark_changes,
     unlinked,
 )
+from utils.markdown import HEADING_MARKER, LIST_MARKER
 from utils.wiki_links import WikiLink
 
 OPEN, CLOSE = "", ""
@@ -75,7 +76,7 @@ SAME, CHANGED, LEAVES, ARRIVES, CONTEXT = "same", "changed", "leaves", "arrives"
 # What a line starts with before its own text: block quote marks, then a heading's or a list
 # item's marker. A sentence that starts its line keeps them outside its change, so the line
 # still reads as a heading, a list item or a quote.
-_LINE_LEAD = re.compile(r"(?:[ \t]*>)*[ \t]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+)?")
+_LINE_LEAD = re.compile(rf"(?:[ \t]*>)*[ \t]*(?:{HEADING_MARKER}|{LIST_MARKER})?")
 
 Edit = tuple[int, int, str]  # replace body[start:end] by the text
 Visible = Callable[[WikiLink], str | None]  # what a reader sees of a wiki link

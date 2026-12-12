@@ -18,8 +18,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from utils.markdown import FENCE_OPEN
+
 _OPEN = re.compile(r"\[\[(label:)?([\w\-./]+)(\|)?")
-_FENCE_OPEN = re.compile(r" {0,3}(`{3,}|~{3,})")
 _INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
 
 
@@ -40,7 +41,7 @@ def _fenced_ranges(body: str) -> list[tuple[int, int]]:
     start = pos = 0
     for line in body.splitlines(keepends=True):
         if not fence:
-            match = _FENCE_OPEN.match(line)
+            match = FENCE_OPEN.match(line)
             if match:
                 fence, start = match.group(1), pos
         else:

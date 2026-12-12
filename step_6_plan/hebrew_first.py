@@ -38,6 +38,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from utils.config import section
+from utils.markdown import HEADING_MARKER, LIST_MARKER
 from utils.wiki_links import find_wiki_links
 
 ABBREVIATIONS = tuple(section("pages")["hebrew_first"]["abbreviations"])
@@ -47,8 +48,8 @@ _LEFT_TO_RIGHT = "L"
 _HIDDEN = re.compile(r"\[\^[^\]\s]+\]|<[^<>\n]+>")
 _MD_LINK = re.compile(r"\[([^\[\]\n]+)\]\([^()\s]*\)")
 _BLOCK = re.compile(r"[ \t]*(?:>[ \t]?)*[ \t]*")
-_HEADING = re.compile(r"#{1,6}[ \t]+")
-_LIST_ITEM = re.compile(r"(?:[-*+]|\d{1,9}[.)])[ \t]+")
+_HEADING = re.compile(HEADING_MARKER)
+_LIST_ITEM = re.compile(LIST_MARKER)
 _END = re.compile(r"[.!?]+[\"'״”’»)\]]*(?:\[\^[^\]\s]+\])*(?=\s)")
 _ONE_DOT = re.compile(r"\.(?![.!?])")
 # What a dot that ends nothing follows: a lone Latin letter, letters with dots between them, or a
