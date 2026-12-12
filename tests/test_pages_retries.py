@@ -14,11 +14,11 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.checks import AnswerRules, problems, rules_for, statements
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.points import point_report, told_cap
+from page_engine.fixes.update_prompt import ClaimDelta, update_prompt, update_request
+from page_engine.model.checks import AnswerRules, problems, rules_for, statements
+from page_engine.model.inputs import PAGES_CONFIG, Corpus, PageContext
+from page_engine.model.points import point_report, told_cap
 from step_8_write_pages.prompts import write_prompt
-from step_8_write_pages.update_prompt import ClaimDelta, update_prompt, update_request
 from step_8_write_pages.second_ask import edits_prompt, retry_prompt
 from step_8_write_pages.writer import PageWriter
 from tests.claim_fixtures import claim_record
@@ -87,7 +87,7 @@ def test_a_page_with_many_marks_per_sentence_is_written_in_one_call_and_untouche
         page: tuple[Corpus, PageContext]) -> None:
     corpus, context = page
     llm = FakeWriter(respond=lambda system, user, task: _answer(MANY, PAIR))
-    text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
+    text = PageWriter(llm, corpus.plan, LOGGER).write(context)
     assert len(llm.calls) == 1 and text.report["calls"] == 1
     assert text.report["first_problems"] == [] and text.report["final_problems"] == []
     assert text.body == MANY and text.points == PAIR

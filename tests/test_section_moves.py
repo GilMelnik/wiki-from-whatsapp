@@ -1,4 +1,4 @@
-"""Section moves between written pages (``step_8_write_pages.section_move`` and
+"""Section moves between written pages (``step_9_review.section_move`` and
 ``section_store``) on synthetic pages: what moves, the preview, the store, and that step 8
 keeps both pages and step 7 has nothing to ask afterwards."""
 
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from step_8_write_pages import section_move
-from step_8_write_pages.checks import SENTENCES, sentences
-from step_8_write_pages.section_move import MoveRefused
-from step_8_write_pages.sections import Place
+from page_engine.model.checks import SENTENCES, sentences
+from page_engine.model.sections import Place
+from step_9_review import section_move
+from step_9_review.section_move import MoveRefused
 from tests.pages_fixtures import IDS
 from tests.section_fixtures import SectionWorkspace, body_of, request
 from utils.json_io import read_json_file

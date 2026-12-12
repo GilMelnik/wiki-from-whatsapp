@@ -22,7 +22,7 @@ import re
 from typing import Any
 from urllib.parse import urljoin
 
-from step_8_write_pages.checks import CITATION
+from page_engine.model.checks import CITATION
 from step_11_site.content import (
     ABOUT_CONFIG,
     ABOUT_FILE,

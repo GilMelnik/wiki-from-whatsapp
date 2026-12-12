@@ -13,11 +13,11 @@ from typing import Any
 
 import pytest
 
+from page_engine.fixes.fixes_file import read_fixes
+from page_engine.model.inputs import PAGES_CONFIG, UPDATE_CONFIG, WRITE_CONFIG
+from page_engine.runs import page_run
 from review_tool.steps import SERVED_STEPS
 from step_8_write_pages import run as pages_run
-from step_8_write_pages.fixes_file import read_fixes
-from step_8_write_pages.inputs import PAGES_CONFIG
-from step_8_write_pages.run import UPDATE_CONFIG, WRITE_CONFIG
 from step_8_write_pages.prompts import WRITE_SCHEMA
 from step_8_write_pages.second_ask import EDITS_SCHEMA
 from tests.pages_fixtures import FakeWriter, PagesWorkspace, edits_answer
@@ -38,7 +38,7 @@ ROUTE_FREE = ("sources", "batch")  # the metadata that differs between the two r
 
 @pytest.fixture(autouse=True)
 def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pages_run, "utc_now_z", lambda: STAMP)
+    monkeypatch.setattr(page_run, "utc_now_z", lambda: STAMP)
 
 
 def _respond(*, bad_once: Collection[str] = (), bad_always: Collection[str] = (),

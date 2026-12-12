@@ -1,5 +1,5 @@
-"""What step 8 does with each planned page in a run (``PagePlanner``; the run itself is
-``step_8_write_pages.run.PagesRun``).
+"""What happens to each planned page in a run of step 8 (``PagePlanner``; the run itself is
+``page_engine.runs.page_run.PageRun``), and what the mover and the fix store find a page due for.
 
 A page is WRITTEN in full when it has no text yet, its writer changed, ``--rebuild`` asks for
 it, or more than ``pages.update.rewrite_changed_share`` of its claims changed. Otherwise it is
@@ -12,7 +12,7 @@ drops covered (their moves; their claims stay due in its delta). Every other pag
 
 A page that only LOST CLAIMS IT NEVER TOLD is SETTLED by code, with no model call (task 99):
 its claim delta holds only removed claims (its brief the same), no move is due for it, and
-what code does before an update (``fixes.base_page``) leaves its body as it is (no removed
+what code does before an update (``fix.base_page``) leaves its body as it is (no removed
 claim has a mark in it, no sentence is deleted). Nothing is there for a model to fix: the run
 stores code's changes (those claims leave its ``left_out`` and its points) with its state
 advanced, as for a waiting page whose code changes are not stored yet, and it is kept (or
@@ -33,17 +33,29 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from step_8_write_pages.fixes import Fix, base_page
-from step_8_write_pages.fixes_file import asked_moves, latest_ask, proposed
-from step_8_write_pages.front_matter import LabelRule
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, PageContext, page_state, writer_fingerprint
-from step_8_write_pages.moves_due import Touch, due
-from step_8_write_pages.update_prompt import ClaimDelta
-from step_8_write_pages.writer import UpdateCall, changed_share, current_text
+from page_engine.fixes.ask import UpdateCall
+from page_engine.fixes.fix import Fix, base_page
+from page_engine.fixes.fixes_file import asked_moves, latest_ask, proposed
+from page_engine.fixes.moves_due import Touch, due
+from page_engine.fixes.update_prompt import ClaimDelta
+from page_engine.model.front_matter import LabelRule
+from page_engine.model.inputs import (
+    UPDATE_CONFIG,
+    Corpus,
+    PageContext,
+    page_state,
+    writer_fingerprint,
+)
+from page_engine.model.text import current_text
 from utils.reconcile import diff_inputs
 
-UPDATE_CONFIG = PAGES_CONFIG["update"]
 KEEP, WAITING, UPDATE, WRITE, SETTLE = "keep", "waiting", "update", "write", "settle"
+
+
+def changed_share(delta: ClaimDelta, claim_count: int) -> float:
+    """How much of a page's material changed: (new + changed + removed) / (now + removed)."""
+    touched = len(delta.new) + len(delta.changed) + len(delta.removed)
+    return touched / max(claim_count + len(delta.removed), 1)
 
 
 @dataclass
@@ -167,7 +179,7 @@ class PagePlanner:
     def _untold_only(context: PageContext, source: Mapping[str, Any], delta: ClaimDelta
                      ) -> bool:
         """Whether the page only lost claims it never told: its delta holds removed claims
-        only, and code's own changes before an update (``fixes.base_page``) leave its body as
+        only, and code's own changes before an update (``fix.base_page``) leave its body as
         it is."""
         if not delta.removed or delta.new or delta.changed or delta.brief_changed:
             return False

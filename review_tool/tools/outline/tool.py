@@ -3,7 +3,7 @@
 The owner scans the written wiki as an outline (every page in the plan's order, under its
 categories, with its lead and its ``##`` / ``###`` sections and the words and claims of each),
 reads a section, and moves it, or one paragraph of its own text under a heading the owner
-types, to another page with a click: code does the move (``step_8_write_pages.section_move``),
+types, to another page with a click: code does the move (``step_9_review.section_move``),
 no model is called and no page is rewritten. The sections and paragraphs the placement check
 suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline``:
 
@@ -46,7 +46,8 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
 - ``POST /fixes/undo``   ``{id}`` → ``{result, list, page}``: the last accept put back
   (``FixStore.undo``)
 
-A move or a decision on fixes that cannot be made (``MoveRefused``, ``FixRefused``: a section or paragraph that is not there (or no
+A move or a decision on fixes that cannot be made (``page_files.Refused``, ``MoveRefused``,
+``FixRefused``: no page written yet, a section or paragraph that is not there (or no
 longer the text named), a page that is due for step 8, a heading the target has already or
 that is not one line of plain text, new problems not accepted, pages changed since the
 preview, an undo of a move that is not the last or whose files changed since) → 409 with the reason in
@@ -72,6 +73,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from page_engine.model.paragraphs import Paragraph
+from page_engine.model.sections import Place, SectionError, UnitRef
+from page_engine.runs.fix_store import FixStore
+from page_engine.runs.page_files import Refused
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.outline.fixes import fixes_list, fixes_page
@@ -79,11 +84,8 @@ from review_tool.tools.outline.highlights import highlights
 from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_6_plan.model import PlanError
-from step_8_write_pages.fix_store import FixRefused, FixStore
-from step_8_write_pages.paragraphs import Paragraph
-from step_8_write_pages.section_move import MoveRefused, MoveRequest, SectionMover
-from step_8_write_pages.section_store import SectionStore
-from step_8_write_pages.sections import Place, SectionError, UnitRef
+from step_9_review.section_move import MoveRequest, SectionMover
+from step_9_review.section_store import SectionStore
 from step_9_review.suggestions_file import (
     DISMISSED,
     Key,
@@ -154,7 +156,7 @@ class MoveBody(BaseModel):
 def _as_http_errors() -> Iterator[None]:
     try:
         yield
-    except (MoveRefused, FixRefused, SectionError, PlanError, FileNotFoundError) as exc:
+    except (Refused, SectionError, PlanError, FileNotFoundError) as exc:
         raise HTTPException(status_code=409, detail=str(exc.args[0])) from exc
     except TimeoutError as exc:
         raise HTTPException(status_code=423, detail=f"The pages are being written by another "

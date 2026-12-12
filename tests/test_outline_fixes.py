@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
+from page_engine.fixes.fixes_file import read_fixes
 from review_tool.tools.outline.highlights import ADDED, CHANGED, CLOSE, CONTEXT, OPEN, REMOVED
-from step_8_write_pages.fixes_file import read_fixes
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import Setup
 from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, step_8

@@ -12,9 +12,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus, writer_fingerprint
+from page_engine.model.inputs import PAGES_CONFIG, WRITE_CONFIG, Corpus, writer_fingerprint
 from step_8_write_pages.prompts import WRITE_SCHEMA, WRITE_SYSTEM, write_prompt
-from step_8_write_pages.run import WRITE_CONFIG
 from tests.pages_fixtures import PagesWorkspace
 from utils.config import LLM_CONFIG
 from utils.llm_client import _flatten

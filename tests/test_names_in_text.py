@@ -1,4 +1,4 @@
-"""A page lists a name only when its text holds it (``step_8_write_pages.names_in_text``): the
+"""A page lists a name only when its text holds it (``page_engine.model.names_in_text``): the
 matcher, the front matter of step 8 (a written page, a kept page with no model call), step 10's
 language edit and a section moved in the Outline tool. Synthetic names only."""
 
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from step_8_write_pages.front_matter import page_entities
-from step_8_write_pages.inputs import PAGES_CONFIG, Corpus
-from step_8_write_pages.names_in_text import TextNames
-from step_8_write_pages.sections import LAST, Place
+from page_engine.model.front_matter import page_entities
+from page_engine.model.inputs import PAGES_CONFIG, Corpus
+from page_engine.model.names_in_text import TextNames
+from page_engine.model.sections import LAST, Place
 from step_10_proofread.run import run as proofread_run
 from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import make_plan

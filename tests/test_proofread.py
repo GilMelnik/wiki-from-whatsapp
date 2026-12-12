@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.checks import AnswerRules, problems, sentences
-from step_8_write_pages.prompts import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES, WRITE_SYSTEM
-from step_8_write_pages.update_prompt import UPDATE_SYSTEM
+from page_engine.fixes.update_prompt import UPDATE_SYSTEM
+from page_engine.model.checks import AnswerRules, problems, sentences
+from page_engine.model.rules import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
+from step_8_write_pages.prompts import WRITE_SYSTEM
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
     SCHEMA,

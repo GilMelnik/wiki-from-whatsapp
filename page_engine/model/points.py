@@ -24,13 +24,13 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from step_8_write_pages.inputs import PAGES_CONFIG
+from page_engine.model.inputs import PAGES_CONFIG
 
 POINTS_CONFIG = PAGES_CONFIG["points"]
 KINDS = tuple(POINTS_CONFIG["kinds"])
 REASONS = tuple(POINTS_CONFIG["left_out_reasons"])
 # The left-out reason code gives a new claim whose only fix the wiki's editor rejected
-# (``step_8_write_pages.fixes_file``). Never offered to the model: the write prompt lists
+# (``page_engine.fixes.fixes_file``). Never offered to the model: the write prompt lists
 # ``REASONS`` only, and the answer schemas allow only them.
 EDITOR_REASON = PAGES_CONFIG["fixes"]["editor_reason"]
 TOLD_CONFIG = PAGES_CONFIG["max_statements_per_point"]

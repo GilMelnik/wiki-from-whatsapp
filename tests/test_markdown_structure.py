@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import re
 
+from page_engine.model.checks import _list_spans
+from page_engine.model.paragraphs import blocks_in
+from page_engine.model.sections import heading_lines
 from step_6_plan.hebrew_first import latin_first
-from step_8_write_pages.checks import _list_spans
-from step_8_write_pages.paragraphs import blocks_in
-from step_8_write_pages.sections import heading_lines
 from step_9_review.outline import first_sentence
 from step_11_site.heading_anchors import _scan
 from utils.markdown import FENCE_OPEN, FENCE_OPEN_UNINDENTED, LIST_MARKER, heading_scan

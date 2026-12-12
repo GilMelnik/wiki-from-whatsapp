@@ -24,8 +24,8 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from page_engine.model.checks import plain, strip_definitions
 from step_4_entities.normalize import normalize_name
-from step_8_write_pages.checks import plain, strip_definitions
 from utils.config import section
 from utils.wiki_links import WikiLink
 

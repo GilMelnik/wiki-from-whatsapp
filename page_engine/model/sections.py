@@ -1,6 +1,6 @@
 """A written page's sections as text: the outline, one unit taken out, a unit put in.
 
-Pure text work, no corpus and no file (``step_8_write_pages.section_move`` does the move with
+Pure text work, no corpus and no file (``step_9_review.section_move`` does the move with
 the claims and the checks). A page body is its lead (the text before the first heading), then
 ``##`` sections, each with its own text and its ``###`` sub-sections. A UNIT is a ``##``
 section with its sub-sections, or a single ``###`` sub-section; it is named by its heading's
@@ -19,7 +19,7 @@ empty line (``joined``). ``strip_marks`` takes claims out of the text left on a 
 removes their marks only, every word stays, and reports each sentence that lost a mark, and
 whether it is left with none. ``unlinked`` turns the wiki links of a text to one page into
 plain text. One paragraph of a unit's own text, and what any move takes off the source page:
-``step_8_write_pages.paragraphs``.
+``page_engine.model.paragraphs``.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from itertools import accumulate
 
-from step_8_write_pages.checks import CITATION
+from page_engine.model.checks import CITATION
 from utils.markdown import LIST_MARKER, heading_scan
 from utils.wiki_links import WikiLink, replace_wiki_links
 

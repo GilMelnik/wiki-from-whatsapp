@@ -64,11 +64,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from page_engine.fixes.fixes_file import read_fixes, summary
 from step_1_threads_split.run import load_export_messages
 from step_3_extract.run import knowledge_thread_ids
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
 from step_5_same_complaint.release import withheld_ids
-from step_8_write_pages.fixes_file import read_fixes, summary
 from utils.config import section
 from utils.json_io import read_json_file, read_json_if_present
 from utils.paths import (

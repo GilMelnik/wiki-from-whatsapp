@@ -8,7 +8,7 @@ overlap (``touches``). Edits are applied in one of two ways:
 - against the body before them: every ``old`` is looked up in that same body (``locate``), the
   edits' spans are compared there (``touching``) and the edits are made together, from the
   last to the first (``spliced``, whose ``join`` may close up where a deletion was made). The
-  fixes (``step_8_write_pages.fixes``) are applied so, and the Outline tool draws a fix by the
+  fixes (``page_engine.fixes.fix``) are applied so, and the Outline tool draws a fix by the
   same answer (``review_tool.tools.outline.highlights``);
 - one after another (``RunningBody``): each ``old`` is looked up in the body as the edits
   before it left it, and the spans of the replacements made so far are kept where they now
@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from step_8_write_pages.prompts import object_schema
+from page_engine.model.rules import object_schema
 
 EDIT_SCHEMA = object_schema({"old": {"type": "string"}, "new": {"type": "string"}})
 Span = tuple[int, int]

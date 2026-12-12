@@ -1,8 +1,8 @@
 """Move one section of a written page to another page, or cut it, by code: no model call and
 no rewriting (the owner's flow of 2026-12-08). ``SectionMover.plan`` works it all out and
-stores nothing (the preview); ``step_8_write_pages.section_store`` stores a plan.
+stores nothing (the preview); ``step_9_review.section_store`` stores a plan.
 
-What moves (``MoveRequest``; the text work is ``step_8_write_pages.sections``):
+What moves (``MoveRequest``; the text work is ``page_engine.model.sections``):
 
 - the UNIT's text exactly as written, with its marks; a wiki link in it to the target page
   becomes plain text (its visible text), a link to the source page stays (it is a valid link
@@ -20,7 +20,7 @@ What moves (``MoveRequest``; the text work is ``step_8_write_pages.sections``):
   require a mark on every sentence).
 
 A PARAGRAPH of a unit's own text moves the same way (``MoveRequest.paragraph``; the text work
-is ``step_8_write_pages.paragraphs``): its blocks leave the unit, and on the target they are a
+is ``page_engine.model.paragraphs``): its blocks leave the unit, and on the target they are a
 new unit under the heading the request carries, at its place. Everything above and below holds
 for it as for a unit: the same code works out both (``paragraphs.taken`` says what leaves). A
 paragraph that is no longer the text named, that is not in one unit's own text, or that is all
@@ -30,20 +30,20 @@ of a unit's text (move the whole section instead) is refused.
 reaches the target: its next step-8 run writes it (or updates it) with the claims, a paid
 call that is the point of a cut (the flow that writes a new page from cut sections).
 
-Both pages must be CURRENT for step 8 before a move (``jobs.Job.movable``: step 8 has
+Both pages must be CURRENT for step 8 before a move (``planner.Job.movable``: step 8 has
 nothing to write for their claims; a page that is due only to be asked about earlier moves, or
 whose fixes wait for the owner, is current, task 98, and so is a page that only lost claims it
 never told, task 99: they stay in its stored state until a run settles them or an ask covers
 them); otherwise the move is refused, so a move
 never hides a change step 8 still has to write. After the move each page is stored as step 8
-stores a page (``PagesRun.item``: the front matter built in code, the withheld claims
+stores a page (``PageRun.item``: the front matter built in code, the withheld claims
 accounted for) with the state step 8 computes for it from the new assignments
-(``PagesRun.plan``), so the next step-8 run asks no full write for either; it asks both pages
+(``PageRun.plan``), so the next step-8 run asks no full write for either; it asks both pages
 for fixes about the move (``moves_due``). For a page whose fixes wait, what the move did not
 change keeps its stored state (``fixes_file.carried_state``), so a change the page was not
 written for yet stays due. A third page whose stored claim records change because a moved
 claim is mentioned there or contradicts one of its claims (its text and claims stay the same)
-gets its state refreshed the same way (``PagesRun.kept``) when it was current before; it is
+gets its state refreshed the same way (``PageRun.kept``) when it was current before; it is
 listed in ``others``.
 
 The text a move starts from is the EFFECTIVE page (the owner's edited copy when there is
@@ -62,15 +62,12 @@ any plan whose ``digest`` is not the one the owner previewed.
 from __future__ import annotations
 
 import copy
-import logging
 from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass, field, replace
-from pathlib import Path
 from typing import Any
 
-from step_5_same_complaint.claim_records import ClaimSources
-from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.checks import (
+from page_engine.fixes.fixes_file import STATE_KEYS, carried_state
+from page_engine.model.checks import (
     SENTENCES,
     cited_ids,
     new_problems,
@@ -78,14 +75,11 @@ from step_8_write_pages.checks import (
     rules_for,
     sentences,
 )
-from step_8_write_pages.fixes_file import STATE_KEYS, carried_state, read_fixes
-from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, Corpus, PageContext
-from step_8_write_pages.jobs import KEEP
-from step_8_write_pages.names_in_text import link_text
-from step_8_write_pages.paragraphs import Paragraph, taken
-from step_8_write_pages.points import LeftOut, Point
-from step_8_write_pages.run import WRITE_CONFIG, Job, PagesRun
-from step_8_write_pages.sections import (
+from page_engine.model.inputs import MAIN, PAGES_CONFIG, PageContext
+from page_engine.model.names_in_text import link_text
+from page_engine.model.paragraphs import Paragraph, taken
+from page_engine.model.points import LeftOut, Point
+from page_engine.model.sections import (
     AFTER,
     END_OF,
     START_OF,
@@ -99,18 +93,19 @@ from step_8_write_pages.sections import (
     strip_marks,
     unlinked,
 )
-from step_8_write_pages.writer import current_text, text_report
-from utils.config import LLM_CONFIG
-from utils.json_io import read_json_if_present
-from utils.paths import ASSIGNMENTS, PAGE_FIXES_PATH, SECTION_MOVES_PATH, WIKI_PAGES, Artifact, resolve
-from utils.reconcile import fingerprint, load_previous
+from page_engine.model.text import current_text, text_report
+from page_engine.runs.page_files import PageFiles, Refused, Wiki
+from page_engine.runs.page_run import PageRun
+from page_engine.runs.planner import KEEP, Job
+from step_5_same_complaint.withhold import REASON as WITHHELD
+from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z
 
 MOVE_MODE = PAGES_CONFIG["sections"]["move_mode"]
 MANUAL = "manual"
 
 
-class MoveRefused(Exception):
+class MoveRefused(Refused):
     """The move cannot be made now; ``args[0]`` says why in English. Nothing was written."""
 
 
@@ -208,28 +203,6 @@ class MovePlan:
         }
 
 
-@dataclass(frozen=True)
-class Wiki:
-    """The files a move reads: the corpus (claim records, effective plan and assignments),
-    step 8's own pages file, the owner's edited copy (``None``: none), the effective
-    assignments payload, the fixes file and the moves of the moves log."""
-
-    corpus: Corpus
-    previous: dict[str, Any]
-    edited: dict[str, Any] | None
-    assignments: dict[str, Any]
-    fixes: dict[str, Any] = field(default_factory=dict)
-    moves: list[dict[str, Any]] = field(default_factory=list)
-
-    @property
-    def effective(self) -> dict[str, Any]:
-        return dict(((self.edited or self.previous).get("pages")) or {})
-
-    def page(self, page_id: str) -> dict[str, Any] | None:
-        """The effective page (the owner's edit when there is one)."""
-        return self.effective.get(page_id) or (self.previous.get("pages") or {}).get(page_id)
-
-
 def moved_record(record: Mapping[str, Any], source: str, target: str) -> dict[str, Any]:
     """The assignment record with the page ``source`` replaced by ``target`` (each page once,
     the order kept) and pinned by hand."""
@@ -242,45 +215,14 @@ def _checked_left_out(left_out: Collection[LeftOut]) -> list[LeftOut]:
     return [dict(entry) for entry in left_out if entry["reason"] != WITHHELD]
 
 
-class SectionMover:
-    """Plans section moves on the pipeline's files (defaults) or on the given ones;
-    ``model``: the write stage's model step 8 runs with (default: the configured one)."""
-
-    def __init__(self, *, pages: Artifact = WIKI_PAGES, assignments: Artifact = ASSIGNMENTS,
-                 sources: ClaimSources = ClaimSources(), plan_path: Path | None = None,
-                 model: str | None = None, logger: logging.Logger | None = None,
-                 moves: Path = SECTION_MOVES_PATH, fixes: Path = PAGE_FIXES_PATH) -> None:
-        self.pages = pages
-        self.assignments = assignments
-        self.moves = moves
-        self.fixes = fixes
-        self.sources = sources
-        self.plan_path = plan_path
-        self.logger = logger or logging.getLogger(__name__)
-        # the write stage's model: who step 8's next run says writes the pages
-        self.model = model or LLM_CONFIG["stages"][WRITE_CONFIG["stage"]]["model"]
-
-    def load(self) -> Wiki:
-        """The files as they are now."""
-        assignments_path = resolve(self.assignments)
-        corpus = Corpus.load(self.sources, self.plan_path, assignments_path)
-        previous = load_previous(self.pages)
-        if not previous.get("pages"):
-            raise MoveRefused("No page is written yet: run step 8 first.")
-        return Wiki(corpus, previous, read_json_if_present(self.pages.edited),
-                    read_json_if_present(assignments_path) or {}, read_fixes(self.fixes),
-                    (read_json_if_present(self.moves) or {}).get("moves") or [])
-
-    def runner(self, wiki: Wiki, corpus: Corpus) -> tuple[PagesRun, dict[str, Job]]:
-        """Step 8's run over ``corpus`` and the stored pages, and what it would do per page."""
-        run = PagesRun(corpus, wiki.previous, wiki.effective, model=self.model, rebuild=False,
-                       only=None, logger=self.logger, fixes=wiki.fixes, moves=wiki.moves)
-        return run, {job.page_id: job for job in run.plan()}
+class SectionMover(PageFiles):
+    """Plans section moves on the pipeline's files (defaults) or on the given ones
+    (``page_engine.runs.page_files.PageFiles``)."""
 
     def plan(self, request: MoveRequest, wiki: Wiki | None = None,
              jobs: Mapping[str, Job] | None = None) -> MovePlan:
         """Work the move out on ``wiki`` (default: the files now); ``MoveRefused`` when it
-        cannot be made. Stores nothing. ``jobs``: what step 8 would do per page on ``wiki``
+        cannot be made (``load``: its base ``Refused`` when no page is written). Stores nothing. ``jobs``: what step 8 would do per page on ``wiki``
         (``runner(wiki, wiki.corpus)[1]``), when the caller already has it for that very
         snapshot; worked out here otherwise. Neither is changed."""
         wiki = wiki or self.load()
@@ -402,7 +344,7 @@ class _Move:
         self._others(plan, new_run, new_jobs)
         return plan
 
-    def _page(self, plan: MovePlan, run: PagesRun, job: Job, before: Mapping[str, Any],
+    def _page(self, plan: MovePlan, run: PageRun, job: Job, before: Mapping[str, Any],
               after: Mapping[str, Any], frozen: Collection[str]) -> None:
         """The page's check results and the item and state a store writes."""
         page_id, request = job.page_id, self.request
@@ -447,7 +389,7 @@ class _Move:
         return {**(record or {}), SENTENCES: sorted({*((record or {}).get(SENTENCES) or ()),
                                                      *carried})}
 
-    def _others(self, plan: MovePlan, run: PagesRun, jobs: Mapping[str, Job]) -> None:
+    def _others(self, plan: MovePlan, run: PageRun, jobs: Mapping[str, Job]) -> None:
         """Third pages whose claim records the move changes: their state refreshed (when
         they were current), their text checked again."""
         moving = {self.request.source, self.request.target}

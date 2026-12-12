@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
+from page_engine.model.inputs import entity_names
 from step_5_same_complaint.claim_records import Record
 from step_5_same_complaint.release import withheld_ids
 from step_6_plan import operations
 from step_6_plan.model import slug_error
-from step_8_write_pages.inputs import entity_names
 from step_11_site.entity_tags import (
     COVERED,
     FEW_PAGES,

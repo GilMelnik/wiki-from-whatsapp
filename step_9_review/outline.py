@@ -2,10 +2,10 @@
 
 The written pages are the plan's pages that have text in the effective pages file, in the plan
 tree's order; each gets a number, ``P01``, ``P02`` … in that order. A page's UNITS are its
-``##`` sections and ``###`` sub-sections (``step_8_write_pages.sections.outline``; the lead is
+``##`` sections and ``###`` sub-sections (``page_engine.model.sections.outline``; the lead is
 not a unit), each with a reference: ``S03.2`` for the second ``##`` of page 3, ``S03.2.1`` for
 the first ``###`` under it. A unit's paragraphs are the blocks of its OWN text
-(``step_8_write_pages.paragraphs.own_blocks``: the text under its heading before its first
+(``page_engine.model.paragraphs.own_blocks``: the text under its heading before its first
 sub-heading), numbered ``p1``, ``p2`` … in order, so a paragraph a finding names is a block id
 the Outline tool can move. Text under a ``####`` heading counts in its unit's words but is not
 listed as paragraphs (the written pages have no such headings).
@@ -34,10 +34,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from page_engine.model.checks import plain, sentence_spans, strip_definitions
+from page_engine.model.paragraphs import own_blocks, own_end
+from page_engine.model.sections import TOP, outline, subsections
 from step_6_plan.model import iter_nodes
-from step_8_write_pages.checks import plain, sentence_spans, strip_definitions
-from step_8_write_pages.paragraphs import own_blocks, own_end
-from step_8_write_pages.sections import TOP, outline, subsections
 from utils.config import section
 
 PLACEMENT_CONFIG = section("placement")

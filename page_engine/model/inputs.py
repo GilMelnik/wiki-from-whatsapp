@@ -1,4 +1,4 @@
-"""What step 8 reads, and what one page's text depends on.
+"""What the page steps read (step 8 first), and what one page's text depends on.
 
 The step reads the claim records (C6, ``step_5_same_complaint.claim_records.load_claim_records``: one
 record per claim, joined on read from the effective claims and entities and step 3's private
@@ -50,6 +50,8 @@ from utils.paths import ASSIGNMENTS, PLAN, resolve, resolve_entities_path
 from utils.reconcile import fingerprint
 
 PAGES_CONFIG = section("pages")
+WRITE_CONFIG = PAGES_CONFIG["write"]
+UPDATE_CONFIG = PAGES_CONFIG["update"]
 MAIN = "main"
 MENTION = "mention"
 Record = dict[str, Any]

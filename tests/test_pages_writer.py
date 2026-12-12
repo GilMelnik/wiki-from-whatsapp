@@ -10,10 +10,11 @@ from typing import Any
 import markdown
 import pytest
 
-from step_6_plan import operations
-from step_8_write_pages.checks import AnswerRules, cited_ids, problems, repair, rules_for
-from step_8_write_pages.front_matter import LabelRule, lead_summary, page_front_matter
-from step_8_write_pages.inputs import (
+from page_engine.fixes.ask import FixAsker
+from page_engine.fixes.update_prompt import ClaimDelta, update_request
+from page_engine.model.checks import AnswerRules, cited_ids, problems, repair, rules_for
+from page_engine.model.front_matter import LabelRule, lead_summary, page_front_matter
+from page_engine.model.inputs import (
     PAGES_CONFIG,
     Corpus,
     PageContext,
@@ -21,8 +22,8 @@ from step_8_write_pages.inputs import (
     page_state,
     writer_fingerprint,
 )
+from step_6_plan import operations
 from step_8_write_pages.prompts import write_prompt
-from step_8_write_pages.update_prompt import ClaimDelta, update_request
 from step_8_write_pages.writer import PageWriter
 from tests.pages_fixtures import (
     IDS,
@@ -187,7 +188,7 @@ def test_the_written_body_keeps_its_marks_and_no_definitions(corpus: Corpus) -> 
     context = _context(corpus)
     answer = {"body": f"א [^{IDS[4]}]. ב [^{IDS[0]}][^{IDS[4]}].\n\n[^{IDS[0]}]: ישן\n",
               "questions": [], "related": [], **points_of([IDS[0], IDS[4]])}
-    text = PageWriter(FakeWriter(respond=lambda s, u, t: answer), FakeWriter(), corpus.plan,
+    text = PageWriter(FakeWriter(respond=lambda s, u, t: answer), corpus.plan,
                       LOGGER).write(context)
     assert "]:" not in text.body and cited_ids(text.body) == [IDS[4], IDS[0]]
     assert "removed footnote definitions written by the model" in text.report["repairs"]
@@ -217,7 +218,7 @@ def test_one_retry_names_the_problems_then_the_answer_is_repaired(corpus: Corpus
                     edits_answer(("טקסט [^g-deadbeef].", f"עדיין [^g-deadbeef][^{IDS[7]}]."),
                                  points=points_of([IDS[7]]))])
     llm = FakeWriter(respond=lambda system, user, task: next(answers))
-    text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
+    text = PageWriter(llm, corpus.plan, LOGGER).write(context)
     assert len(llm.calls) == 2
     retry = _flatten(llm.calls[1]["user"])
     assert "<previous_answer>" in retry and "g-deadbeef" in retry.split("broke these rules:")[1]
@@ -231,7 +232,7 @@ def test_one_retry_names_the_problems_then_the_answer_is_repaired(corpus: Corpus
 
 def test_a_good_answer_takes_one_call(corpus: Corpus) -> None:
     llm = FakeWriter()
-    text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(_context(corpus))
+    text = PageWriter(llm, corpus.plan, LOGGER).write(_context(corpus))
     assert len(llm.calls) == 1 and llm.calls[0]["task"] == "write:agencies"
     assert text.report["final_problems"] == [] and text.report["links"] == 2
     assert text.report["points"] == 3 and text.report["unaccounted"] == []
@@ -243,10 +244,10 @@ def test_update_sends_the_current_page_and_the_changes(corpus: Corpus) -> None:
     update = FakeWriter("fake-update")
     current = {"body": article(sorted(context.ids), "agencies", "עריכה ידנית של הבעלים."),
                "questions": ["ש?"], "related": [], **points_of(context.main_ids)}
-    writer = PageWriter(FakeWriter(), update, corpus.plan, LOGGER)
+    asker = FixAsker(update, LOGGER)
     request = update_request(context, current,
                              ClaimDelta(changed=(IDS[0],), removed=("g-000000ff",)), [], {}, {})
-    assert writer.ask_fixes(writer.update_call(context, request)) == []
+    assert asker.ask_fixes(asker.update_call(context, request)) == []
     user = _flatten(update.calls[0]["user"])
     assert "עריכה ידנית של הבעלים." in user
     assert f"changed: {IDS[0]}\n" in user and "removed: g-000000ff" in user

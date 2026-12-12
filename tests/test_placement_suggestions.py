@@ -16,8 +16,8 @@ from typing import Any
 import pytest
 
 import step_9_review.suggestions_file as suggestions_file
-from step_8_write_pages.paragraphs import own_blocks
-from step_8_write_pages.sections import UnitRef, find_unit
+from page_engine.model.paragraphs import own_blocks
+from page_engine.model.sections import UnitRef, find_unit
 from step_9_review.outline import PLACEMENT_CONFIG
 from step_9_review.run import write_record
 from step_9_review.suggest import place_of

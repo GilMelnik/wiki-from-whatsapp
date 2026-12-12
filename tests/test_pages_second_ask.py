@@ -10,11 +10,12 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.edits import find_once
-from step_8_write_pages.inputs import Corpus, PageContext
+from page_engine.fixes.ask import FixAsker
+from page_engine.fixes.update_prompt import UPDATE_SCHEMA, ClaimDelta, update_request
+from page_engine.model.edits import find_once
+from page_engine.model.inputs import Corpus, PageContext
 from step_8_write_pages.prompts import WRITE_SCHEMA
 from step_8_write_pages.second_ask import EDITS_SCHEMA, SecondAsk, second_ask
-from step_8_write_pages.update_prompt import UPDATE_SCHEMA, ClaimDelta, update_request
 from step_8_write_pages.writer import PageWriter
 from tests.pages_fixtures import (
     FakeWriter,
@@ -129,7 +130,7 @@ def test_a_write_is_fixed_by_edits(page: tuple[Corpus, PageContext]) -> None:
                 "related": []}
 
     write = FakeWriter(respond=respond)
-    text = PageWriter(write, FakeWriter("fake-update"), corpus.plan, LOGGER).write(context)
+    text = PageWriter(write, corpus.plan, LOGGER).write(context)
     assert [call["schema"] for call in write.calls] == [WRITE_SCHEMA, EDITS_SCHEMA]
     assert text.body == good.strip() + "\n" and text.report["final_problems"] == []
     assert text.report["repairs"] == [] and text.report["second_ask"]["applied"] == 1
@@ -144,7 +145,7 @@ def test_an_update_has_no_second_ask(page: tuple[Corpus, PageContext]) -> None:
     broken = {"kind": "pointer", "why": "x", "edits": [{"old": "nowhere", "new": BAD}],
               "joins": [], "points": [], "left_out": []}
     update = FakeWriter("fake-update", respond=lambda system, user, task: {"fixes": [broken]})
-    writer = PageWriter(FakeWriter(), update, corpus.plan, LOGGER)
-    call = writer.update_call(context, update_request(context, current, ClaimDelta(), [], {}, {}))
-    assert writer.ask_fixes(call) == [broken]
+    asker = FixAsker(update, LOGGER)
+    call = asker.update_call(context, update_request(context, current, ClaimDelta(), [], {}, {}))
+    assert asker.ask_fixes(call) == [broken]
     assert [c["schema"] for c in update.calls] == [UPDATE_SCHEMA]

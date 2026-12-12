@@ -1,10 +1,10 @@
-"""The text work of a section move (``step_8_write_pages.sections``), on synthetic bodies."""
+"""The text work of a section move (``page_engine.model.sections``), on synthetic bodies."""
 
 from __future__ import annotations
 
 import pytest
 
-from step_8_write_pages.sections import (
+from page_engine.model.sections import (
     Place,
     SectionError,
     UnitRef,

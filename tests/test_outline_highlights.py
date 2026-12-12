@@ -8,6 +8,16 @@ from pathlib import Path
 
 import pytest
 
+from page_engine.fixes.fix import FixMisfit, edited_body
+from page_engine.model.paragraphs import blocks_in
+from page_engine.model.sections import (
+    Place,
+    SentenceChange,
+    arrival_span,
+    inserted,
+    mark_changes,
+    strip_marks,
+)
 from review_tool.tools.outline.highlights import (
     ADDED,
     ARRIVES,
@@ -27,13 +37,9 @@ from review_tool.tools.outline.highlights import (
     plain,
     wrapped,
 )
-from step_8_write_pages.fixes import FixMisfit, edited_body
-from step_8_write_pages.paragraphs import blocks_in
-from step_8_write_pages.sections import Place, SentenceChange, arrival_span, inserted, mark_changes, strip_marks
 from tests.pages_fixtures import IDS
 from tests.test_outline_paragraphs import PRICES, RUN, _move
-from tests.test_outline_tool import CHOICE, Setup
-from tests.test_outline_tool import _move as _section_move
+from tests.test_outline_tool import CHOICE, Setup, _move as _section_move
 
 TARGET = "פתיח יעד.\n\n## ג\n\nטקסט ג.\n\n### ג1\n\nטקסט ג1.\n\n## ד\n\nטקסט ד.\n"
 MARKED = ("פתיח.[^g-00000001] שני.[^g-00000002]\n\n"

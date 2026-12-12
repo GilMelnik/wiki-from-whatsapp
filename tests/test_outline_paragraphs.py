@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
+from page_engine.model.paragraphs import block_id
 from step_9_review.suggestions_file import SuggestionsError, SuggestionsFile
-from step_8_write_pages.paragraphs import block_id
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import CHOICE, Setup
 from utils.json_io import read_json_file, write_json_file

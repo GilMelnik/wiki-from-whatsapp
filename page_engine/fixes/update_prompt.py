@@ -1,17 +1,17 @@
 """The update call's prompt: FIXES to a written page, never the page again (task 98).
 
-The system prompt is the writer's own rules (``prompts.SYSTEM_RULES``, unchanged) followed by
-the update's part (``UPDATE_RULES``, the fix kinds of ``pages.fixes.kinds``) and what to return
-(``UPDATE_SCHEMA``: ``{fixes: [{kind, why, edits, joins, points, left_out}]}``,
-``step_8_write_pages.fixes``). The request (``update_prompt``), after the catalogue segment:
-``<page>``, ``<current_article>`` (the body as code left it, ``fixes.base_page``: the marks of
+The system prompt is the writer's own rules (``page_engine.model.rules.SYSTEM_RULES``, unchanged)
+followed by the update's part (``UPDATE_RULES``, the fix kinds of ``pages.fixes.kinds``) and what to
+return (``UPDATE_SCHEMA``: ``{fixes: [{kind, why, edits, joins, points, left_out}]}``,
+``page_engine.fixes.fix``). The request (``update_prompt``), after the catalogue segment:
+``<page>``, ``<current_article>`` (the body as code left it, ``fix.base_page``: the marks of
 claims that are no longer the page's taken out), ``<current_points>``, ``<changes>`` and
-``<claims>``, which holds only the new and the changed claims and the claims the arrived units
-cite (the page's other claims are told by sentences that stay as they are).
+``<claims>``, which holds only the new and the changed claims and the claims the arrived units cite
+(the page's other claims are told by sentences that stay as they are).
 
 ``<changes>`` lists, one per line: ``new: <id>``, ``changed: <id>``, ``removed: <id>``, each
 sentence that lost a mark (as it reads now), each point whose last claim left the page, each
-unit that ``arrived`` (``step_8_write_pages.moves_due.Arrived``) or ``left`` (``Left``), and a
+unit that ``arrived`` (``page_engine.fixes.moves_due.Arrived``) or ``left`` (``Left``), and a
 line when the page's title, description or scope changed.
 """
 
@@ -22,11 +22,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from step_8_write_pages.fixes import FIX_KINDS, FIXES_CONFIG, Base, PageParts, base_page
-from step_8_write_pages.inputs import PageContext
-from step_8_write_pages.moves_due import ARRIVED, Arrived, Left, Touch, arrived, left
-from step_8_write_pages.points import Point
-from step_8_write_pages.prompts import (
+from page_engine.fixes.fix import FIX_KINDS, FIXES_CONFIG, Base, PageParts, base_page
+from page_engine.fixes.moves_due import ARRIVED, Arrived, Left, Touch, arrived, left
+from page_engine.model.edits import EDIT_SCHEMA
+from page_engine.model.inputs import PageContext
+from page_engine.model.points import Point
+from page_engine.model.rules import (
     POINTS_PROPERTIES,
     SYSTEM_RULES,
     catalogue_segment,
@@ -34,7 +35,6 @@ from step_8_write_pages.prompts import (
     object_schema,
     page_block,
 )
-from step_8_write_pages.edits import EDIT_SCHEMA
 from utils.llm_client import CacheSegment
 
 _UPDATE_RULES = """
@@ -136,7 +136,7 @@ class ClaimDelta:
 
 @dataclass(frozen=True)
 class UpdateRequest:
-    """Everything one page is asked about: its base (``fixes.base_page``), its claim delta,
+    """Everything one page is asked about: its base (``fix.base_page``), its claim delta,
     the units that arrived and left by moves, the ids of those moves, the page titles by id
     and its current questions and related pages (shown, never asked for)."""
 
@@ -162,7 +162,7 @@ def update_request(context: PageContext, current: Mapping[str, Any], delta: Clai
                    touches: Sequence[Touch], points_of: Mapping[str, Sequence[Point]],
                    titles: Mapping[str, str]) -> UpdateRequest:
     """The request for ``context``'s page from its effective text ``current``
-    (``writer.current_text``), its claim ``delta`` and the move events due for it
+    (``page_engine.model.text.current_text``), its claim ``delta`` and the move events due for it
     (``moves_due.due``); ``points_of``: each page's stored points (a unit that left names the
     points it took to the page that holds it now). A claim no sentence tells any more after
     code deleted a sentence (``Base.orphaned``) is a new claim of the delta."""

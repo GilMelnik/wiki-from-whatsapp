@@ -1,11 +1,12 @@
-"""Store a section move (``step_8_write_pages.section_move``), and undo the last one.
+"""Store a section move (``step_9_review.section_move``), and undo the last one.
 
 ``SectionStore.store(request, digest, accept_problems=False)`` takes the cross-process locks
 of every file it writes, works the move out again on the files as they are now
 (``SectionMover.plan``), refuses it when that plan is not the one the owner previewed (its
 ``digest`` differs: the pages changed since the preview) or has a NEW step-8 problem (unless
 ``accept_problems``: the owner saw the problems in the preview and takes them), backs up each
-file it changes (``utils.reconcile.backup_file``) and writes, in this order:
+file it changes (``utils.reconcile.backup_file``) and writes
+(``page_engine.runs.page_files.write_pages``), in this order:
 
 1. the assignments' EDITED file (created from the effective assignments when there is none):
    the moved claims' records, pinned by hand, as the Plan tool writes a claim move;
@@ -39,37 +40,15 @@ and says which file changed since.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from step_8_write_pages.fixes_file import drop_for_move, read_fixes, write_fixes
-from step_8_write_pages.inputs import input_fingerprint
-from step_8_write_pages.run_guard import REFRESH_KEYS
-from step_8_write_pages.section_move import MovePlan, MoveRefused, MoveRequest, SectionMover, Wiki
+from page_engine.fixes.fixes_file import drop_for_move, read_fixes, write_fixes
+from page_engine.runs.page_files import Wiki, changed_since, restore_written, write_pages
+from step_9_review.section_move import MovePlan, MoveRefused, MoveRequest, SectionMover
 from utils.file_lock import file_locks
 from utils.json_io import read_json_if_present, write_json_file
-from utils.paths import Artifact
-from utils.reconcile import backup_file, file_sha1, merge_edited, restore_backup
 from utils.timestamps import utc_now_z
-
-
-def pages_payloads(wiki: Wiki, items: Mapping[str, dict[str, Any]],
-                   states: Mapping[str, dict[str, Any]]
-                   ) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """Step 8's pages file and the owner's edited copy (``None``: none) once the C9 ``items``
-    and their ``metadata.pages`` ``states`` (by page id) are stored."""
-    original = copy.deepcopy(wiki.previous)
-    metadata = original.setdefault("metadata", {})
-    for page_id, item in items.items():
-        original["pages"][page_id] = item
-        metadata.setdefault("pages", {})[page_id] = states[page_id]
-        metadata.setdefault("inputs", {})[page_id] = input_fingerprint(states[page_id])
-    if wiki.edited is None:
-        return original, None
-    merged = merge_edited(wiki.previous["pages"], wiki.edited.get("pages") or {},
-                          original["pages"], refresh_keys=REFRESH_KEYS)
-    return original, {**original, "pages": merged.items}
 
 
 class SectionStore:
@@ -170,53 +149,3 @@ class SectionStore:
         return write_pages(wiki, self.mover.pages, plan.items, plan.states,
                            [("assignments", self.mover.assignments.edited, assignments)])
 
-
-Write = tuple[str, Path, dict[str, Any]]
-
-
-def write_pages(wiki: Wiki, pages: Artifact, items: Mapping[str, dict[str, Any]],
-                states: Mapping[str, dict[str, Any]], before: Sequence[Write] = ()
-                ) -> tuple[dict[str, Path | None], dict[str, dict[str, str | None]]]:
-    """Back up and write the files ``before`` (``(name, path, payload)``), then the pages'
-    edited copy (when there is one) and step 8's own pages file with ``items`` and ``states``
-    stored (``pages_payloads``); on a failed write the ones written are put back. Returns the
-    backups and each written file's path and sha1 (``None`` for the pages' edited copy when
-    there is none: an undo needs it still missing)."""
-    original, edited = pages_payloads(wiki, items, states)
-    writes = [*before, *([("pages_edited", pages.edited, edited)] if edited is not None else []),
-              ("pages", pages.original, original)]
-    backups = {name: backup_file(path) for name, path, _ in writes}
-    done: list[tuple[str, Path]] = []
-    try:
-        for name, path, payload in writes:
-            write_json_file(payload, path)
-            done.append((name, path))
-    except OSError:
-        for name, path in done:
-            restore_backup(path, backups[name])
-        raise
-    written: dict[str, dict[str, str | None]] = {
-        name: {"path": str(path), "sha1": file_sha1(path)} for name, path in done}
-    if edited is None:
-        written["pages_edited"] = {"path": str(pages.edited), "sha1": None}
-    return backups, written
-
-
-def changed_since(entry: Mapping[str, Any]) -> str | None:
-    """Which file an undo of ``entry`` (a record with ``written`` and ``backups``) finds
-    changed since it was written, in words (``None``: none)."""
-    for name, file in entry["written"].items():
-        path = Path(file["path"])
-        now = file_sha1(path) if path.is_file() else None
-        if now != file["sha1"]:
-            return (f"The file {path.name} ({name}) "
-                    + ("was made" if file["sha1"] is None else "changed"))
-    return None
-
-
-def restore_written(entry: Mapping[str, Any]) -> None:
-    """Put back every file ``entry`` wrote from its backup (a file it made is removed)."""
-    for name, file in entry["written"].items():
-        if file["sha1"] is not None:
-            backup = entry["backups"][name]
-            restore_backup(Path(file["path"]), Path(backup) if backup else None)

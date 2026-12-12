@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from step_8_write_pages.checks import AnswerRules, problems, repair, sentences
-from step_8_write_pages.fixes import PageParts, checked
-from step_8_write_pages.inputs import Corpus, PageContext
+from page_engine.fixes.fix import PageParts, checked
+from page_engine.model.checks import AnswerRules, problems, repair, sentences
+from page_engine.model.inputs import Corpus, PageContext
 from step_8_write_pages.second_ask import EDITS_SCHEMA
 from step_8_write_pages.writer import PageWriter
 from step_10_proofread.proofreader import Proofreader, ProofreadJob
@@ -121,7 +121,7 @@ def test_the_second_ask_names_a_failing_heading(agencies: Any) -> None:
         return {**points_of(main_ids_in(user)), "body": bad, "questions": [], "related": []}
 
     write = FakeWriter(respond=respond)
-    text = PageWriter(write, FakeWriter("fake-update"), corpus.plan, LOGGER).write(context)
+    text = PageWriter(write, corpus.plan, LOGGER).write(context)
     assert [call["schema"] for call in write.calls][-1] == EDITS_SCHEMA
     assert f"\n- {HEAD}«Wise חלק» (heading)\n" in asked[0]
     assert text.body == good.strip() + "\n" and text.report["final_problems"] == []

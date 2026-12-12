@@ -1,4 +1,4 @@
-"""Paragraph moves between written pages (``step_8_write_pages.section_move`` with a
+"""Paragraph moves between written pages (``step_9_review.section_move`` with a
 ``Paragraph``, stored and undone by ``section_store``) on synthetic pages: the same move, store
 and undo as a section's, with a heading the request carries."""
 
@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from step_8_write_pages.paragraphs import Paragraph, own_blocks
-from step_8_write_pages.section_move import MoveRefused, MoveRequest
-from step_8_write_pages.sections import Place, SectionError, UnitRef, find_unit
-from step_8_write_pages.writer import current_text
+from page_engine.model.paragraphs import Paragraph, own_blocks
+from page_engine.model.sections import Place, SectionError, UnitRef, find_unit
+from page_engine.model.text import current_text
+from step_9_review.section_move import MoveRefused, MoveRequest
 from tests.pages_fixtures import IDS
 from tests.section_fixtures import SectionWorkspace, body_of
 from utils.json_io import read_json_file

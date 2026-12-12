@@ -45,7 +45,7 @@ from typing import Any
 
 import anthropic
 
-from step_8_write_pages.checks import (
+from page_engine.model.checks import (
     SENTENCES,
     AnswerRules,
     new_problems,
@@ -54,9 +54,9 @@ from step_8_write_pages.checks import (
     sentence_spans,
     sentences,
 )
-from step_8_write_pages.edits import Located, RunningBody, spliced, touches
-from step_8_write_pages.inputs import PageContext
-from step_8_write_pages.prompts import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
+from page_engine.model.edits import Located, RunningBody, spliced, touches
+from page_engine.model.inputs import PageContext
+from page_engine.model.rules import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
 from utils.config import section
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
@@ -172,7 +172,7 @@ def _placed(running: RunningBody, edit: Any, frozen: frozenset[str]) -> Located 
 
 def apply_edits(body: str, edits: Sequence[Any], frozen: Collection[str] = ()) -> Edited:
     """``body`` with every safe edit applied, in order (one after another,
-    ``step_8_write_pages.edits.RunningBody``; see the module docstring)."""
+    ``page_engine.model.edits.RunningBody``; see the module docstring)."""
     kept = frozenset(frozen)
     running = RunningBody(body)
     applied: list[dict[str, str]] = []

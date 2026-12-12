@@ -125,14 +125,14 @@ PLAN_CHANGE_SETS_PATH = step_path(STEP_6, section("plan")["change_sets_file"])
 PLAN_MOVE_SUGGESTIONS_PATH = step_path(STEP_7, section("plan")["review"]["move_suggestions_file"])
 
 # --------------------------------------------------------- step 8 write pages
-# Every section the owner moved or cut between written pages (``step_8_write_pages.
+# Every section the owner moved or cut between written pages (``step_9_review.
 # section_store``): ids, headings and the backups of each stored move, no text of the pages.
 SECTION_MOVES_PATH = step_path(STEP_8, section("pages")["sections"]["moves_file"])
 # Suggested section moves for the Outline page of the review site, written by hand and by step 9's
 # placement check (``step_9_review.suggestions_file``); optional, private.
 SECTION_SUGGESTIONS_PATH = step_path(STEP_8, section("pages")["sections"]["suggestions_file"])
 # The fixes the update call proposes for written pages and the owner's decisions on them
-# (``step_8_write_pages.fixes_file``): ids, short ids and the model's edits; private.
+# (``page_engine.fixes.fixes_file``): ids, short ids and the model's edits; private.
 PAGE_FIXES_PATH = step_path(STEP_8, section("pages")["fixes"]["file"])
 
 # --------------------------------------------------------------- step 11 site
