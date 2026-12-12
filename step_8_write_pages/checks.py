@@ -24,7 +24,9 @@ any footnote definition the model wrote are taken out, each list gets an empty l
 and after it (``spaced_lists``), a question that holds Hebrew and opens with a Latin
 letter is dropped (the second ask cannot change the questions), ``related`` keeps only planned pages,
 the points keep only the page's main claims, each once. A missing citation or an unaccounted
-claim cannot be repaired; it is recorded. A page body holds the marks only: step 11 renders the
+claim cannot be repaired; it is recorded. ``new_problems`` says which problems of a text are
+new to it after a change (a fix, a proofreading pass, a section move): a problem whose list
+only shrank is not. A page body holds the marks only: step 11 renders the
 references from the claims. A mark is ``[^<short id>]``, the short id's prefix from the
 ``claim_records`` section of ``config.json``. ``strip_definitions`` takes the definitions out of a body stored
 before that change.
@@ -66,6 +68,7 @@ _PLACEHOLDER = "\x00{}\x00"
 _SENTENCE = re.compile(r"(?:[^.!?\n]|[.!?](?=\d))+(?:[.!?]+(?:\[\^[^\]\s]+\])*)?")
 # A markdown list item: a bullet (-, *, +) or a number (1. or 1)) and a space, at a line's start.
 _LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+_ITEMS = re.compile(r", |; ")
 _QUOTED = 80  # characters of a statement quoted in a problem
 # The key of a page's ``language_edits`` record (``step_10_proofread.proofreader``) that holds
 # the fingerprints of the sentences that have been through the language editor.
@@ -278,6 +281,26 @@ def problems(answer: Mapping[str, Any], rules: AnswerRules) -> list[str]:
     if not body.strip():
         return ["the body is empty: return the whole article"]
     return _body_problems(body, rules) + _point_problems(answer, rules)
+
+
+def _head_and_items(problem: str) -> tuple[str, set[str]]:
+    head, _, rest = problem.partition(": ")
+    return head, set(_ITEMS.split(rest))
+
+
+def new_problems(before: Collection[str], after: Sequence[str]) -> list[str]:
+    """The problems of ``after`` that were not there before: neither the same text nor a
+    problem of the same kind (the text up to its first ": ") whose items (split at ", " and
+    "; ") were all there already."""
+    heads = [_head_and_items(problem) for problem in before]
+    found = []
+    for problem in after:
+        if problem in before:
+            continue
+        head, items = _head_and_items(problem)
+        if not any(head == old_head and items <= old_items for old_head, old_items in heads):
+            found.append(problem)
+    return found
 
 
 def _clean_links(body: str, rules: AnswerRules, repairs: list[str]) -> str:

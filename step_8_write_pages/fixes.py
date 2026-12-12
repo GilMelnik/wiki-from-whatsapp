@@ -18,8 +18,8 @@ the points keep only the page's main claims (``points.tidy``). ``applied`` is on
 to a page (``FixMisfit`` when it does not fit: an ``old`` not found exactly once, two edits on
 the same text, a ``joins`` whose ``to`` is in no point). ``checked`` runs step 8's own checks
 (``checks.problems``, with the sentences of the body before as kept text) before and after:
-a problem that was not there before is NEW (a problem of the same kind whose list only shrank
-is not new), and so is a main claim whose last mark the fix takes out without accounting for
+a problem that was not there before is NEW (``checks.new_problems``: a problem of the same
+kind whose list only shrank is not new), and so is a main claim whose last mark the fix takes out without accounting for
 it (a mention claim cannot be accounted for on this page, so its last mark may go). A fix that
 does not fit or brings a new problem cannot be accepted. A fix is all or nothing.
 """
@@ -35,6 +35,7 @@ from step_5_same_complaint.withhold import REASON as WITHHELD
 from step_8_write_pages.checks import (
     AnswerRules,
     cited_ids,
+    new_problems,
     problems,
     rules_for,
     sentences,
@@ -49,7 +50,6 @@ FIXES_CONFIG = PAGES_CONFIG["fixes"]
 FIX_KINDS = tuple(FIXES_CONFIG["kinds"])
 Fix = dict[str, Any]
 _BLANK_RUN = re.compile(r"\n{3,}")
-_ITEMS = re.compile(r", |; ")
 
 
 class FixMisfit(ValueError):
@@ -179,26 +179,6 @@ def applied(page: PageParts, fix: Mapping[str, Any]) -> PageParts:
     body = edited_body(page.body, fix["edits"]) if fix["edits"] else page.body
     points, left_out = accounted(page.points, page.left_out, fix)
     return PageParts(body, points, left_out)
-
-
-def _head_and_items(problem: str) -> tuple[str, set[str]]:
-    head, _, rest = problem.partition(": ")
-    return head, set(_ITEMS.split(rest))
-
-
-def new_problems(before: Collection[str], after: Sequence[str]) -> list[str]:
-    """The problems of ``after`` that were not there before: neither the same text nor a
-    problem of the same kind (the text up to its first ": ") whose items (split at ", " and
-    "; ") were all there already."""
-    heads = [_head_and_items(problem) for problem in before]
-    found = []
-    for problem in after:
-        if problem in before:
-            continue
-        head, items = _head_and_items(problem)
-        if not any(head == old_head and items <= old_items for old_head, old_items in heads):
-            found.append(problem)
-    return found
 
 
 def unaccounted_marks(before: str, after: str, fix: Mapping[str, Any],

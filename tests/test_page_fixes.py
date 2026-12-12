@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from step_8_write_pages.checks import new_problems
 from step_8_write_pages.fixes import (
     FixMisfit,
     PageParts,
@@ -15,7 +16,6 @@ from step_8_write_pages.fixes import (
     checked,
     edited_body,
     fix_from,
-    new_problems,
 )
 from step_8_write_pages.inputs import Corpus, PageContext
 from tests.pages_fixtures import IDS, PagesWorkspace
