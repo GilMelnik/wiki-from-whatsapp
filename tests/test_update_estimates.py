@@ -100,7 +100,9 @@ def _results() -> dict[str, dict[str, Any]]:
 
 @pytest.mark.parametrize(("key", "calls", "usd"), [
     (STEP_3, 2, ((EXTRACT_CONVERSATIONS + 2 * 2170 * 0.1) * 2 + EXTRACT_OUTPUT * 10) / 1e6 * 0.5),
-    (STEP_7, 1, 10 * 12200 * 0.042 / 1e6 + (30000 * 2 + 4000 * 10) / 1e6),
+    # ten claims for the classifier and one proposal call (the propose stage, on Opus 5.5 since
+    # the owner's change of 2026-12-12)
+    (STEP_7, 1, 10 * 12200 * 0.042 / 1e6 + (30000 * 4 + 4000 * 20) / 1e6),
     # a page written in full (the write stage) and one updated (the update stage), both on
     # Opus 5.5
     (STEP_8, 2, (500_000 * 4 + 13000 * 20 + 500_000 * 8 + 6000 * 40) / 1e6),
