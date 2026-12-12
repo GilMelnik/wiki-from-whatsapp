@@ -194,7 +194,7 @@ def test_the_file_is_written_under_its_lock_after_a_backup(
         events.append(f"unlock {target.name}")
 
     real_backup, real_write = suggestions_file.backup_file, suggestions_file.write_json_file
-    monkeypatch.setattr(suggestions_file, "file_lock", lock)
+    monkeypatch.setattr(suggestions_file.SuggestionsFile, "lock", staticmethod(lock))
     monkeypatch.setattr(suggestions_file, "backup_file",
                         lambda target: events.append("backup") or real_backup(target))
     monkeypatch.setattr(suggestions_file, "write_json_file",
