@@ -8,7 +8,9 @@ rules it may predate). ``problems`` lists what is wrong in words the model can a
 writer sends them back in its one second ask, ``step_8_write_pages.second_ask``):
 - the body: only the page's claims cited, valid links, every disputed / contradicted claim
   cited, no sentence resting on a withheld claim (``step_5_same_complaint.withhold``; an update
-  of a text written before the rule);
+  of a text written before the rule), no heading, list item or sentence that holds Hebrew
+  opening with a Latin letter (``step_6_plan.hebrew_first``; one whose opening is in kept text
+  is not held to it);
 - the points (``step_8_write_pages.points``): every main claim in exactly one point or left
   out with a reason; no mark on a claim that was left out; every point carried by a statement
   that cites one of its claims (a statement may carry any number of marks);
@@ -19,7 +21,8 @@ The second ask is for what code cannot fix. ``repair`` fixes what code can fix: 
 cites a withheld claim is deleted whole (its statement is never kept without its mark), an
 unknown citation is removed, an unknown or malformed link becomes its plain text (``utils.wiki_links``), a front-matter block, a ``#`` heading and
 any footnote definition the model wrote are taken out, each list gets an empty line before
-and after it (``spaced_lists``), ``related`` keeps only planned pages,
+and after it (``spaced_lists``), a question that holds Hebrew and opens with a Latin
+letter is dropped (the second ask cannot change the questions), ``related`` keeps only planned pages,
 the points keep only the page's main claims, each once. A missing citation or an unaccounted
 claim cannot be repaired; it is recorded. A page body holds the marks only: step 11 renders the
 references from the claims. A mark is ``[^<short id>]``, the short id's prefix from the
@@ -35,6 +38,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from step_3_extract.short_ids import SHORT_ID_PREFIX
+from step_6_plan.hebrew_first import fails, latin_first
 from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, Record
 from step_8_write_pages.points import (
     Statement,
@@ -200,6 +204,22 @@ def _quote(text: str) -> str:
     return f"«{text[:_QUOTED]}{'…' if len(text) > _QUOTED else ''}»"
 
 
+def _latin_first(body: str, rules: AnswerRules) -> list[str]:
+    """The heading, list item and sentence starts of ``body`` that hold Hebrew and open with a
+    Latin letter (``step_6_plan.hebrew_first``), each quoted with its kind; one whose opening
+    is in a kept sentence (``rules.frozen``) is not held to the rule."""
+    body = strip_definitions(body)
+    spans = sentence_spans(body)
+    found = [f"{_quote(unit.text)} ({unit.kind})" for unit in latin_first(body)
+             if not any(start <= unit.opening < end and body[start:end] in rules.frozen
+                        for start, end in spans)]
+    if not found:
+        return []
+    return ["these open with a word in Latin letters though they hold Hebrew; start each with a "
+            "Hebrew word that says what the name or term is, and keep the name itself as it is "
+            "written: " + "; ".join(dict.fromkeys(found))]
+
+
 def _body_problems(body: str, rules: AnswerRules) -> list[str]:
     found: list[str] = []
     marks = list(dict.fromkeys(_ANY_MARK.findall(body)))
@@ -225,7 +245,7 @@ def _body_problems(body: str, rules: AnswerRules) -> list[str]:
     if uncited:
         found.append("these claims are disputed or contradicted but not cited; present both "
                      f"sides and cite them: {', '.join(uncited)}")
-    return found
+    return found + _latin_first(body, rules)
 
 
 def _point_problems(answer: Mapping[str, Any], rules: AnswerRules) -> list[str]:
@@ -357,11 +377,14 @@ def repair(answer: Mapping[str, Any], rules: AnswerRules) -> tuple[dict[str, Any
     if tidied.dropped:
         repairs.append(f"took out of the points ids that are not main claims or were listed "
                        f"again: {', '.join(dict.fromkeys(tidied.dropped))}")
+    questions = [q for q in (plain(q) for q in answer.get("questions") or []) if q]
+    repairs += [f"dropped a question that opens with a word in Latin letters: {_quote(q)}"
+                for q in questions if fails(q)]
     fixed = {
         "points": tidied.points,
         "left_out": tidied.left_out,
         "body": body.strip() + "\n",
-        "questions": [q for q in (plain(q) for q in answer.get("questions") or []) if q],
+        "questions": [q for q in questions if not fails(q)],
         "related": _related(answer.get("related") or [], rules),
     }
     return fixed, repairs

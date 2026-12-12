@@ -365,6 +365,9 @@
     "batch": true,
     "max_statements_per_point": {"default": 3, "by_kind": {"dispute": 4, "change": 4}},
     "max_left_out_share": 0.3,
+    "hebrew_first": {
+      "abbreviations": ["Dr", "Mr", "Mrs", "Ms", "St", "Inc", "Ltd", "Co", "vs", "No", "Jr", "Sr", "Attn"]
+    },
     "points": {
       "kinds": {
         "common_view": "what members generally recommend or report on a question (said once, however many claims repeat it)",
