@@ -29,7 +29,7 @@ import { UndoDialog } from "./UndoDialog.jsx";
 // and paragraphs, built as the Plan tool is: the shared Layout with a list on the left and the
 // chosen item alone in the main panel. The list has three views (a switch at its top): the
 // suggestions (the default while any waits), by group, the pages, by category, and the fixes
-// step 8 proposed, by page (FixesPanel.jsx: each fix in place on the page, accepted or
+// step 8 or step 9 proposed, by page (FixesPanel.jsx: each fix in place on the page, accepted or
 // rejected one by one or all at once, the last accept undone; after a decision the next fix
 // that waits is chosen, then the next page whose fixes wait). A
 // suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
@@ -117,7 +117,7 @@ function FixesOverview({ fixes, loading, error, onRetry, back, onOpen }) {
       <PanelState loading={loading} error={error} hasData={Boolean(fixes)} onRetry={onRetry}>
         <div className="max-w-4xl space-y-4 p-4 text-sm">
           <p className="text-slate-600">
-            Step 8 proposes fixes to a page when its claims change or a move touches it. Nothing reaches a page until you accept a fix; each one is checked again on the page as it stands.
+            Step 8 proposes fixes to a page when its claims change; step 9 proposes them when a move touches it (after moving, run step 9 again). Nothing reaches a page until you accept a fix; each one is checked again on the page as it stands.
           </p>
           {empty && <p className="note note-plain">{empty}</p>}
           {first && (

@@ -18,10 +18,14 @@ One update, start to end:
    kept as ``updates/<stamp>_previous_chat_android.json``; if step 1 fails the old input is
    put back. Messages the export lacks stay in the input unless ``--drop-missing``.
 4. After a step with a review tool whose output changed (for step 9: the suggested moves the
-   Outline tool shows, ``StepSpec.review_artifact``), or whose result says its review waits
-   (``review_waiting`` > 0: step 8, while proposed fixes wait), the update stops (unless ``--no-stops``
-   or ``--through``); running the command again means "reviewed, go on". A
-   finished step is never redone, except as in 2.
+   Outline tool shows, ``StepSpec.review_artifact``; not for step 8: ``stop_on_change``), or
+   whose result says its review waits (``review_waiting`` > 0: step 8 while proposed fixes
+   wait, step 9 while the fixes it asked about the owner's moves wait), the update stops
+   (unless ``--no-stops`` or ``--through``); running the command again means "reviewed, go
+   on". A finished step is never redone, except as in 2: after the owner's moves at step 9's
+   stop, step 9 is stale (the moves log is one of its inputs) and runs again before step 10,
+   asking the pages the moves touched for fixes, and stops while they wait; after the accepts
+   it runs once more (no call) and the update goes on.
 5. Before a step whose review comes first (``review_before``: step 3's Tagged members), the log
    and the report say in one line how many decisions wait there (``waiting``, by tool;
    ``update.waiting_hints``). It never stops the update.
@@ -386,9 +390,9 @@ class UpdateDriver:
             return self._stop(report, THROUGH, step, f"Stopped after {step.spec.title} "
                                                      f"(--through). Run `{COMMAND}` to go on.")
         tool = step.spec.review_tool
-        # A step may say itself whether its review waits (step 8: pages whose fixes wait).
+        # A step may say itself whether its review waits (steps 8 and 9: pages whose fixes wait).
         waiting = result.get("review_waiting") if isinstance(result, Mapping) else None
-        review = changed if waiting is None else waiting > 0
+        review = (step.spec.stop_on_change and changed) or (waiting or 0) > 0
         if tool and review and not options.no_stops and options.through is None:
             hint = UPDATE_CONFIG["review_hints"][step.spec.review_artifact or tool]
             return self._stop(report, REVIEW, step,

@@ -11,8 +11,9 @@ artifact the step produces):
   is the index of the first of them in the job's whole output
 - ``job_finished`` ``payload`` = the final job summary
 
-At most one job runs per produced artifact, and a step does not start while a step that
-produces one of its inputs is running (it would read the inputs before they are updated), nor
+At most one job runs per rewritten artifact (``Step.writes``: what a step produces, and for
+step 9 also the pages and the fixes file), and a step does not start while a step that
+rewrites one of its inputs is running (it would read the inputs before they are updated), nor
 while the update driver (``update_run``) holds its lease (``utils.step_lease``): it runs
 steps in its own process. The runner only ever signals the process group of a
 child it started itself and has not reaped yet: a cancel sends SIGINT (the step's ``finally``
@@ -30,6 +31,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -116,6 +118,7 @@ class Job:
             "step": self.step.key,
             "title": self.step.spec.title,
             "produces": self.step.spec.produces,
+            "writes": list(self.step.writes),
             "rebuild": self.rebuild,
             "state": self.state,
             "exit_code": self.exit_code,
@@ -176,7 +179,7 @@ class JobRunner:
                     "An update (python -m update_run.run) is running and runs the pipeline's "
                     f"steps itself; start {spec.title} after it stops.",
                 )
-            running = self._running_for(spec.produces)
+            running = next(filter(None, map(self._running_for, step.writes)), None)
             if running is not None:
                 raise JobRefused(
                     409, f"{running.step.spec.title} is already running and rewriting the same file."
@@ -232,8 +235,17 @@ class JobRunner:
 
     def outside_step(self) -> dict[str, Any] | None:
         """What the update driver says it runs (``utils.step_lease``), ``None`` when no update
-        runs; ``produces`` is the artifact its current step rewrites (``None`` between steps)."""
+        runs; ``produces`` is the artifact its current step produces (``None`` between steps)."""
         return self._lease.current()
+
+    def outside_writes(self, outside: Mapping[str, Any]) -> tuple[str, ...]:
+        """What the step the update driver runs (``outside``: ``outside_step()``) rewrites: its
+        registry row's ``Step.writes``, else what the lease says it produces (``()`` between
+        steps)."""
+        try:
+            return self.steps.step(outside.get("step")).writes
+        except KeyError:
+            return (outside["produces"],) if outside.get("produces") else ()
 
     def shutdown(self) -> None:
         """Stop every running job (server shutdown) and wait until they are gone."""
@@ -287,7 +299,7 @@ class JobRunner:
             (
                 job
                 for job in self._jobs.values()
-                if job.state == RUNNING and job.step.spec.produces == artifact_key
+                if job.state == RUNNING and artifact_key in job.step.writes
             ),
             None,
         )

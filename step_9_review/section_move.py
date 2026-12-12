@@ -38,8 +38,8 @@ them); otherwise the move is refused, so a move
 never hides a change step 8 still has to write. After the move each page is stored as step 8
 stores a page (``PageRun.item``: the front matter built in code, the withheld claims
 accounted for) with the state step 8 computes for it from the new assignments
-(``PageRun.plan``), so the next step-8 run asks no full write for either; it asks both pages
-for fixes about the move (``moves_due``). For a page whose fixes wait, what the move did not
+(``PageRun.plan``), so the next step-8 run asks no full write for either; the next step-9
+run asks both pages for fixes about the move (``moves_due``, ``step_9_review.embed``). For a page whose fixes wait, what the move did not
 change keeps its stored state (``fixes_file.carried_state``), so a change the page was not
 written for yet stays due. A third page whose stored claim records change because a moved
 claim is mentioned there or contradicts one of its claims (its text and claims stay the same)

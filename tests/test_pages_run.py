@@ -233,8 +233,9 @@ def test_a_failed_page_keeps_its_old_text(ws: PagesWorkspace) -> None:
 
 def test_pages_node_and_step_row() -> None:
     node = GRAPH.node("pages")
+    # the owner's moves make step 9 due, not step 8 (task 105)
     assert node.upstream == ("claims", "entities", "plan", "assignments", "same_complaint",
-                             "withheld_vetoes", "section_moves")
+                             "withheld_vetoes")
     step = SERVED_STEPS.step(node.step)
     assert step.spec.paid
     assert step.command()[1:] == ["-m", "step_8_write_pages.run"]

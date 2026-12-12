@@ -77,7 +77,7 @@ test("the list shows the pages that wait first and folds the decided ones away",
 
 test("the list says in one line when nothing waits", () => {
   assert.equal(emptyText(null), null);
-  assert.equal(emptyText({ exists: false, pages: [], pages_waiting: 0 }), "No fixes: step 8 has proposed none yet.");
+  assert.equal(emptyText({ exists: false, pages: [], pages_waiting: 0 }), "No fixes: neither step 8 nor step 9 has proposed any yet.");
   assert.equal(emptyText({ exists: true, pages: [page("b", 0, 1)], pages_waiting: 0 }), "No fix waits: every proposed fix is accepted or rejected.");
   assert.equal(emptyText(LIST), null);
   assert.equal(listSummary(LIST), "2 pages wait · 3 proposed · 2 accepted · 1 rejected");

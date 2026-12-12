@@ -18,6 +18,15 @@ row also says:
   there; step 8 writes the pages, and the Outline tool shows the fixes it proposed): the
   update driver stops only when that artifact changed. The stop's hint
   (``update.review_hints``) is keyed by it, else by the tool.
+- ``stop_on_change`` (default true): the update driver stops at the review tool when the
+  step changed what the tool shows. A step's result may also say that its review waits
+  (``review_waiting`` > 0: fixes it asked for wait for the owner), which stops it too. Step 8
+  stops only for that (its fixes; a page it wrote is not reviewed there); step 9 for either
+  (its suggested moves changed, or fixes it asked about the owner's moves wait).
+- ``also_writes``: what else a run rewrites besides what it produces (step 9 embeds the
+  owner's moves: it rewrites the pages and the fixes file). The review server treats a running
+  step as rewriting all of them: no tool save to them, and no step that rewrites one of them
+  starts, until it finishes (``Step.writes``).
 - ``review_before``: the review tool where a person decides what the step reads, before it
   runs (step 3: the Tagged members page); the update driver says how many decisions wait
   (``update.waiting_hints``) and goes on.
@@ -49,6 +58,8 @@ class StepSpec:
     review_tool: str | None = None
     review_before: str | None = None
     review_artifact: str | None = None
+    stop_on_change: bool = True
+    also_writes: tuple[str, ...] = ()
 
 
 STEP_SPECS: tuple[StepSpec, ...] = (
@@ -76,11 +87,12 @@ STEP_SPECS: tuple[StepSpec, ...] = (
     ),
     StepSpec(
         "pages", "Step 8 · Write the pages", "step_8_write_pages.run",
-        paid=True, review_tool="outline", review_artifact="page_fixes",
+        paid=True, review_tool="outline", review_artifact="page_fixes", stop_on_change=False,
     ),
     StepSpec(
-        "placement", "Step 9 · Check where sections belong", "step_9_review.run",
+        "placement", "Step 9 · Find and move misplaced sections", "step_9_review.run",
         paid=True, review_tool="outline", review_artifact="section_suggestions",
+        also_writes=("pages", "page_fixes"),
     ),
     StepSpec("proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run", paid=True),
     StepSpec("site", "Step 11 · Build the site", "step_11_site.run"),
@@ -94,6 +106,11 @@ class Step:
     key: str
     spec: StepSpec
     upstream: tuple[str, ...]
+
+    @property
+    def writes(self) -> tuple[str, ...]:
+        """Every artifact a run rewrites: what it produces, then ``also_writes``."""
+        return (self.spec.produces, *self.spec.also_writes)
 
     def command(self, *, rebuild: bool = False) -> list[str]:
         """The subprocess command: this interpreter, ``-m <module>``, optionally ``--rebuild``."""
@@ -109,6 +126,7 @@ class Step:
             "key": self.key,
             "title": spec.title,
             "produces": spec.produces,
+            "writes": list(self.writes),
             "paid": spec.paid,
             "review_tool": spec.review_tool,
             "review_before": spec.review_before,
@@ -140,8 +158,9 @@ class StepRegistry:
                 f"step registry row {spec.title!r}: artifact {spec.produces!r} has no producing "
                 "step in the artifact graph"
             )
-        if spec.review_artifact is not None:
-            graph.node(spec.review_artifact)  # an unknown key raises
+        for key in (spec.review_artifact, *spec.also_writes):
+            if key is not None:
+                graph.node(key)  # an unknown key raises
         return Step(node.step, spec, node.upstream)
 
     @property

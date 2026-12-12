@@ -336,6 +336,7 @@ def test_http_api_and_write_guard(
         "key": "step_3",
         "title": "Claims step",
         "produces": "claims",
+        "writes": ["claims"],
         "paid": True,
         "review_tool": "writer",
         "review_before": None,

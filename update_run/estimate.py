@@ -11,10 +11,12 @@ reported usage, task 55): its Hebrew conversations are counted at their own
 ``cache_read_price_factor`` of the input price, and the claims it writes grow with the
 conversations it reads, not with the number of calls: output is ``extract_output_ratio``
 times the conversations' tokens. Prices are ``usd_per_million_tokens`` per model, with
-``batch_discount`` when step 3, step 8 or step 9 uses the batch API. Step 9, the placement check,
+``batch_discount`` when step 3, step 8 or step 9 uses the batch API. Step 9's placement check
 prices itself (``step_9_review.run.placement_usd``): its Hebrew prompts are counted at the
 ratio measured on Hebrew prompts (``hebrew_chars_per_token``), output at the typical figure of
-``output_tokens_per_call.placement`` per due request. Step 10, the Hebrew language edit (one
+``output_tokens_per_call.placement`` per due request. Step 9 also asks the pages the owner's
+moves touched for fixes: those requests are counted and priced as step 8 counts and prices its
+own (``page_rows_usd``: the update stage's price, by characters). Step 10, the Hebrew language edit (one
 call per page holding text that was never proofread), reads the page body: its prompt is
 counted at the Hebrew ratio too, output at the typical figure of
 ``output_tokens_per_call.proofread``, at the batch discount when it uses the batch API.
@@ -40,7 +42,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from page_engine.model.inputs import UPDATE_CONFIG as PAGE_UPDATE_CONFIG, WRITE_CONFIG
-from page_engine.runs.planner import SETTLE
+from page_engine.runs.planner import MOVES, SETTLE, UPDATE
 from review_tool.steps import Step
 from step_3_extract.price import extract_price
 from step_3_extract.prompt import EXTRACT_SYSTEM
@@ -79,6 +81,18 @@ class Estimate:
     def to_json(self) -> dict[str, Any]:
         return {"step": self.step, "paid_calls": self.paid_calls, "usd": round(self.usd, 4),
                 "what": self.what, "counted": self.counted}
+
+
+def page_rows_usd(rows: Sequence[Mapping[str, Any]], batch: bool) -> float:
+    """Rough price of the page calls ``rows`` (the estimate rows of step 8, or of step 9's
+    moves): each at its stage's price (``write`` or ``update``), output at the typical figure
+    per call."""
+    stages = {"write": WRITE_CONFIG["stage"], "update": PAGE_UPDATE_CONFIG["stage"]}
+    return batch_price(sum(
+        usd(stage_model(stages[row["mode"]]), row["input_tokens"],
+            ESTIMATE_CONFIG["output_tokens_per_call"][stages[row["mode"]]])
+        for row in rows
+    ), batch)
 
 
 def embedding_usd(texts: Sequence[str]) -> float:
@@ -185,33 +199,41 @@ class Estimator:
 
     def _pages(self, run: RunFunction, key: str) -> Estimate:
         result = run(estimate=True, count_tokens=self._counter)
-        stages = {"write": WRITE_CONFIG["stage"], "update": PAGE_UPDATE_CONFIG["stage"]}
-        cost = batch_price(sum(
-            usd(stage_model(stages[row["mode"]]), row["input_tokens"],
-                ESTIMATE_CONFIG["output_tokens_per_call"][stages[row["mode"]]])
-            for row in result["estimate"]
-        ), result["batch"])
+        rows = result["estimate"]
         modes, reasons = result["modes"], result.get("reasons") or {}
+        asked = sum(1 for row in rows if row["mode"] == UPDATE)
+        # update pages step 8 does not ask: due only because of a move (step 9 asks them)
+        moves_only = modes.get(UPDATE, 0) - asked
         return Estimate(
-            key, len(result["estimate"]), cost,
-            f"{len(result['estimate'])} pages to write or ask ({modes.get('write', 0)} in full, "
-            f"{modes.get('update', 0)} asked for fixes: {reasons.get('claims', 0)} for changed "
-            f"claims, {reasons.get('moves', 0)} for moves), {result.get('waiting', 0)} wait "
-            f"for the owner's decisions on their fixes, {modes.get(SETTLE, 0)} settled by code "
-            f"with no call, {modes.get('keep', 0)} untouched",
+            key, len(rows), page_rows_usd(rows, result["batch"]),
+            f"{len(rows)} pages to write or ask ({modes.get('write', 0)} in full, "
+            f"{asked} asked for fixes about changed claims, {reasons.get(MOVES, 0)} of them "
+            f"also about moves), {result.get('waiting', 0)} wait for the owner's decisions on "
+            f"their fixes, {modes.get(SETTLE, 0)} settled by code with no call, "
+            f"{modes.get('keep', 0)} untouched"
+            + (f", {moves_only} due only for moves (step 9 asks them)" if moves_only else ""),
             f"{result['input_tokens']} input tokens by characters, output at a typical figure "
             f"per page (+ retries){', batch price' if result['batch'] else ''}",
         )
 
     def _placement(self, run: RunFunction, key: str) -> Estimate:
-        result = run(estimate=True, count_tokens=self._hebrew_counter)
-        calls = result["calls"]
+        result = run(estimate=True, count_tokens=self._hebrew_counter,
+                     count_update_tokens=self._counter)
+        calls, moves = result["calls"], result["moves"]
+        asked = len(moves["estimate"])
         what = (f"{calls} requests for the {result['pages_due']} pages that cite a claim the "
                 f"placement check has not seen ({result['input_tokens']} input tokens)"
-                if calls else "no call: no page cites a claim the placement check has not seen")
-        return Estimate(key, calls, result["usd"], what,
+                if calls else f"no {'placement ' if asked else ''}call: no page cites a claim "
+                              "the placement check has not seen")
+        if asked:
+            what += (f"; {asked} pages asked for fixes about moves "
+                     f"({moves['input_tokens']} input tokens)")
+        batch = result["batch"] or moves["batch"]
+        return Estimate(key, calls + asked,
+                        result["usd"] + page_rows_usd(moves["estimate"], moves["batch"]), what,
                         "input tokens by characters, output at a typical figure per request"
-                        f"{', batch price' if result['batch'] else ''}")
+                        f"{' and per page asked' if asked else ''}"
+                        f"{', batch price' if batch else ''}")
 
     def _proofread(self, run: RunFunction, key: str) -> Estimate:
         result = run(estimate=True)

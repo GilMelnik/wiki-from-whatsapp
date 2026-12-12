@@ -74,9 +74,9 @@ const store = new JobStore();
 
 /**
  * `{steps, jobs, stepsByKey, stepsByArtifact, latestByStep, runningByArtifact, loading, error,
- * refresh}`. Jobs are newest first; a step: {key, title, produces, paid, review_tool,
- * review_before, command, rebuild_command}; a job: {id, step, title, produces, rebuild, state, exit_code, started_at,
- * ended_at, line_count, highlights, cancel_requested}.
+ * refresh}`. Jobs are newest first; a step: {key, title, produces, writes, paid, review_tool,
+ * review_before, command, rebuild_command}; a job: {id, step, title, produces, writes, rebuild, state, exit_code,
+ * started_at, ended_at, line_count, highlights, cancel_requested}.
  */
 export function useJobs() {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);

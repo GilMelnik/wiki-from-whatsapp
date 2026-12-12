@@ -1,6 +1,6 @@
-"""How a step-8 run stores what it did (``store_run``): whether it writes the pages at all
-(``unchanged``), its asks into the fixes file BEFORE its pages, and never over a page another
-writer stored while it ran (task 98).
+"""How a step-8 or step-9 run stores what it did (``store_run``): whether it writes the pages
+at all (``unchanged``), its asks into the fixes file BEFORE its pages, and never over a page
+another writer stored while it ran (task 98).
 
 The fixes file's lock is taken first, then the pages' (as ``fix_store`` and ``section_store``
 take them, in path order), and the asks are written inside the pages' locks before the pages

@@ -1,7 +1,7 @@
 // Pure helpers of the Outline tool (no React): the title filter of the pages, the
 // headings around a unit, the places a section can go on a target page,
 // a section's paragraphs with the suggestions that name them, the request bodies of a preview
-// and a move, and the wording of counts and of a preview. The server (step 8's section move)
+// and a move, and the wording of counts and of a preview. The server (step 9's section move)
 // decides every move; these only shape requests and texts.
 
 import { countText, formatCount } from "@shell";

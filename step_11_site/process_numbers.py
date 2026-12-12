@@ -24,7 +24,7 @@ The counts:
   record, ``PLACEMENT_PATH``: the findings without a ``problem``); the record must exist, else
   the check never ran; ``moved_units``: the sections and paragraphs the owner moved, the moves
   of the move log (``SECTION_MOVES_PATH``) that were not undone (no log: none moved);
-- ``fixes_proposed`` / ``fixes_accepted``: the fixes step 8's update call proposed for written
+- ``fixes_proposed`` / ``fixes_accepted``: the fixes the update call proposed for written
   pages (every fix any ask returned, also those dropped when the page was asked again) and the
   ones the owner accepted (the fixes file, ``PAGE_FIXES_PATH``; no file: none);
 - ``proofread_changes``: the replacements step 10 applied, summed over the pages' last pass
