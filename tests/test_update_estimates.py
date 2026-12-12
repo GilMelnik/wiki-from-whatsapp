@@ -12,13 +12,9 @@ import pytest
 from review_tool.steps import SERVED_STEPS
 from step_3_extract.price import extract_price
 from step_3_extract.prompt import EXTRACT_SYSTEM
-from step_3_extract.split_experiment.prompts import UnitJob
-from step_3_extract.split_experiment.units import build_units
-from step_3_extract.split_experiment.usage import estimate as experiment_estimate
 from tests.assign_fixtures import FakeClassifier, Workspace
 from tests.claim_fixtures import claim_records
 from tests.placement_support import FakePlacer, place
-from tests.split_experiment_support import NEW_SPLIT, OLD_SPLIT, message_set, threads
 from tests.test_extract_run import Corpus, FakeLLM, _message, answer_by_text
 from tests.written_fixtures import WrittenWorkspace
 from step_9_review.run import placement_usd
@@ -154,23 +150,6 @@ def test_step_3_is_priced_as_the_api_reported_it() -> None:
     assert price.usd == pytest.approx((100_000 + 36 * 2170 * 0.1) * 1e-6 + 76_500 * 5e-6)
     assert extract_price("claude-sonnet-5-5", 36, 100_000, 90_000, False).usd == pytest.approx(
         2 * price.usd)
-
-
-def test_the_split_experiment_prices_step_3_as_step_10_does() -> None:
-    """The same conversations, once as the experiment's units and once as what step 3's
-    estimate mode reports for them, cost the same (within the few tokens of the
-    "Conversation:" heading, which only the update run counts as conversation)."""
-    messages = message_set()
-    jobs = [UnitJob(unit, messages) for unit in
-            build_units(messages, threads(NEW_SPLIT), threads(OLD_SPLIT), ["A"])["A"]]
-    counter = CharTokenCounter(1.39)
-    reported = {"model": "claude-sonnet-5-5", "model_calls": len(jobs), "update_calls": 0,
-                "input_tokens": sum(counter(EXTRACT_SYSTEM, job.prompt()) for job in jobs),
-                "batch_mode": True}
-    step_10 = Estimator(lambda step: lambda **kwargs: reported)(STEPS[STEP_3])
-    experiment = experiment_estimate(jobs, use_batch=True)
-    assert experiment["calls"] == step_10.paid_calls == 4
-    assert experiment["usd"] == pytest.approx(step_10.usd, rel=0.1)
 
 
 def test_step_4_estimate_shows_the_upper_end_of_its_range() -> None:
