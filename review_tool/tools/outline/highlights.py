@@ -22,8 +22,10 @@ the same characters.
 A FIX the update call proposed (``step_8_write_pages.fixes``) is shown the same way
 (``fix_passages``), on the page as it stands. Each edit's ``old`` becomes its ``new`` with what
 it takes out marked ``REMOVED`` and what it puts in marked ``ADDED`` (the text the two share at
-either end is left plain, so a sentence that changes shows only the words that change). The
-page so marked is cut into blocks (``paragraphs.blocks_in``: text between blank lines, a list
+either end is left plain, so a sentence that changes shows only the words that change); where
+a line break changes, the edit is taken as whole lines of the page and its lines are lined up
+(``_marked_edit``), so a paragraph that goes or comes is marked whole and ``plain`` of a
+passage reads, block by block, as the page before and after the fix. The page so marked is cut into blocks (``paragraphs.blocks_in``: text between blank lines, a list
 one block); a block with a mark in it is CHANGED (a paragraph the fix adds is a block of its
 own). Each changed block takes its CONTEXT: before it, the unchanged headings up to the nearest
 block that is not a heading, and that block; after it, the same; at the page's start or end,
