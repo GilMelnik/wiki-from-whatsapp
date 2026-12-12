@@ -10,7 +10,8 @@ writer sends them back in its one second ask, ``step_8_write_pages.second_ask``)
   cited, no sentence resting on a withheld claim (``step_5_same_complaint.withhold``; an update
   of a text written before the rule), no heading, list item or sentence that holds Hebrew
   opening with a Latin letter (``step_6_plan.hebrew_first``; one whose opening is in kept text
-  is not held to it);
+  is not held to it), no word that holds letters of two alphabets or a digit inside a Hebrew
+  word (``page_engine.model.odd_words``; kept sentences are not held to it);
 - the points (``page_engine.model.points``): every main claim in exactly one point or left
   out with a reason; no mark on a claim that was left out; every point carried by a statement
   that cites one of its claims (a statement may carry any number of marks);
@@ -40,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from page_engine.model.inputs import MAIN, PAGES_CONFIG, Record
+from page_engine.model.odd_words import odd_words
 from page_engine.model.points import Statement, account, citing, retold, tidy, told_cap
 from step_3_extract.short_ids import SHORT_ID_PREFIX
 from step_6_plan.hebrew_first import fails, latin_first
@@ -242,7 +244,21 @@ def _body_problems(body: str, rules: AnswerRules) -> list[str]:
     if uncited:
         found.append("these claims are disputed or contradicted but not cited; present both "
                      f"sides and cite them: {', '.join(uncited)}")
-    return found + _latin_first(body, rules)
+    return found + _latin_first(body, rules) + _odd_words(body, rules)
+
+
+def _odd_words(body: str, rules: AnswerRules) -> list[str]:
+    """The words of ``body`` that hold letters of two alphabets or a digit inside a Hebrew word
+    (``page_engine.model.odd_words``); a word of a kept sentence (``rules.frozen``) is not
+    held to the rule."""
+    body = strip_definitions(body)
+    new = "\n".join(body[start:end] for start, end in sentence_spans(body)
+                    if body[start:end] not in rules.frozen)
+    found = odd_words(new)
+    if not found:
+        return []
+    return ["these words hold letters of two alphabets, or a digit inside a Hebrew word; write "
+            "each as the word it is meant to be, in one alphabet: " + ", ".join(found)]
 
 
 def _point_problems(answer: Mapping[str, Any], rules: AnswerRules) -> list[str]:

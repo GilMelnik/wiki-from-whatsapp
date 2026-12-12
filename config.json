@@ -350,6 +350,10 @@
     "hebrew_first": {
       "abbreviations": ["Dr", "Mr", "Mrs", "Ms", "St", "Inc", "Ltd", "Co", "vs", "No", "Jr", "Sr", "Attn"]
     },
+    "odd_words": {
+      "alphabets": ["HEBREW", "LATIN", "CYRILLIC", "ARABIC"],
+      "no_digit_inside": ["HEBREW"]
+    },
     "points": {
       "kinds": {
         "common_view": "what members generally recommend or report on a question (said once, however many claims repeat it)",
