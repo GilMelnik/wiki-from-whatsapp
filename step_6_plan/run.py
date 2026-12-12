@@ -264,7 +264,7 @@ def run(
     """Plan the wiki if there is no plan yet (or on ``rebuild``); otherwise only check it.
 
     ``sources``: the files the claim records are joined from (default: the effective claims
-    and entities, the audit and the manual contradictions), with the same-complaint answers
+    and entities and the audit), with the same-complaint answers
     and marks that decide what is withheld. ``llm``, ``classifier`` and ``count_tokens``
     default to the configured stages. Returns ``written``, ``model_calls``, ``page_count``,
     ``label_count``, ``plan_path`` and, after a planning run, ``input_tokens``, ``coverage``

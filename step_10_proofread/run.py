@@ -233,8 +233,8 @@ def run(
     """Proofread every page holding text that was never proofread; see the module docstring.
 
     Inputs default to the effective pages, plan and assignments; ``sources``: the files the
-    claim records are joined from (default: the effective claims and entities, the audit and
-    the manual contradictions). ``estimate``: no call,
+    claim records are joined from (default: the effective claims and entities and the audit).
+    ``estimate``: no call,
     nothing written; returns ``estimate`` (``page``, ``chars`` of the prompt, ``new_sentences``)
     and ``calls``. ``fixes_path``: the fixes file (a page with fixes PROPOSED there is left
     alone). ``only``: page ids (an unknown one raises ``ValueError``). ``use_batch=False``

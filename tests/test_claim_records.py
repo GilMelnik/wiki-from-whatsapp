@@ -1,5 +1,5 @@
 """The claim records (contract C6): one record per claim, joined on read from the claims, the
-entities, the private audit and the manual contradiction pairs. Synthetic data only."""
+entities and the private audit. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -66,9 +66,7 @@ def _write(
 ) -> ClaimSources:
     """Raw input files under ``root``; by default every claim has an empty audit record."""
 
-    sources = ClaimSources(
-        root / "claims.json", root / "entities.json", root / "audit.json", root / "pairs.json"
-    )
+    sources = ClaimSources(root / "claims.json", root / "entities.json", root / "audit.json")
     write_json_file({"claims": list(claims), "metadata": {}}, sources.claims)
     write_json_file({"entities": list(entities), "deleted_claims": list(deleted)}, sources.entities)
     if audit is None:
@@ -138,7 +136,6 @@ def test_the_short_id_is_stable_and_a_collision_takes_a_suffix(
 def test_deleted_claims_are_dropped_with_their_links(tmp_path: Path) -> None:
     claims = [_claim("a", counters=["b"]), _claim("b", counters=["a"]), _claim("c")]
     sources = _write(tmp_path, claims, [_entity("e1", "One", "a", "b")], deleted=["b"])
-    write_json_file({"pairs": [[_sha("b"), _sha("c")]], "metadata": {}}, sources.contradictions)
     loaded = load_claim_records(sources)
     assert [(r["claim_id"], r["entity_ids"], r["contradicts"]) for r in loaded] == [
         ("a", ["e1"], []),
@@ -227,21 +224,6 @@ def test_counters_are_made_mutual_and_never_point_at_a_missing_record(tmp_path: 
         "b": [_sha("a")],
         "c": [_sha("a")],
     }
-
-
-def test_manual_pairs_join_the_counters(tmp_path: Path) -> None:
-    sources = _write(tmp_path, [_claim("a", counters=["b"]), _claim("b"), _claim("c")])
-    pairs = [sorted([_sha("a"), _sha("c")]), sorted([_sha("b"), "g-notthere"])]
-    write_json_file({"pairs": pairs, "metadata": {"pair_count": 2}}, sources.contradictions)
-    loaded = load_claim_records(sources)
-    assert {r["claim_id"]: r["contradicts"] for r in loaded} == {
-        "a": sorted([_sha("b"), _sha("c")]),
-        "b": [_sha("a")],  # the pair with a short id no record has is ignored
-        "c": [_sha("a")],
-    }
-    write_json_file({"pairs": [["only-one"]]}, sources.contradictions)
-    with pytest.raises(ValueError, match="manual contradictions"):
-        load_claim_records(sources)
 
 
 def test_a_missing_audit_is_an_error(tmp_path: Path) -> None:

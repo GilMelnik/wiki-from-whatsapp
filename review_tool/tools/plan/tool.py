@@ -6,10 +6,10 @@ manages labels. Every change is one call of ``step_6_plan.operations``; the plan
 validated, so an invalid plan is never written. Once step 7 has run, the owner also checks
 where the classifier put each claim (contract C8): moves claims between pages and labels
 (which pins them) and decides on the step's proposals. The claims are the C6 records
-(``step_5_same_complaint.claim_records``), joined from the claims, the entities, step 3's audit and the
-manual contradictions; a change to any of them reloads the store, and so does a change to the
-same-complaint check's answers or the owner's marks of the Withheld page (they decide which claims
-the rows mark as withheld from the wiki). Endpoints, under
+(``step_5_same_complaint.claim_records``), joined from the claims, the entities and step 3's
+audit; a change to any of them reloads the store, and so does a change to the same-complaint
+check's answers or the owner's marks of the Withheld page (they decide which claims the rows
+mark as withheld from the wiki). Endpoints, under
 ``/api/plan``:
 
 - ``GET  /plan``                  the plan as the tool shows it (tree rows, pages, labels by
@@ -88,7 +88,6 @@ from step_6_plan.operation_requests import Operation
 from utils.paths import (
     AUDIT_PATH,
     ENTITY_TAG_DECISIONS_PATH,
-    MANUAL_CONTRADICTIONS_PATH,
     PLAN_CHANGE_SETS_PATH,
     PLAN_COVERAGE_PATH,
     PLAN_MOVE_SUGGESTIONS_PATH,
@@ -117,7 +116,6 @@ class PlanTool:
         *,
         coverage_path: Path = PLAN_COVERAGE_PATH,
         audit_path: Path = AUDIT_PATH,
-        contradictions_path: Path = MANUAL_CONTRADICTIONS_PATH,
         decisions_path: Path = ENTITY_TAG_DECISIONS_PATH,
         change_sets_path: Path = PLAN_CHANGE_SETS_PATH,
         move_suggestions_path: Path = PLAN_MOVE_SUGGESTIONS_PATH,
@@ -134,27 +132,27 @@ class PlanTool:
         self._suggestions = MoveSuggestionsFile(move_suggestions_path)
 
         def factory() -> PlanStore:
-            sources = ClaimSources(claims.effective, entities.effective, audit_path,
-                                   contradictions_path, answers, vetoes)
+            sources = ClaimSources(claims.effective, entities.effective, audit_path, answers,
+                                   vetoes)
             return PlanStore(plan.original, plan.edited, sources, assignments.original,
                              assignments.edited, coverage_path, self._history, change_sets_path)
 
         # The coverage report is written by step 6 next to the plan; watched so a re-plan's
         # new numbers show up. The assignments (a write, optional) are watched too, and so are
-        # the claim records' inputs that have no node of their own (audit, manual pairs), and
+        # the claim records' input that has no node of its own (the audit), and
         # the files that decide which claims are withheld now. The proposed changes and the
         # suggested moves are read fresh on every call (not watched); their status is written
         # under the same locks.
         self.store_handle: StoreHandle[PlanStore] = StoreHandle(
             factory,
             (*graph.files(*self.READS, ASSIGNMENTS_KEY, *WITHHELD_KEYS), coverage_path,
-             audit_path, contradictions_path),
+             audit_path),
             lock_paths=(*graph.files(*self.WRITES), change_sets_path, move_suggestions_path),
             lock_timeout=lock_timeout,
         )
         self._threads = threads or threads_handle(graph, GoldWindows.from_config())
-        self._tags = EntityTagsView(graph, audit_path=audit_path, contradictions_path=contradictions_path,
-                                    decisions_path=decisions_path, lock_timeout=lock_timeout)
+        self._tags = EntityTagsView(graph, audit_path=audit_path, decisions_path=decisions_path,
+                                    lock_timeout=lock_timeout)
         router = APIRouter()
         for path, endpoint in (
             ("/plan", self.overview),

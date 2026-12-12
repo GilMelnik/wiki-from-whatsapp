@@ -367,7 +367,7 @@ def run(
     """Assign the claims to the plan's pages and labels; see the module docstring.
 
     ``sources``: the files the claim records are joined from (default: the effective claims
-    and entities, the audit and the manual contradictions); ``plan_path`` defaults to the
+    and entities and the audit); ``plan_path`` defaults to the
     effective (edited) plan. ``only``: (re)assign exactly these claims (short ids; asked in
     full, cached answers are free) and leave every other record and the stored plan snapshot
     as they are. ``rebuild``: ask every automatic claim again (manual records and proposals

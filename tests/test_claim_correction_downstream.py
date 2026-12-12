@@ -113,8 +113,7 @@ def test_step_3_conversation_cut_anew_keeps_the_correction_only_for_the_same_wor
 def test_claim_records_give_the_corrected_text_under_the_same_short_id(tmp_path: Path) -> None:
     corpus = Corpus(tmp_path)
     corpus.run(FakeLLM(answer_by_text))
-    sources_args = {"entities": tmp_path / "no_entities.json", "audit": corpus.audit,
-                    "contradictions": tmp_path / "no_pairs.json"}
+    sources_args = {"entities": tmp_path / "no_entities.json", "audit": corpus.audit}
     from step_5_same_complaint.claim_records import ClaimSources
 
     before = {r["claim_id"]: r for r in load_claim_records(

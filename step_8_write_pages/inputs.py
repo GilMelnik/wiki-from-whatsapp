@@ -1,8 +1,8 @@
 """What step 8 reads, and what one page's text depends on.
 
 The step reads the claim records (C6, ``step_5_same_complaint.claim_records.load_claim_records``: one
-record per claim, joined on read from the effective claims and entities, step 3's private
-audit and the owner's contradiction pairs), the plan (C7) and the assignment of claims to
+record per claim, joined on read from the effective claims and entities and step 3's private
+audit), the plan (C7) and the assignment of claims to
 pages (C8), each in its effective (edited-if-present) form, and every entity's names
 (``load_entity_names``: canonical name and aliases, for the front matter's ``entities``).
 Only the record fields listed in ``record`` reach the model: never a claim or thread id
@@ -129,8 +129,8 @@ class Corpus:
     """The C6 claim records (by short id), the effective C7 plan and C8 assignments of one
     run, the claims withheld from the wiki now, the names of every entity (``entity_names``:
     canonical name and aliases, ``load_entity_names``), and the files they were
-    read from (by role: ``claims``, ``entities``, ``audit``, ``contradictions`` when it exists,
-    ``plan``, ``assignments``)."""
+    read from (by role: ``claims``, ``entities``, ``audit``, ``plan``,
+    ``assignments``)."""
 
     claims: dict[str, Record]
     plan: dict[str, Any]

@@ -85,8 +85,8 @@ statement, claims}]``, ``left_out`` = ``[{claim, reason}]`` (short ids); ``langu
 the last proofreading of the text (``step_10_proofread.proofreader``), carried over by an update;
 ``withheld`` = ``[{claim, page_id, entity_ids, supporter_count}]`` (ids and numbers only);
 ``batch`` = whether this run's calls went through the batch API;
-``sources`` = the files read, by role (``claims``, ``entities``, ``audit``, ``contradictions``
-when present, ``plan``, ``assignments``).
+``sources`` = the files read, by role (``claims``, ``entities``, ``audit``, ``plan``,
+``assignments``).
 """
 
 from __future__ import annotations
@@ -398,7 +398,7 @@ def run(
     """Write, update or keep every planned page; see the module docstring.
 
     ``sources``: the files the claim records are joined from (default: the effective claims
-    and entities, the audit and the manual contradictions); the plan and the assignments
+    and entities and the audit); the plan and the assignments
     default to their effective (edited) files. ``only``: work on
     these page ids only (every other page stays as it is). ``rebuild``: write every page (in
     ``only``) in full; without ``only`` the edited file is backed up and replaced.

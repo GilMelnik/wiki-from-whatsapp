@@ -45,7 +45,6 @@ class SetsSetup(PlanSetup):
 
     def new_client(self) -> TestClient:
         tool = PlanTool(self.graph, coverage_path=self.coverage, audit_path=self.sources.audit,
-                        contradictions_path=self.sources.contradictions,
                         decisions_path=self.root / "entity_tag_decisions.json",
                         change_sets_path=self.sets_path, lock_timeout=SHORT_LOCK_TIMEOUT)
         return TestClient(build_app(self.root, specs=(tool.spec,), graph=self.graph),
