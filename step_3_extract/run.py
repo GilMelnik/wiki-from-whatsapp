@@ -59,6 +59,7 @@ from step_3_extract.scrub import scrub_claims
 from step_3_extract.tagged import load_table, provider_names
 from utils.json_io import write_json_file
 from utils.llm_client import BatchRequest, LLMClient
+from utils.llm_client.ask import ask_json
 from utils.logging_setup import setup_step_logging
 from utils.paths import (
     AUDIT_PATH,
@@ -193,30 +194,12 @@ class Extractor:
         prompts = {
             job.thread_id: job.prompt(self.prev_claims.get(job.thread_id, [])) for job in jobs
         }
-        if self.use_batch:
-            self.logger.info(f"Extract: {len(jobs)} threads via the batch API")
-            return self.llm.complete_batch_json(
-                [
-                    BatchRequest(
-                        request_id=tid,
-                        system=EXTRACT_SYSTEM,
-                        user=prompts[tid],
-                        task="extract",
-                        response_schema=schemas[tid],
-                    )
-                    for tid in prompts
-                ]
-            )
-        answers: dict[str, Any] = {}
-        for tid, prompt in prompts.items():
-            try:
-                answers[tid] = self.llm.complete_json(
-                    EXTRACT_SYSTEM, prompt, task="extract", response_schema=schemas[tid]
-                )
-            # Provider errors have no common base class; one thread must not stop the run.
-            except Exception as exc:  # noqa: BLE001
-                self.logger.warning(f"Extract: model call failed for {tid}: {exc!r}")
-        return answers
+        requests = [
+            BatchRequest(request_id=tid, system=EXTRACT_SYSTEM, user=prompts[tid], task="extract",
+                         response_schema=schemas[tid])
+            for tid in prompts
+        ]
+        return ask_json(self.llm, requests, batch=self.use_batch, logger=self.logger)
 
     def estimate(self, jobs: list[ThreadClaims], count_tokens: TokenCounter) -> dict[str, Any]:
         """The calls ``ask`` would make and their input tokens; no call is made."""
