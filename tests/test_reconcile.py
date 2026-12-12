@@ -18,6 +18,7 @@ import pytest
 from utils.reconcile import (
     InputDiff,
     diff_inputs,
+    file_sha1,
     fingerprint,
     merge_edited,
     not_older,
@@ -244,3 +245,9 @@ def test_unchanged_compares_the_named_keys_and_metadata_keys_only(tmp_path: Path
     assert not unchanged(fresh, {"pages": {"a": 1}}, out, [source], ("pages",), ("inputs",))
     _touch(source, 3_000)  # an input newer than the output: write again
     assert not unchanged(fresh, before, out, [source], ("pages",), ("inputs",))
+
+
+def test_file_sha1_is_the_sha1_of_the_bytes_read_in_chunks(tmp_path: Path) -> None:
+    target = tmp_path / "export.json"
+    target.write_bytes(b"x" * ((1 << 20) + 5))
+    assert file_sha1(target) == hashlib.sha1(target.read_bytes()).hexdigest()

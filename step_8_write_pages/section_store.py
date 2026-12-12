@@ -39,7 +39,6 @@ and says which file changed since.
 from __future__ import annotations
 
 import copy
-import hashlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -51,7 +50,7 @@ from step_8_write_pages.section_move import MovePlan, MoveRefused, MoveRequest, 
 from utils.file_lock import file_locks
 from utils.json_io import read_json_if_present, write_json_file
 from utils.paths import Artifact
-from utils.reconcile import backup_file, merge_edited, restore_backup
+from utils.reconcile import backup_file, file_sha1, merge_edited, restore_backup
 from utils.timestamps import utc_now_z
 
 
@@ -197,7 +196,7 @@ def write_pages(wiki: Wiki, pages: Artifact, items: Mapping[str, dict[str, Any]]
             restore_backup(path, backups[name])
         raise
     written: dict[str, dict[str, str | None]] = {
-        name: {"path": str(path), "sha1": _sha1(path)} for name, path in done}
+        name: {"path": str(path), "sha1": file_sha1(path)} for name, path in done}
     if edited is None:
         written["pages_edited"] = {"path": str(pages.edited), "sha1": None}
     return backups, written
@@ -208,7 +207,7 @@ def changed_since(entry: Mapping[str, Any]) -> str | None:
     changed since it was written, in words (``None``: none)."""
     for name, file in entry["written"].items():
         path = Path(file["path"])
-        now = _sha1(path) if path.is_file() else None
+        now = file_sha1(path) if path.is_file() else None
         if now != file["sha1"]:
             return (f"The file {path.name} ({name}) "
                     + ("was made" if file["sha1"] is None else "changed"))
@@ -221,8 +220,3 @@ def restore_written(entry: Mapping[str, Any]) -> None:
         if file["sha1"] is not None:
             backup = entry["backups"][name]
             restore_backup(Path(file["path"]), Path(backup) if backup else None)
-
-
-def _sha1(path: Path) -> str:
-    """The sha1 of a file's bytes."""
-    return hashlib.sha1(path.read_bytes()).hexdigest()

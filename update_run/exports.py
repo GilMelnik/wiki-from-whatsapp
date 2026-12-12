@@ -20,7 +20,6 @@ again with the current tool).
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -51,15 +50,6 @@ def load_export(path: Path) -> list[Message]:
         if not isinstance(message, dict) or not {"id", "date", "time"} <= message.keys():
             raise ValueError(f"{path}: message {index} has no id / date / time")
     return messages
-
-
-def file_fingerprint(path: Path) -> str:
-    """sha1 of the file's bytes (the export's identity in the state and the report)."""
-    digest = hashlib.sha1()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def message_time(message: Message) -> datetime:

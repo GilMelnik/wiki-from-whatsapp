@@ -45,7 +45,6 @@ from update_run.exports import (
     NotAContinuation,
     check_continuation,
     compare_exports,
-    file_fingerprint,
     load_export,
     merged_input,
     message_time,
@@ -64,7 +63,7 @@ from utils.paths import (
     UPDATE_STATE_PATH,
     UPDATES_DIR,
 )
-from utils.reconcile import fingerprint
+from utils.reconcile import file_sha1, fingerprint
 from utils.split_chat_export import newest_export
 from utils.step_lease import LeaseHeld, StepLease
 
@@ -215,7 +214,7 @@ class UpdateDriver:
                              f"({len(messages)} messages)")
         if self.state.in_progress:
             update = self.state.current()
-            if export is not None and file_fingerprint(export) != update["export_sha1"]:
+            if export is not None and file_sha1(export) != update["export_sha1"]:
                 return Outcome(REFUSED, f"Update {update['stamp']} is still in progress; finish it "
                                         f"(`{COMMAND}`) before starting one with another export.")
             return None
@@ -261,7 +260,7 @@ class UpdateDriver:
             "missing_ids": list(diff.missing),
         }, files.new_messages)
         record = {"stamp": stamp, "export": str(files.export),
-                  "export_sha1": file_fingerprint(files.export),
+                  "export_sha1": file_sha1(files.export),
                   "new_messages": str(files.new_messages), "report": str(files.report),
                   "log": str(files.log), "counts": diff.counts(),
                   "drop_missing": options.drop_missing}
@@ -468,7 +467,7 @@ def _content(path: Path) -> Any:
     try:
         data = read_json_file(path)
     except (UnicodeDecodeError, ValueError):
-        return file_fingerprint(path)
+        return file_sha1(path)
     return {k: v for k, v in data.items() if k != "metadata"} if isinstance(data, dict) else data
 
 

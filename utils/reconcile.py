@@ -47,6 +47,15 @@ def fingerprint(value: Any) -> str:
     return hashlib.sha1(canonical.encode("utf-8")).hexdigest()
 
 
+def file_sha1(path: Path) -> str:
+    """The sha1 of the file's bytes (read in chunks: a chat export can be large)."""
+    digest = hashlib.sha1()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 @dataclass(frozen=True)
 class InputDiff:
     """Upstream item ids, split by what happened to each since the step's previous run."""
