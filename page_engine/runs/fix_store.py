@@ -1,9 +1,17 @@
-"""The owner's decisions on the fixes the update call proposed: accept, reject, undo the last
-accept (task 98, part D). The Outline tool of the review site calls these; no model is called.
+"""The owner's decisions on proposals: accept, reject, undo the last accept (task 98, part D;
+task 106). The Outline tool of the review site calls these; no model is called.
+
+There are two kinds of proposal, decided by ONE store (``FixStore``): the FIXES the update
+call proposed (``CONTENT``, this module) and the LANGUAGE EDITS step 10 proposed
+(``page_engine.runs.language_store.LANGUAGE_EDITS``). The store's code is the same for both:
+the locks, the check that the owner's screen is current, the choice of the proposals, the
+accept record and its undo. A kind (``Proposals``) says only what differs: where its
+proposals are in the fixes file, how one is checked and applied on the page as it stands
+(``Proposals.open``: a ``Decision``), and what is stored on the page after a decision.
 
 Every decision works on the files of a ``page_engine.runs.page_files.PageFiles`` (the section
 mover is one): it takes the cross-process locks of the files it may write (the pages, their
-edited copy, the fixes file) and works on the files as they are then:
+edited copy, the fixes file) and works on the files as they are then. For fixes:
 
 - ``accept(page_id, fix_ids)`` applies the fixes in order to the EFFECTIVE page (the owner's
   edited copy when there is one) after what needs no model (``fix.base_page``: the marks of
@@ -21,14 +29,16 @@ edited copy, the fixes file) and works on the files as they are then:
   page; a new claim that only rejected fixes accounted for is left out with the editor's reason
   (``fixes_file.finished_parts``). A page that left the plan, has no claims any more or is due
   for a full write stores nothing: its fixes are only marked rejected.
-- ``undo(accept_id)`` puts the pages' files of the LAST accept that is not undone back exactly
-  as they were before it, only when nothing changed them since and the page was not asked
-  again since, and sets its fixes back to proposed.
+- ``undo(accept_id)`` puts the pages' files of the LAST accept that is not undone (of either
+  kind) back exactly as they were before it, only when nothing changed them since and the page
+  was not asked again since (by an ask of the accept's kind), and sets its proposals back to
+  proposed.
 
-``fix_ids`` ``None``: every still-proposed fix of the page. ``digest``: the page's
-``page_digest`` as the owner's screen showed it; a decision whose page or fixes changed since
-is refused, so a decision made on an old screen is never applied to a changed page.
-``FixRefused`` (nothing written) says in English why a decision cannot be made (its base,
+``fix_ids`` ``None``: every still-proposed proposal of the page (a kind may hold some back:
+language edits with a warning are decided one by one, ``Proposals.held_back``). ``digest``: the
+page's ``page_digest`` as the owner's screen showed it; a decision whose page or proposals
+changed since is refused, so a decision made on an old screen is never applied to a changed
+page. ``FixRefused`` (nothing written) says in English why a decision cannot be made (its base,
 ``page_files.Refused``, when no page is written yet).
 """
 
@@ -41,6 +51,9 @@ from typing import Any
 from page_engine.fixes.fix import PageParts, base_page, checked
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
+    FIXES,
+    LANGUAGE,
+    MADE,
     PROPOSED,
     REJECTED,
     STATE_KEYS,
@@ -48,7 +61,9 @@ from page_engine.fixes.fixes_file import (
     finished_state,
     last_accept,
     latest_ask,
+    latest_of,
     page_fixes,
+    page_proposals,
     read_fixes,
     write_fixes,
 )
@@ -61,11 +76,12 @@ from page_engine.runs.page_files import (
     restore_written,
     write_pages,
 )
-from page_engine.runs.page_run import PageRun
-from page_engine.runs.planner import Job
 from utils.file_lock import file_locks
 from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z
+
+# How the messages name the proposals of each kind.
+PLURALS = {FIXES: "fixes", LANGUAGE: "language edits"}
 
 
 class FixRefused(Refused):
@@ -73,8 +89,8 @@ class FixRefused(Refused):
 
 
 def page_digest(page: Mapping[str, Any] | None, fixes: Sequence[Mapping[str, Any]]) -> str:
-    """A fingerprint of what a decision on a page's fixes rests on: the effective page's body,
-    points and left-out list, and each fix's id and status."""
+    """A fingerprint of what a decision on a page's proposals rests on: the effective page's
+    body, points and left-out list, and each proposal's id and status."""
     return fingerprint({
         "body": None if page is None else page["body_md"],
         "points": None if page is None else page.get("points"),
@@ -82,121 +98,80 @@ def page_digest(page: Mapping[str, Any] | None, fixes: Sequence[Mapping[str, Any
         "fixes": [[fix["id"], fix["status"]] for fix in fixes]})
 
 
-class FixStore:
-    """Decides fixes on ``files`` (``page_files.PageFiles``: the pages, the assignments, the
-    moves log and the fixes file)."""
+class Decision:
+    """Proposals of one page applied one after another on the page as it stands."""
 
-    def __init__(self, files: PageFiles) -> None:
-        self.files = files
-        self.path = files.fixes
-        self.logger = files.logger
+    def take(self, proposal: dict[str, Any]) -> str:
+        """Apply ``proposal`` when it can be accepted; returns why not (``""``: applied)."""
+        raise NotImplementedError
+
+    def store(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Write the page with what was taken (``payload``: the fixes file, its proposals
+        decided); returns ``finished`` and the ``record`` (backups and written files) an undo
+        needs."""
+        raise NotImplementedError
+
+
+class Proposals:
+    """One kind of proposal (see the module docstring); ``name``: its key in the fixes file,
+    ``one``: one of them in words. This one: the fixes."""
+
+    name = FIXES
+    one = "fix"
 
     @property
-    def locked(self) -> tuple[Path, ...]:
-        """The files a decision may write, each locked while it is made."""
-        return (self.files.pages.original, self.files.pages.edited, self.path)
+    def plural(self) -> str:
+        return PLURALS[self.name]
 
-    def _chosen(self, payload: dict[str, Any], page_id: str, fix_ids: Sequence[str] | None
-                ) -> list[dict[str, Any]]:
-        fixes = page_fixes(payload, page_id)
-        if not fixes:
-            raise FixRefused(f"The page {page_id} has no fixes.")
-        if fix_ids is None:
-            waiting = [fix for fix in fixes if fix["status"] == PROPOSED]
-            if not waiting:
-                raise FixRefused(f"No fix of the page {page_id} waits for a decision.")
-            return waiting
-        by_id = {fix["id"]: fix for fix in fixes}
-        unknown = [fix_id for fix_id in fix_ids if fix_id not in by_id]
-        if unknown:
-            raise FixRefused(f"The page {page_id} has no fixes {', '.join(unknown)}.")
-        decided = [fix_id for fix_id in fix_ids if by_id[fix_id]["status"] != PROPOSED]
-        if decided:
-            raise FixRefused(f"These fixes are already decided: {', '.join(decided)}.")
-        return [by_id[fix_id] for fix_id in fix_ids]
+    def held_back(self, waiting: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The still-proposed proposals "accept all" leaves for the owner (none)."""
+        return []
 
-    @staticmethod
-    def _check(wiki: Wiki, payload: Mapping[str, Any], page_id: str, digest: str | None) -> None:
-        if digest is not None and digest != page_digest(wiki.page(page_id),
-                                                       page_fixes(payload, page_id)):
-            raise FixRefused(f"The page {page_id} or its fixes changed since this screen was "
-                             "loaded: look at them again.")
+    def open(self, files: PageFiles, wiki: Wiki, payload: dict[str, Any],
+             page_id: str) -> Decision:
+        """The page as it stands, to take proposals on (``FixRefused``: it has no text)."""
+        return ContentDecision(files, wiki, page_id)
 
-    def _page(self, wiki: Wiki, page_id: str) -> tuple[PageRun, Job]:
-        run, jobs = self.files.runner(wiki, wiki.corpus)
+    def rejected(self, files: PageFiles, wiki: Wiki, payload: dict[str, Any], page_id: str,
+                 chosen: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        """Store what rejecting ``chosen`` (marked rejected in ``payload``) changes on the
+        page; returns ``finished``."""
+        job = files.runner(wiki, wiki.corpus)[1].get(page_id)
+        if job is None or job.source is None:
+            # the page left the plan, has no claims or is due for a full write: no text of
+            # it to store, its fixes are only decided
+            return {"finished": True}
+        if any(fix["status"] == PROPOSED for fix in page_fixes(payload, page_id)):
+            return {"finished": False}
+        finished = ContentDecision(files, wiki, page_id).store(payload)
+        finished.pop("record")
+        return finished
+
+
+class ContentDecision(Decision):
+    """Fixes applied to the page after what needs no model (``fix.base_page``)."""
+
+    def __init__(self, files: PageFiles, wiki: Wiki, page_id: str) -> None:
+        self.files = files
+        self.wiki = wiki
+        self.run, jobs = files.runner(wiki, wiki.corpus)
         job = jobs.get(page_id)
         if job is None or job.source is None:
             raise FixRefused(f"The page {page_id} has no text or no claims now.")
-        return run, job
+        self.job = job
+        self.parts: PageParts = base_page(current_text(job.source), job.context).page
 
-    def accept(self, page_id: str, fix_ids: Sequence[str] | None = None,
-               digest: str | None = None) -> dict[str, Any]:
-        """Accept fixes (see the module docstring); returns ``{accepted, refused: {fix id:
-        why}, accept: the accept's id or None, finished}``."""
-        with file_locks(*self.locked):
-            wiki = self.files.load()
-            payload = read_fixes(self.path)
-            self._check(wiki, payload, page_id, digest)
-            chosen = self._chosen(payload, page_id, fix_ids)
-            run, job = self._page(wiki, page_id)
-            parts = base_page(current_text(job.source), job.context).page
-            accepted, refused = [], {}
-            for fix in chosen:
-                result = checked(parts, fix, job.context, wiki.corpus.plan)
-                if result.acceptable:
-                    parts = result.after
-                    accepted.append(fix)
-                else:
-                    refused[fix["id"]] = result.problem
-            if not accepted:
-                return {"accepted": [], "refused": refused, "accept": None, "finished": False}
-            now = utc_now_z()
-            for fix in accepted:
-                fix.update(status=ACCEPTED, decided_at=now)
-            finished = self._store(wiki, payload, run, job, parts)
-            ask = latest_ask(payload, page_id)
-            entry = {"id": len(payload["accepts"]) + 1, "at": now, "page_id": page_id,
-                     "ask": ask["ask"] if ask else None,
-                     "fixes": [fix["id"] for fix in accepted], **finished.pop("record")}
-            payload["accepts"].append(entry)
-            write_fixes(self.path, payload)
-        ids = entry["fixes"]
-        self.logger.info(f"Accepted fixes {ids} of {page_id} (accept {entry['id']}); not "
-                         f"applied: {refused}; backups {entry['backups']}")
-        return {"accepted": ids, "refused": refused, "accept": entry["id"], **finished}
+    def take(self, proposal: dict[str, Any]) -> str:
+        result = checked(self.parts, proposal, self.job.context, self.wiki.corpus.plan)
+        if result.acceptable:
+            self.parts = result.after
+        return result.problem
 
-    def reject(self, page_id: str, fix_ids: Sequence[str] | None = None,
-               digest: str | None = None) -> dict[str, Any]:
-        """Reject fixes (see the module docstring); returns ``{rejected, finished}``."""
-        with file_locks(*self.locked):
-            wiki = self.files.load()
-            payload = read_fixes(self.path)
-            self._check(wiki, payload, page_id, digest)
-            chosen = self._chosen(payload, page_id, fix_ids)
-            now = utc_now_z()
-            for fix in chosen:
-                fix.update(status=REJECTED, decided_at=now)
-            finished = {"finished": False}
-            job = self.files.runner(wiki, wiki.corpus)[1].get(page_id)
-            if job is None or job.source is None:
-                # the page left the plan, has no claims or is due for a full write: no text of
-                # it to store, its fixes are only decided
-                finished = {"finished": True}
-            elif not any(fix["status"] == PROPOSED for fix in page_fixes(payload, page_id)):
-                run, job = self._page(wiki, page_id)
-                finished = self._store(wiki, payload, run, job,
-                                       base_page(current_text(job.source), job.context).page)
-                finished.pop("record")
-            write_fixes(self.path, payload)
-        self.logger.info(f"Rejected fixes {[fix['id'] for fix in chosen]} of {page_id}")
-        return {"rejected": [fix["id"] for fix in chosen], **finished}
-
-    def _store(self, wiki: Wiki, payload: dict[str, Any], run: PageRun, job: Job,
-               parts: PageParts) -> dict[str, Any]:
-        """Write the page with ``parts``: with its stored state advanced by what its latest ask
-        covered (``fixes_file.finished_state``) when no fix of that ask is proposed any more,
-        else with its stored state as it is. Returns ``finished`` and the ``record`` (backups
-        and written files) an undo needs."""
+    def store(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Write the page with its parts: with its stored state advanced by what its latest
+        ask covered (``fixes_file.finished_state``) when no fix of that ask is proposed any
+        more, else with its stored state as it is."""
+        job, parts, wiki = self.job, self.parts, self.wiki
         page_id = job.page_id
         ask = latest_ask(payload, page_id)
         fixes = [fix for fix in page_fixes(payload, page_id) if ask and fix["ask"] == ask["ask"]]
@@ -208,13 +183,122 @@ class FixStore:
             state = finished_state(state, job.state, ask, parts, job.context)
         record = {"ask": ask["ask"] if ask else None, "finished": finished,
                   "accepted": [fix["id"] for fix in fixes if fix["status"] == ACCEPTED]}
-        item, stored_state = run.fixed(job, parts, state, record)
+        item, stored_state = self.run.fixed(job, parts, state, record)
         backups, written = write_pages(wiki, self.files.pages, {page_id: item},
                                        {page_id: stored_state})
         return {"finished": finished,
                 "record": {"backups": {name: str(path) if path else None
                                        for name, path in backups.items()},
                            "written": written}}
+
+
+CONTENT = Proposals()
+
+
+class FixStore:
+    """Decides proposals of ``kind`` (default: the fixes) on ``files``
+    (``page_files.PageFiles``: the pages, the assignments, the moves log and the fixes
+    file)."""
+
+    def __init__(self, files: PageFiles, kind: Proposals = CONTENT) -> None:
+        self.files = files
+        self.kind = kind
+        self.path = files.fixes
+        self.logger = files.logger
+
+    @property
+    def locked(self) -> tuple[Path, ...]:
+        """The files a decision may write, each locked while it is made."""
+        return (self.files.pages.original, self.files.pages.edited, self.path)
+
+    def _chosen(self, payload: dict[str, Any], page_id: str, fix_ids: Sequence[str] | None,
+                held: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
+        kind = self.kind
+        fixes = page_proposals(payload, page_id, kind.name)
+        if not fixes:
+            raise FixRefused(f"The page {page_id} has no {kind.plural}.")
+        if fix_ids is None:
+            kept = {fix["id"] for fix in held}
+            waiting = [fix for fix in fixes if fix["status"] == PROPOSED and fix["id"] not in kept]
+            if not waiting:
+                raise FixRefused(f"No {kind.one} of the page {page_id} waits for a decision"
+                                 + (" (those with a warning are decided one by one)."
+                                    if held else "."))
+            return waiting
+        by_id = {fix["id"]: fix for fix in fixes}
+        unknown = [fix_id for fix_id in fix_ids if fix_id not in by_id]
+        if unknown:
+            raise FixRefused(f"The page {page_id} has no {kind.plural} {', '.join(unknown)}.")
+        decided = [fix_id for fix_id in fix_ids if by_id[fix_id]["status"] != PROPOSED]
+        if decided:
+            raise FixRefused(f"These {kind.plural} are already decided: {', '.join(decided)}.")
+        return [by_id[fix_id] for fix_id in fix_ids]
+
+    def _check(self, wiki: Wiki, payload: Mapping[str, Any], page_id: str,
+               digest: str | None) -> None:
+        proposals = page_proposals(payload, page_id, self.kind.name)
+        if digest is not None and digest != page_digest(wiki.page(page_id), proposals):
+            raise FixRefused(f"The page {page_id} or its {self.kind.plural} changed since this "
+                             "screen was loaded: look at them again.")
+
+    def accept(self, page_id: str, fix_ids: Sequence[str] | None = None,
+               digest: str | None = None) -> dict[str, Any]:
+        """Accept proposals (see the module docstring); returns ``{accepted, refused:
+        {id: why}, accept: the accept's id or None, finished}`` (language edits: and ``left``,
+        the ids "accept all" held back)."""
+        kind = self.kind
+        with file_locks(*self.locked):
+            wiki = self.files.load()
+            payload = read_fixes(self.path)
+            self._check(wiki, payload, page_id, digest)
+            waiting = [proposal for proposal in page_proposals(payload, page_id, kind.name)
+                       if proposal["status"] == PROPOSED]
+            held = kind.held_back(waiting) if fix_ids is None else []
+            chosen = self._chosen(payload, page_id, fix_ids, held)
+            left = {"left": [proposal["id"] for proposal in held]} if kind.name != FIXES else {}
+            decision = kind.open(self.files, wiki, payload, page_id)
+            accepted, refused = [], {}
+            for fix in chosen:
+                problem = decision.take(fix)
+                if problem:
+                    refused[fix["id"]] = problem
+                else:
+                    accepted.append(fix)
+            if not accepted:
+                return {"accepted": [], "refused": refused, "accept": None, "finished": False,
+                        **left}
+            now = utc_now_z()
+            for fix in accepted:
+                fix.update(status=ACCEPTED, decided_at=now)
+            finished = decision.store(payload)
+            ask = latest_of(payload, page_id, kind.name)
+            entry = {"id": len(payload["accepts"]) + 1, "at": now, "page_id": page_id,
+                     "ask": ask["ask"] if ask else None,
+                     "fixes": [fix["id"] for fix in accepted], **finished.pop("record"),
+                     **({"kind": kind.name} if kind.name != FIXES else {})}
+            payload["accepts"].append(entry)
+            write_fixes(self.path, payload)
+        ids = entry["fixes"]
+        self.logger.info(f"Accepted {kind.plural} {ids} of {page_id} (accept {entry['id']}); "
+                         f"not applied: {refused}; backups {entry['backups']}")
+        return {"accepted": ids, "refused": refused, "accept": entry["id"], **finished, **left}
+
+    def reject(self, page_id: str, fix_ids: Sequence[str] | None = None,
+               digest: str | None = None) -> dict[str, Any]:
+        """Reject proposals (see the module docstring); returns ``{rejected, finished}``."""
+        with file_locks(*self.locked):
+            wiki = self.files.load()
+            payload = read_fixes(self.path)
+            self._check(wiki, payload, page_id, digest)
+            chosen = self._chosen(payload, page_id, fix_ids)
+            now = utc_now_z()
+            for fix in chosen:
+                fix.update(status=REJECTED, decided_at=now)
+            finished = self.kind.rejected(self.files, wiki, payload, page_id, chosen)
+            write_fixes(self.path, payload)
+        self.logger.info(f"Rejected {self.kind.plural} {[fix['id'] for fix in chosen]} of "
+                         f"{page_id}")
+        return {"rejected": [fix["id"] for fix in chosen], **finished}
 
     def undo(self, accept_id: int) -> dict[str, Any]:
         """Undo the accept ``accept_id`` (see the module docstring); returns its record."""
@@ -225,20 +309,22 @@ class FixStore:
                 raise FixRefused("Only the last accept that is not undone can be undone"
                                  + (f" (accept {entry['id']} of {entry['at']})." if entry
                                     else "; there is none."))
-            ask = latest_ask(payload, entry["page_id"])
+            kind, page_id = entry.get("kind", FIXES), entry["page_id"]
+            ask = latest_of(payload, page_id, kind)
             if entry.get("ask") is not None and ask is not None and ask["ask"] != entry["ask"]:
-                raise FixRefused(f"The page {entry['page_id']} was asked again since the accept "
-                                 "(its fixes are newer), so the accept cannot be undone.")
+                raise FixRefused(f"The page {page_id} was asked again since the accept (its "
+                                 f"{PLURALS[kind]} are newer), so the accept cannot be undone.")
             changed = changed_since(entry)
             if changed:
                 raise FixRefused(f"{changed} since the accept, so it cannot be undone; its "
                                  f"backups are listed in {Path(self.path).name}.")
             restore_written(entry)
-            for fix in page_fixes(payload, entry["page_id"]):
+            for fix in page_proposals(payload, page_id, kind):
                 if fix["id"] in entry["fixes"]:
                     fix.update(status=PROPOSED, decided_at=None)
+                    fix.pop(MADE, None)
             entry["undone"] = utc_now_z()
             write_fixes(self.path, payload)
-        self.logger.info(f"Undid accept {accept_id}: fixes {entry['fixes']} of "
-                         f"{entry['page_id']} are proposed again")
+        self.logger.info(f"Undid accept {accept_id}: {PLURALS[kind]} {entry['fixes']} of "
+                         f"{page_id} are proposed again")
         return entry
