@@ -50,7 +50,8 @@ short id), and
   no call: code's changes are stored as for a waiting page (``code_only``);
 - a page that left the plan, or has no claims any more, is dropped.
 The step does not proofread: the Hebrew language edit runs after the placement check and the
-owner's moves (``step_10_proofread.run``) and writes into the EDITED file. A page stored after
+owner's moves (``step_10_proofread.run``: it proposes edits the owner accepts into the EDITED
+file). A page stored after
 fixes carries its ``language_edits`` record over, so only the sentences that changed are
 proofread on the next pass; a page written in full drops it (all its text is new).
 Proofreading changes no fingerprint: it never makes a page due here.

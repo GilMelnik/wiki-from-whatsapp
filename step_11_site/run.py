@@ -65,11 +65,12 @@ from typing import Any
 
 import yaml
 
+from page_engine.fixes.language import PROOFREAD_CONFIG
 from page_engine.model.inputs import load_entity_names
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import withheld_ids
 from step_6_plan.hebrew_first import fails, latin_first
-from step_10_proofread.proofreader import PROOFREAD_CONFIG, sentence_split
+from step_10_proofread.proofreader import sentence_split
 from step_11_site import agent_hook, heading_hook, hebrew_search
 from step_11_site.agent_pages import AgentPages
 from step_11_site.anchor_writer import AnchorWriter

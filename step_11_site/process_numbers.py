@@ -27,8 +27,9 @@ The counts:
 - ``fixes_proposed`` / ``fixes_accepted``: the fixes the update call proposed for written
   pages (every fix any ask returned, also those dropped when the page was asked again) and the
   ones the owner accepted (the fixes file, ``PAGE_FIXES_PATH``; no file: none);
-- ``proofread_changes``: the replacements step 10 applied, summed over the pages' last pass
-  (``language_edits.applied``); the pass's record must exist, else proofreading never ran;
+- ``proofread_changes``: the language edits the owner accepted (step 10 proposes them, task
+  106), summed over the pages, each since its last step-10 pass (``language_edits.applied``);
+  the pass's record must exist, else proofreading never ran;
 - ``entity_tags``: the tag pages of named things; not in a file: step 11 counts them while it
   builds (``ProcessNumbers.with_counts``).
 

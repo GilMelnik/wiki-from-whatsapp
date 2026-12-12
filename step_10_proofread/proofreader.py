@@ -1,68 +1,50 @@
-"""The Hebrew language edit: the editor's call and the rules code applies its answer by.
+"""The Hebrew language edit: the editor's call, and the edits of its answer kept as proposals.
 
 Run by ``step_10_proofread.run`` after the placement check and the owner's moves, on the text
 that was never proofread. The stage ``proofread`` (config section ``proofread``: ``enabled``,
 ``stage``, ``max_output_tokens``) reads one page body as a Hebrew language editor (``SYSTEM``,
 ``SCHEMA``: the prompt tested on two pages, 2026-11-13) and answers with a list of replacements
-``{old, new, kind, why}``. Code applies an edit, in the model's order, only when ALL of these
-hold; an edit that fails one is dropped and counted under its reason (the keys of
-``dropped``), and the page is never failed for it:
+``{old, new, kind, why}``. Nothing is applied (task 106): code KEEPS the edits of the answer
+that pass the rules of ``page_engine.fixes.language`` (``kept_edits``: in the model's order, one
+after another, each also made alone on the page as it is; one that fails a rule is dropped and
+counted under its reason, the keys of ``dropped``; the page is never failed for it), and the
+owner accepts or rejects each kept edit in the review tool's Outline (``page_engine.runs.
+language_store``).
 
-- ``malformed``: ``old`` and ``new`` are text (and ``kind``, ``why``);
-- ``no_change``: ``old != new``;
-- ``not_unique``: ``old`` occurs exactly once in the body as it stands when the edit is applied;
-- ``fixed_changed``: reference marks ``[^…]``, link targets (``[[target|`` / ``[[target]]``)
-  and digit runs are the same multiset in ``old`` and ``new``, and in the whole body before
-  and after (an ``old`` that cuts a link or a mark in two cannot change it either);
-- ``overlap``: it does not touch the text of an edit already applied;
-- ``frozen``: it does not touch a sentence that was proofread before (``AnswerRules.frozen``:
-  those sentences stay byte-identical, so text the editor already read does not drift), and
-  every such sentence is still a sentence afterwards.
-
-Then the page must still pass the checks that accepted it (``checks.problems`` with the same
-rules): a problem the edits brought in (``checks.new_problems``: a problem whose list only shrank
-is not new) sends the body back to what it was, the applied edits counted as ``reverted`` and
-the problems listed.
-
-A page's ``language_edits`` record describes its last pass: ``{model, applied: [{old, new,
-kind, why}], dropped: {reason: count}, sentences}`` (+ ``reverted: [problem]``), where
-``sentences`` holds the fingerprints of every sentence of the body after the pass: the text
-that has been through the editor (``sentence_split``). A page whose edits were reverted is
-recorded the same way, with no edit applied, so it is not paid for again. When the call gave
-no usable answer (an API error, a refusal, a truncated or unparseable answer) the outcome is
-``{model, failed}`` and the body is unchanged: the caller stores nothing for the page, so the
-next pass sends it again.
+A page's outcome is its PROPOSALS (each kept edit with its ``warning``, ``language.
+number_warning``, and ``sentences``: the fingerprints of the sentences its ``old`` stands in)
+and its ``language_edits`` record ``{model, applied: [], dropped: {reason: count},
+sentences}``, where ``sentences`` holds the fingerprints of every sentence of the body that no
+kept edit touches: the text that has been through the editor (``sentence_split``). The
+sentences a kept edit touches are pending until the owner decides it; ``applied`` grows with
+each edit the owner accepts. When the call gave no usable answer (an API error, a refusal, a
+truncated or unparseable answer) the outcome is ``{model, failed}``: the caller stores nothing
+for the page, so the next pass sends it again.
 """
 
 from __future__ import annotations
 
 import logging
-import re
-from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import anthropic
 
-from page_engine.model.checks import (
-    SENTENCES,
-    AnswerRules,
-    new_problems,
-    problems,
-    rules_for,
-    sentence_spans,
-    sentences,
+from page_engine.fixes.language import (
+    LanguageCheck,
+    kept_edits,
+    page_check,
+    read_sentences,
+    sentence_prints,
+    touched,
 )
-from page_engine.model.edits import Located, RunningBody, spliced, touches
+from page_engine.model.checks import SENTENCES, sentences
 from page_engine.model.inputs import PageContext
 from page_engine.model.rules import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
-from utils.config import section
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.reconcile import fingerprint
-
-PROOFREAD_CONFIG = section("proofread")
 
 SYSTEM = """You are a senior Hebrew language editor (עורך לשון) at an Israeli publisher. \
 You edit one article of a Hebrew community wiki about surrogacy for gay men. The article \
@@ -112,10 +94,6 @@ SCHEMA = {
         "required": ["old", "new", "kind", "why"], "additionalProperties": False}}},
     "required": ["edits"], "additionalProperties": False}
 
-MALFORMED, NO_CHANGE, NOT_UNIQUE = "malformed", "no_change", "not_unique"
-FIXED_CHANGED, OVERLAP, FROZEN, REVERTED = "fixed_changed", "overlap", "frozen", "reverted"
-_EDIT_KEYS = ("old", "new", "kind", "why")
-_FIXED = re.compile(r"\[\^[^\]]+\]|\[\[[^|\]]+(?:\||\]\])|\d+")
 NO_ANSWER = "no usable answer (the call failed, was refused or was cut off; see the LLM log)"
 
 
@@ -129,91 +107,24 @@ def prompt_chars(body_chars: int) -> int:
 
 
 @dataclass(frozen=True)
-class Edited:
-    """``apply_edits``' result: the body, the edits applied and the dropped ones by reason."""
-
-    body: str
-    applied: list[dict[str, str]]
-    dropped: Counter[str]
-
-
-def _fixed(text: str) -> Counter[str]:
-    return Counter(_FIXED.findall(text))
-
-
-def _frozen(body: str, frozen: frozenset[str]) -> tuple[list[tuple[int, int]], Counter[str]]:
-    """The spans of ``body``'s kept sentences, and how often each kept sentence occurs."""
-    spans = [(start, end) for start, end in sentence_spans(body) if body[start:end] in frozen]
-    return spans, Counter(body[start:end] for start, end in spans)
-
-
-def _placed(running: RunningBody, edit: Any, frozen: frozenset[str]) -> Located | str:
-    """``edit`` located in the body as it stands, or why it cannot be applied (see the module
-    docstring)."""
-    if not isinstance(edit, Mapping) or not all(isinstance(edit.get(k), str) for k in _EDIT_KEYS):
-        return MALFORMED
-    if edit["old"] == edit["new"]:
-        return NO_CHANGE
-    place = running.locate(edit)
-    if place is None:
-        return NOT_UNIQUE
-    body = running.body
-    after = spliced(body, [place])
-    if _fixed(edit["old"]) != _fixed(edit["new"]) or _fixed(body) != _fixed(after):
-        return FIXED_CHANGED
-    if running.touches_applied(place):
-        return OVERLAP
-    spans, kept = _frozen(body, frozen)
-    if (any(touches(place.start, place.end, span) for span in spans)
-            or _frozen(after, frozen)[1] != kept):
-        return FROZEN
-    return place
-
-
-def apply_edits(body: str, edits: Sequence[Any], frozen: Collection[str] = ()) -> Edited:
-    """``body`` with every safe edit applied, in order (one after another,
-    ``page_engine.model.edits.RunningBody``; see the module docstring)."""
-    kept = frozenset(frozen)
-    running = RunningBody(body)
-    applied: list[dict[str, str]] = []
-    dropped: Counter[str] = Counter()
-    for edit in edits:
-        place = _placed(running, edit, kept)
-        if isinstance(place, str):
-            dropped[place] += 1
-            continue
-        running.apply(place)
-        applied.append({key: edit[key] for key in _EDIT_KEYS})
-    return Edited(running.body, applied, dropped)
-
-
-@dataclass(frozen=True)
 class ProofreadJob:
-    """One page to proofread: its text as the checks read it (``body``, ``points``,
-    ``left_out``) and the rules it is held to (``rules.frozen``: never edited)."""
+    """One page to proofread: the page as its edits are checked on (``check``: its body,
+    points and left-out list, and the rules it is held to, ``rules.frozen``: never edited)."""
 
     page_id: str
-    answer: Mapping[str, Any]
-    rules: AnswerRules
+    check: LanguageCheck
 
 
-def proofread_job(context: PageContext, plan: Mapping[str, Any], answer: Mapping[str, Any],
-                  frozen: Collection[str] = ()) -> ProofreadJob:
-    """The job of a page whose stored text is ``answer`` (``body``, ``points``,
-    ``left_out``); ``frozen``: its sentences that were proofread before."""
-    rules = rules_for(context.page_id, context.records, plan, required=context.required_ids(),
-                      frozen=frozen, withheld=context.withheld)
-    return ProofreadJob(context.page_id, answer, rules)
-
-
-def sentence_fingerprints(body: str) -> list[str]:
-    """The fingerprints of ``body``'s sentences, sorted, each once."""
-    return sorted({fingerprint(sentence) for sentence in sentences(body)})
+def proofread_job(page: Mapping[str, Any], context: PageContext,
+                  plan: Mapping[str, Any]) -> ProofreadJob:
+    """The job of a stored page (``language.page_check``: its proofread sentences frozen)."""
+    return ProofreadJob(context.page_id, page_check(page, context, plan))
 
 
 def sentence_split(page: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     """``(proofread, never proofread)``: the sentences of the page's body that have been
-    through the editor (by its ``language_edits`` record) and those that never were."""
+    through the editor (by its ``language_edits`` record) and those that never were (a
+    sentence an edit still waits on is one of these)."""
     seen = set((page.get("language_edits") or {}).get(SENTENCES) or ())
     done, new = [], []
     for sentence in sentences(page["body_md"]):
@@ -223,9 +134,9 @@ def sentence_split(page: Mapping[str, Any]) -> tuple[list[str], list[str]]:
 
 @dataclass(frozen=True)
 class Proofread:
-    """One page's outcome: the body to store and its ``language_edits`` record."""
+    """One page's outcome: the edits it proposes and its ``language_edits`` record."""
 
-    body: str
+    proposals: list[dict[str, Any]]
     language_edits: dict[str, Any]
 
     @property
@@ -243,10 +154,10 @@ class Proofreader:
         self.batch = batch
 
     def run(self, jobs: Sequence[ProofreadJob]) -> dict[str, Proofread]:
-        """``{page_id: Proofread}`` for every job (a failed call keeps the job's body)."""
+        """``{page_id: Proofread}`` for every job."""
         if not jobs:
             return {}
-        requests = [BatchRequest(job.page_id, SYSTEM, user_message(job.answer["body"]),
+        requests = [BatchRequest(job.page_id, SYSTEM, user_message(job.check.body),
                                  task=f"proofread:{job.page_id}", response_schema=SCHEMA)
                     for job in jobs]
         self.logger.info(f"Proofreading {len(jobs)} pages ({self.llm.model})")
@@ -259,24 +170,20 @@ class Proofreader:
         return {job.page_id: self._outcome(job, answers.get(job.page_id), error) for job in jobs}
 
     def _outcome(self, job: ProofreadJob, answer: Any, error: str) -> Proofread:
-        body, model = job.answer["body"], self.llm.model
+        model = self.llm.model
         if not isinstance(answer, dict) or not isinstance(answer.get("edits"), list):
             why = error if answer is None else f"the answer has no edits list: {str(answer)[:200]}"
-            self.logger.error(f"proofread:{job.page_id}: {why}; the body stays as it is and "
-                              "the page is sent again on the next pass")
-            return Proofread(body, {"model": model, "failed": why})
-        edited = apply_edits(body, answer["edits"], job.rules.frozen)
-        record = {"model": model, "applied": edited.applied, "dropped": dict(edited.dropped),
-                  SENTENCES: sentence_fingerprints(edited.body)}
-        if edited.applied:
-            new = new_problems(problems(job.answer, job.rules),
-                               problems({**job.answer, "body": edited.body}, job.rules))
-            if new:
-                self.logger.warning(f"proofread:{job.page_id}: the edits broke a check the page "
-                                    f"passed; the body stays as it was: {new}")
-                dropped = {**edited.dropped, REVERTED: len(edited.applied)}
-                return Proofread(body, {"model": model, "applied": [], "dropped": dropped,
-                                        "reverted": new, SENTENCES: sentence_fingerprints(body)})
-        self.logger.info(f"proofread:{job.page_id}: {len(edited.applied)} edits applied, dropped "
-                         f"{dict(edited.dropped)}")
-        return Proofread(edited.body, record)
+            self.logger.error(f"proofread:{job.page_id}: {why}; nothing is stored and the page "
+                              "is sent again on the next pass")
+            return Proofread([], {"model": model, "failed": why})
+        kept, dropped = kept_edits(job.check, answer["edits"])
+        body = job.check.body
+        proposals = [{**edit.edit, "warning": edit.warning,
+                      "sentences": sentence_prints(body, touched(body, edit.place.start,
+                                                                 edit.place.end))}
+                     for edit in kept]
+        record = {"model": model, "applied": [], "dropped": dict(dropped),
+                  SENTENCES: read_sentences(body, [edit.place for edit in kept])}
+        self.logger.info(f"proofread:{job.page_id}: {len(kept)} edits proposed, dropped "
+                         f"{dict(dropped)}")
+        return Proofread(proposals, record)
