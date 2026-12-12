@@ -23,7 +23,7 @@ from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any
 
-from page_engine.runs.fix_store import FixStore
+from page_engine.runs.fix_store import CONTENT, FixStore, Proposals
 from step_3_extract.short_ids import SHORT_ID_HASH_CHARS, SHORT_ID_PREFIX
 from step_5_same_complaint.claim_records import Record, load_claim_records
 from step_8_write_pages.run import run
@@ -245,12 +245,13 @@ class PagesWorkspace:
     def write_edited(self, payload: dict[str, Any]) -> None:
         write_json_file(payload, self.artifact.edited)
 
-    def fix_store(self) -> FixStore:
-        """The owner's decisions on the fixes, on this workspace's files."""
+    def fix_store(self, kind: Proposals = CONTENT) -> FixStore:
+        """The owner's decisions on the fixes (or the proposals of ``kind``), on this
+        workspace's files."""
         return FixStore(SectionMover(
             pages=self.artifact, sources=self.sources, plan_path=self.plan_path,
             assignments=Artifact(self.assignments_path, self.root / "assignments_edited.json"),
-            model=FakeWriter().model, moves=self.moves_path, fixes=self.fixes_path))
+            model=FakeWriter().model, moves=self.moves_path, fixes=self.fixes_path), kind)
 
     def run(self, llm: FakeWriter | None = None, update_llm: FakeWriter | None = None,
             **kwargs: Any) -> dict[str, Any]:

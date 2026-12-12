@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from page_engine.fixes.fix import PageParts, checked
+from page_engine.fixes.language import LanguageCheck
 from page_engine.model.checks import AnswerRules, problems, repair, sentences
 from page_engine.model.inputs import Corpus, PageContext
 from step_8_write_pages.second_ask import EDITS_SCHEMA
@@ -133,20 +134,28 @@ def test_the_second_ask_names_a_failing_heading(agencies: Any) -> None:
 PROOFREAD = (f"פתיח.[^{A}]\n\n## Wise ראשון\n\n## Revolut שני\n\nמשפט על העמלה.[^{B}]\n")
 
 
+def _job(body: str) -> ProofreadJob:
+    return ProofreadJob("p", LanguageCheck(_answer(body), _rules()))
+
+
 def _proofread(body: str, edits: list[tuple[str, str]]) -> Any:
     fake = FakeProofreader(lambda page_id, text: [
         {"old": old, "new": new, "kind": "language", "why": "synthetic"} for old, new in edits])
-    return Proofreader(fake, LOGGER).run([ProofreadJob("p", _answer(body), _rules())])["p"]
+    return Proofreader(fake, LOGGER).run([_job(body)])["p"]
 
 
-def test_an_edit_that_makes_a_sentence_open_with_latin_is_not_applied() -> None:
-    outcome = _proofread(PROOFREAD, [("משפט על העמלה.", "Wise משפט על העמלה.")])
-    assert outcome.body == PROOFREAD and outcome.language_edits["dropped"] == {"reverted": 1}
-    assert outcome.language_edits["reverted"] == [
+def test_an_edit_that_makes_a_sentence_open_with_latin_is_not_proposed() -> None:
+    latin = ("משפט על העמלה.", "Wise משפט על העמלה.")
+    outcome = _proofread(PROOFREAD, [latin])
+    assert outcome.proposals == [] and outcome.language_edits["dropped"] == {"new_problems": 1}
+    alone = _job(PROOFREAD).check.alone({"old": latin[0], "new": latin[1], "kind": "language",
+                                         "why": "synthetic"})
+    assert alone.problems == [
         HEAD + "«Wise ראשון» (heading); «Revolut שני» (heading); "
         f"«Wise משפט על העמלה.[^{B}]» (sentence)"]
 
 
-def test_an_edit_that_repairs_one_of_two_failing_headings_is_applied() -> None:
-    outcome = _proofread(PROOFREAD, [("## Wise ראשון", "## השירות Wise")])
-    assert "## השירות Wise" in outcome.body and "reverted" not in outcome.language_edits
+def test_an_edit_that_repairs_one_of_two_failing_headings_is_proposed() -> None:
+    outcome = _proofread(PROOFREAD, [("## Wise ראשון", "## השירות Wise הראשון")])
+    assert [proposal["new"] for proposal in outcome.proposals] == ["## השירות Wise הראשון"]
+    assert outcome.language_edits["dropped"] == {}

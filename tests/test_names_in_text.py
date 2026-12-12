@@ -13,6 +13,7 @@ from page_engine.model.front_matter import page_entities
 from page_engine.model.inputs import PAGES_CONFIG, Corpus
 from page_engine.model.names_in_text import TextNames
 from page_engine.model.sections import LAST, Place
+from page_engine.runs.language_store import LANGUAGE_EDITS
 from step_10_proofread.run import run as proofread_run
 from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import make_plan
@@ -135,9 +136,11 @@ def test_a_language_edit_that_changes_the_names_changes_the_list(tmp_path: Path)
     edits = {"costs": [{"old": lead, "new": f"{lead} ועל Clinica Sol", "kind": "grammar",
                         "why": "reads better"}]}
     proofread_run(pages_artifact=ws.artifact, record_path=tmp_path / "proofread.json",
-                  sources=ws.sources, plan_path=ws.plan_path,
+                  sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                   assignments_path=ws.assignments_path,
                   llm=FakeProofreader(lambda page_id, body: edits.get(page_id, [])))
+    assert ws.pages(edited=True)["pages"]["costs"]["front_matter"]["entities"] == []  # proposed
+    ws.fix_store(LANGUAGE_EDITS).accept("costs")
     costs = ws.pages(edited=True)["pages"]["costs"]
     assert "ועל Clinica Sol" in costs["body_md"]
     assert costs["front_matter"]["entities"] == ["Clinica Sol"]
