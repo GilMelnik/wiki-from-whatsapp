@@ -1,4 +1,5 @@
-"""Many JSON requests to one stage: as one batch, or one sync call after the other."""
+"""Many JSON requests to one stage: as one batch, or one sync call after the other; and whether
+a stage's calls take the batch route (``batch_route``), decided with or without a client."""
 
 from __future__ import annotations
 
@@ -6,8 +7,17 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+from utils.config import LLM_CONFIG
 from utils.llm_client.client import LLMClient
 from utils.llm_client.models import BatchRequest
+from utils.llm_client.providers import PROVIDERS
+
+
+def batch_route(use_batch: bool, llm: LLMClient | None, stage: str) -> bool:
+    """``use_batch`` when ``llm`` has a batch API, or without a client (an estimate must not
+    need one) when the provider of ``stage`` has one."""
+    return use_batch and (llm.supports_batch() if llm is not None
+                          else PROVIDERS[LLM_CONFIG["stages"][stage]["provider"]].supports_batch)
 
 
 def ask_json(llm: LLMClient, requests: Sequence[BatchRequest], *, batch: bool,

@@ -50,7 +50,7 @@ from step_8_write_pages.run import WRITE_CONFIG
 from step_10_proofread.proofreader import PROOFREAD_CONFIG
 from utils.config import section
 from utils.llm_client.settings import CLASSIFIER_CONFIG
-from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
+from utils.model_prices import ESTIMATE_CONFIG, batch_price, stage_model, usd
 from utils.paths import (
     STEP_3,
     STEP_4,
@@ -187,13 +187,11 @@ class Estimator:
     def _pages(self, run: RunFunction, key: str) -> Estimate:
         result = run(estimate=True, count_tokens=self._counter)
         stages = {"write": WRITE_CONFIG["stage"], "update": PAGE_UPDATE_CONFIG["stage"]}
-        cost = sum(
+        cost = batch_price(sum(
             usd(stage_model(stages[row["mode"]]), row["input_tokens"],
                 ESTIMATE_CONFIG["output_tokens_per_call"][stages[row["mode"]]])
             for row in result["estimate"]
-        )
-        if result["batch"]:
-            cost *= ESTIMATE_CONFIG["batch_discount"]
+        ), result["batch"])
         modes, reasons = result["modes"], result.get("reasons") or {}
         return Estimate(
             key, len(result["estimate"]), cost,
@@ -223,9 +221,8 @@ class Estimator:
         tokens = sum(math.ceil(row["chars"] / self._hebrew_counter.chars_per_token)
                      for row in rows)
         cost = usd(stage_model(stage), tokens,
-                   len(rows) * ESTIMATE_CONFIG["output_tokens_per_call"][stage])
-        if result.get("batch"):
-            cost *= ESTIMATE_CONFIG["batch_discount"]
+                   len(rows) * ESTIMATE_CONFIG["output_tokens_per_call"][stage],
+                   batch=bool(result.get("batch")))
         waiting = len(result.get("waiting_for_fixes") or [])
         held = f"{waiting} pages wait for the owner's decisions on their fixes"
         what = (f"{len(rows)} pages hold text that was never proofread "

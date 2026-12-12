@@ -64,7 +64,7 @@ from utils.config import LLM_CONFIG
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
-from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
+from utils.model_prices import stage_model, usd
 from utils.paths import STEP_3, resolve_threads_path
 from utils.reconcile import fingerprint
 from utils.threads_io import load_export_index, load_threads, with_export
@@ -149,12 +149,11 @@ def estimate_calls(llm: LLMClient, requests: Sequence[tuple[BatchRequest, list[A
     tokens = sum(request_tokens(r) for r, _ in uncached)
     claims = sum(len(part) for _, part in uncached)
     model = stage_model(REPAIR_CONFIG["stage"])
-    discount = ESTIMATE_CONFIG["batch_discount"] if batch else 1.0
     outputs = [len(uncached) * ESTIMATE["output_tokens_per_call"][end]
                + claims * ESTIMATE["output_tokens_per_claim"][end] for end in ("low", "high")]
     return {"calls": len(uncached), "cached": len(requests) - len(uncached), "claims": claims,
             "input_tokens": tokens, "output_tokens": outputs,
-            "usd": [round(usd(model, tokens, out) * discount, 2) for out in outputs],
+            "usd": [round(usd(model, tokens, out, batch=batch), 2) for out in outputs],
             "model": model, "batch": batch}
 
 

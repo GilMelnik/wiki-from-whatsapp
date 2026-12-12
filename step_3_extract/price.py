@@ -34,7 +34,6 @@ def extract_price(
 
     cached = calls * int(ESTIMATE_CONFIG["extract_instruction_tokens"])
     output = math.ceil(conversation_tokens * ESTIMATE_CONFIG["extract_output_ratio"])
-    cost = usd(model, prompt_tokens + cached * ESTIMATE_CONFIG["cache_read_price_factor"], output)
-    if batch:
-        cost *= ESTIMATE_CONFIG["batch_discount"]
+    cost = usd(model, prompt_tokens + cached * ESTIMATE_CONFIG["cache_read_price_factor"], output,
+               batch=batch)
     return ExtractPrice(cached, output, cost)

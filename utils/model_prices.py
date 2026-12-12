@@ -1,6 +1,7 @@
 """Rough dollar prices of model calls, without calling any paid endpoint.
 
-Prices are ``update.estimate.usd_per_million_tokens`` per model (``usd``); ``stage_model`` is
+Prices are ``update.estimate.usd_per_million_tokens`` per model (``usd``), times
+``update.estimate.batch_discount`` on the batch route (``batch_price``); ``stage_model`` is
 the model a stage of ``llm.stages`` uses. The update's estimates (``update_run.estimate``),
 the price of an extraction (``step_3_extract.price``) and of the placement check
 (``step_9_review.run.placement_usd``) are built on them.
@@ -13,7 +14,13 @@ from utils.config import LLM_CONFIG, section
 ESTIMATE_CONFIG = section("update")["estimate"]
 
 
-def usd(model: str, input_tokens: float, output_tokens: float = 0.0) -> float:
+def batch_price(cost: float, batch: bool) -> float:
+    """``cost`` at the batch API's discount when ``batch``."""
+    return cost * ESTIMATE_CONFIG["batch_discount"] if batch else cost
+
+
+def usd(model: str, input_tokens: float, output_tokens: float = 0.0, *,
+        batch: bool = False) -> float:
     prices = ESTIMATE_CONFIG["usd_per_million_tokens"]
     if model not in prices:
         raise KeyError(
@@ -21,7 +28,8 @@ def usd(model: str, input_tokens: float, output_tokens: float = 0.0) -> float:
             f"(known: {sorted(prices)})"
         )
     price = prices[model]
-    return (input_tokens * price["input"] + output_tokens * price["output"]) / 1_000_000
+    return batch_price((input_tokens * price["input"] + output_tokens * price["output"]) / 1_000_000,
+                       batch)
 
 
 def stage_model(stage: str) -> str:

@@ -22,6 +22,8 @@ from update_run.estimate import Estimator, embedding_usd
 from utils.config import section
 from utils.embedder import embed_texts
 from utils.llm_client import Classifier, LLMClient, Question
+from utils.llm_client.ask import batch_route
+from utils.model_prices import ESTIMATE_CONFIG, batch_price, usd
 from utils.paths import STEP_3, STEP_4, STEP_7, STEP_8, STEP_9, STEP_10
 from utils.token_counters import CharTokenCounter
 
@@ -150,6 +152,29 @@ def test_step_3_is_priced_as_the_api_reported_it() -> None:
     assert price.usd == pytest.approx((100_000 + 36 * 2170 * 0.1) * 1e-6 + 76_500 * 5e-6)
     assert extract_price("claude-sonnet-5-5", 36, 100_000, 90_000, False).usd == pytest.approx(
         2 * price.usd)
+
+
+def test_the_batch_price_is_the_plain_price_at_the_discount() -> None:
+    plain = usd("claude-sonnet-5-5", 123_456, 7_890)
+    assert usd("claude-sonnet-5-5", 123_456, 7_890, batch=False) == plain
+    assert usd("claude-sonnet-5-5", 123_456, 7_890, batch=True) == plain * ESTIMATE_CONFIG[
+        "batch_discount"] == batch_price(plain, True)
+    assert batch_price(plain, False) == plain
+
+
+def test_the_batch_route_needs_the_wish_and_a_batch_api() -> None:
+    class Client:
+        def __init__(self, batch: bool) -> None:
+            self.batch = batch
+
+        def supports_batch(self) -> bool:
+            return self.batch
+
+    assert batch_route(True, Client(True), "proofread") is True
+    assert batch_route(True, Client(False), "proofread") is False
+    assert batch_route(False, Client(True), "proofread") is False
+    assert batch_route(True, None, "proofread") is True  # the stage's provider (Anthropic) batches
+    assert batch_route(False, None, "proofread") is False
 
 
 def test_step_4_estimate_shows_the_upper_end_of_its_range() -> None:

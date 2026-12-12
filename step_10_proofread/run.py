@@ -59,7 +59,7 @@ from step_8_write_pages.checks import strip_definitions
 from step_8_write_pages.fixes_file import proposed, read_fixes
 from step_8_write_pages.front_matter import lead_summary, page_entities
 from step_8_write_pages.inputs import Corpus, PageContext
-from step_9_review.inputs import batch_available, effective_pages
+from step_9_review.inputs import effective_pages
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
     Proofread,
@@ -73,6 +73,7 @@ from utils.config import LLM_CONFIG
 from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present, write_json_file
 from utils.llm_client import LLMClient
+from utils.llm_client.ask import batch_route
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.paths import PAGE_FIXES_PATH, PROOFREAD_RECORD, STEP_10, WIKI_PAGES, Artifact
 from utils.reconcile import backup_file, guarded_write, not_older
@@ -246,7 +247,7 @@ def run(
     corpus = Corpus.load(sources, plan_path, assignments_path)
     job = ProofreadPass(corpus, pages_artifact, only, logger, read_fixes(fixes_path))
     stage = PROOFREAD_CONFIG["stage"]
-    batch = use_batch and (llm.supports_batch() if llm is not None else batch_available(stage))
+    batch = batch_route(use_batch, llm, stage)
     result: dict[str, Any] = {"enabled": True, "pages_due": len(job.unproofread),
                               "waiting_for_fixes": job.waiting, "calls": len(job.due),
                               "batch": batch}

@@ -154,7 +154,6 @@ class Tally:
         models = {"embedding": section("embedding")["model"],
                   "screen": CLASSIFIER_CONFIG["stages"][MATCH_CONFIG["screen"]["stage"]]["model"],
                   "judge": CONFIG["stages"][MATCH_CONFIG["judge"]["stage"]]["model"]}
-        discount = ESTIMATE_CONFIG["batch_discount"] if batch else 1.0
         embed_tokens = _tokens(self.embed_chars)
         extra_pairs = self.meaning_unknown_names * MATCH_CONFIG["net"]["neighbours"] * 2
         pair_chars = self.screen_chars / self.screen_pairs if self.screen_pairs else 0.0
@@ -170,7 +169,7 @@ class Tally:
                      _tokens(_request_chars(self.senses_low) + self.senses_possible[1])]
 
         def chat(calls: list[int], tokens: list[int], stage: str) -> list[float]:
-            return [round(usd(models["judge"], t, c * OUTPUT_TOKENS[stage]) * discount, 4)
+            return [round(usd(models["judge"], t, c * OUTPUT_TOKENS[stage], batch=batch), 4)
                     for c, t in zip(calls, tokens)]
 
         stages = {

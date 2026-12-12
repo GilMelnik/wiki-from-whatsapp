@@ -31,7 +31,7 @@ from step_6_plan.fit import fitted_prompt
 from step_6_plan.model import PLAN_CONFIG
 from step_6_plan.prompt import initial_request
 from utils.llm_client import Classifier
-from utils.model_prices import ESTIMATE_CONFIG, usd
+from utils.model_prices import usd
 from utils.token_counters import TokenCounter
 
 OUTPUT_TOKENS = PLAN_CONFIG["estimate"]["output_tokens_per_call"]
@@ -42,10 +42,11 @@ def _dollars(span: list[float]) -> str:
     return f"${span[0]:.2f}-${span[1]:.2f}"
 
 
-def _prices(model: str, tokens: int, outputs: list[int], factor: float) -> dict[str, Any]:
-    """One call, a revision call and the ceiling, each ``[low, high]``, times ``factor``."""
+def _prices(model: str, tokens: int, outputs: list[int], batch: bool) -> dict[str, Any]:
+    """One call, a revision call and the ceiling, each ``[low, high]``, on the batch route when
+    ``batch``."""
 
-    call = [round(factor * usd(model, tokens, out), 4) for out in outputs]
+    call = [round(usd(model, tokens, out, batch=batch), 4) for out in outputs]
     return {"call": call, "revision": call if COVERAGE_CONFIG["revise"] else None,
             "ceiling": [round(PLAN_CONFIG["max_model_calls"] * end, 4) for end in call]}
 
@@ -89,8 +90,8 @@ def estimate_plan(planning: PlanningList, count_tokens: TokenCounter, model: str
     shown, total = len(prompt.shown), len(planning.claims)
     tokens = count_tokens(prompt.system, prompt.user(initial_request(shown, total)))
     outputs = [OUTPUT_TOKENS["low"], OUTPUT_TOKENS["high"]]
-    sync = _prices(model, tokens, outputs, 1.0)
-    batched = _prices(model, tokens, outputs, ESTIMATE_CONFIG["batch_discount"])
+    sync = _prices(model, tokens, outputs, False)
+    batched = _prices(model, tokens, outputs, True)
     requests, coverage_tokens = coverage_requests(planning.claims, classifier)
     coverage_usd = (None if coverage_tokens is None
                     else round(usd(classifier.model, coverage_tokens), 4))
