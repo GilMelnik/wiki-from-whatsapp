@@ -136,8 +136,6 @@ class SecondAsk:
         answer = {**first, "body": body.body}
         if changed:
             answer.update(points=raw["points"], left_out=raw["left_out"])
-        if applied and answer.get("no_change"):
-            answer["no_change"] = False  # an update whose text the edits changed
         return answer, record
 
     def record(self, *, usable: bool = True, applied: int = 0, skipped: int = 0,

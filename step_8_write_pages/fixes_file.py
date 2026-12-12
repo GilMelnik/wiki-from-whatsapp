@@ -154,11 +154,6 @@ def proposed(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
     return [fix for fix in page_fixes(payload, page_id) if fix["status"] == PROPOSED]
 
 
-def asked_about(state: Mapping[str, Any], ask: Mapping[str, Any] | None) -> bool:
-    """Whether ``ask`` was built from the page state ``state``."""
-    return ask is not None and all(ask["page_state"][key] == state[key] for key in STATE_KEYS)
-
-
 def record_ask(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
                fixes: Sequence[Fix], problems: Sequence[str]) -> None:
     """Add one ask of ``page_id`` and its fixes (``problems``: why each cannot be accepted,

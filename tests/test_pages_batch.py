@@ -242,7 +242,7 @@ class PagesProvider:
 
     def generate(self, system: Any, user: Any, *, json_mode: bool = False,
                  response_schema: dict | None = None) -> tuple[str, bool]:
-        task = ("update:" if "no_change" in json.dumps(response_schema) else "write:")
+        task = "write:"  # only writes go through the sync route here
         self.sync.append(task)
         return self._text(system, user, task), False
 
