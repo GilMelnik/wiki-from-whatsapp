@@ -149,6 +149,31 @@ def test_step_9_rewrites_the_pages_and_the_fixes_as_step_8_does() -> None:
     assert (step_8.spec.stop_on_change, step_9.spec.stop_on_change) == (False, True)
 
 
+def test_step_10_rewrites_the_pages_and_the_fixes_and_blocks_outline_saves_and_steps_8_9(
+        tmp_path: Path, bus: RecordingBus, fake_step: Callable[..., None]) -> None:
+    """Task 106: step 10 stores its proposals in the fixes file and its records in the pages'
+    edited file: while it runs, the Outline's saves and a start of step 8 or step 9 are
+    refused; it stops the update only while its language edits wait."""
+    steps = [SERVED_STEPS.step(key) for key in
+             ("step_8_write_pages", "step_9_review", "step_10_proofread")]
+    step_10 = steps[-1]
+    assert step_10.writes == ("proofread", "pages", "page_fixes")
+    outline = next(spec for spec in TOOL_SPECS if spec.name == "outline")
+    assert set(step_10.writes) & set(outline.writes) == {"pages"}  # the saves it blocks
+    assert (step_10.spec.review_tool, step_10.spec.stop_on_change) == ("outline", False)
+    registry = StepRegistry([replace(step.spec, module=FAKE_STEP) for step in steps], GRAPH)
+    runner = JobRunner(registry, bus, cwd=PROJECT_ROOT, data_dir=tmp_path, settings=JOB_SETTINGS)
+    fake_step(target=tmp_path / "proofread.json", hold=60)
+    try:
+        runner.run_step("step_10_proofread")
+        for key in ("step_8_write_pages", "step_9_review"):
+            with pytest.raises(JobRefused) as refused:
+                runner.run_step(key)
+            assert refused.value.status == 409 and "Step 10" in refused.value.detail
+    finally:
+        runner.shutdown()
+
+
 def also_writes_graph(root: Path) -> ArtifactGraph:
     """Two steps that read the export only: step 1 produces the threads and also rewrites the
     claims, which step 3 produces."""

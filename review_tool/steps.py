@@ -17,14 +17,17 @@ row also says:
   (step 9 produces its record; the Outline tool shows the suggested moves the step writes
   there; step 8 writes the pages, and the Outline tool shows the fixes it proposed): the
   update driver stops only when that artifact changed. The stop's hint
-  (``update.review_hints``) is keyed by it, else by the tool.
+  (``update.review_hints``) is keyed by it, else by the tool (step 10 names its own record,
+  so that its hint, about its language edits, is its own).
 - ``stop_on_change`` (default true): the update driver stops at the review tool when the
   step changed what the tool shows. A step's result may also say that its review waits
   (``review_waiting`` > 0: fixes it asked for wait for the owner), which stops it too. Step 8
   stops only for that (its fixes; a page it wrote is not reviewed there); step 9 for either
-  (its suggested moves changed, or fixes it asked about the owner's moves wait).
+  (its suggested moves changed, or fixes it asked about the owner's moves wait); step 10 only
+  while the language edits it proposed wait.
 - ``also_writes``: what else a run rewrites besides what it produces (step 9 embeds the
-  owner's moves: it rewrites the pages and the fixes file). The review server treats a running
+  owner's moves: it rewrites the pages and the fixes file; step 10 writes its proposals into
+  the fixes file and its records into the pages' edited file). The review server treats a running
   step as rewriting all of them: no tool save to them, and no step that rewrites one of them
   starts, until it finishes (``Step.writes``).
 - ``review_before``: the review tool where a person decides what the step reads, before it
@@ -94,7 +97,11 @@ STEP_SPECS: tuple[StepSpec, ...] = (
         paid=True, review_tool="outline", review_artifact="section_suggestions",
         also_writes=("pages", "page_fixes"),
     ),
-    StepSpec("proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run", paid=True),
+    StepSpec(
+        "proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run",
+        paid=True, review_tool="outline", review_artifact="proofread", stop_on_change=False,
+        also_writes=("pages", "page_fixes"),
+    ),
     StepSpec("site", "Step 11 · Build the site", "step_11_site.run"),
 )
 

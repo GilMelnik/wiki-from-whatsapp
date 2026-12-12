@@ -41,6 +41,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from page_engine.fixes.language import PROOFREAD_CONFIG
 from page_engine.model.inputs import UPDATE_CONFIG as PAGE_UPDATE_CONFIG, WRITE_CONFIG
 from page_engine.runs.planner import MOVES, SETTLE, UPDATE
 from review_tool.steps import Step
@@ -48,7 +49,6 @@ from step_3_extract.price import extract_price
 from step_3_extract.prompt import EXTRACT_SYSTEM
 from step_7_assign.proposals import PROPOSALS_CONFIG
 from step_7_assign.rules import ASSIGN_CONFIG
-from step_10_proofread.proofreader import PROOFREAD_CONFIG
 from utils.config import section
 from utils.llm_client.settings import CLASSIFIER_CONFIG
 from utils.model_prices import ESTIMATE_CONFIG, batch_price, stage_model, usd
@@ -245,11 +245,15 @@ class Estimator:
                    len(rows) * ESTIMATE_CONFIG["output_tokens_per_call"][stage],
                    batch=bool(result.get("batch")))
         waiting = len(result.get("waiting_for_fixes") or [])
-        held = f"{waiting} pages wait for the owner's decisions on their fixes"
+        language = len(result.get("waiting_for_language") or [])
+        held = "; ".join(
+            ([f"{waiting} pages wait for the owner's decisions on their fixes"] if waiting else [])
+            + ([f"{language} pages wait for the owner's decisions on their language edits"]
+               if language else []))
         what = (f"{len(rows)} pages hold text that was never proofread "
                 f"({sum(row['new_sentences'] for row in rows)} sentences)"
-                + (f"; {held}" if waiting else "") if rows
-                else f"no call: {held}" if waiting
+                + (f"; {held}" if held else "") if rows
+                else f"no call: {held}" if held
                 else "no call: no page holds text that was never proofread")
         return Estimate(key, len(rows), cost, what,
                         f"{tokens} input tokens by characters, output at a typical figure per "

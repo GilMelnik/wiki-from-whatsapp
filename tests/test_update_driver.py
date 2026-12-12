@@ -308,6 +308,28 @@ def test_after_moves_at_the_outline_step_9_runs_again_not_step_8(world: World) -
     assert world.calls == [STEP_9, STEP_9, STEP_10, STEP_11]  # never step 8
 
 
+def test_the_update_stops_after_step_10_while_its_language_edits_wait(world: World) -> None:
+    """Task 106: step 10 proposes language edits; the update stops at the Outline while they
+    wait (not because its record changed), and running it again goes on."""
+    world.review_waiting[STEP_10] = 3
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
+    world.calls.clear()
+    outcome = world.run(pay=PAID_STEPS)
+    assert outcome.status == STOPPED and world.calls == [STEP_10]
+    stopped = world.state()["update"]["stopped"]
+    assert (stopped["step"], stopped["kind"]) == (STEP_10, "review")
+    assert UPDATE_CONFIG["review_hints"]["proofread"] in outcome.message
+    assert "python -m review_tool --tool outline" in outcome.message
+    assert world.run(pay=PAID_STEPS).status == COMPLETED
+    assert world.calls == [STEP_10, STEP_11]
+
+
+def test_a_step_10_run_whose_edits_were_all_decided_does_not_stop(world: World) -> None:
+    world.review_waiting[STEP_10] = 0  # its record changed, no edit waits
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
+    assert world.run(pay=PAID_STEPS).status == COMPLETED
+
+
 def test_without_moves_the_pages_changing_runs_step_9_again_with_no_stop(world: World) -> None:
     """A change of the pages alone (an accept of step 8's fixes, a hand edit) makes step 9's
     record older than the pages: it runs again (no call when no page cites an unseen claim)

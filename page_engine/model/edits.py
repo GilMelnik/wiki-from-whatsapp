@@ -12,12 +12,12 @@ overlap (``touches``). Edits are applied in one of two ways:
   same answer (``review_tool.tools.outline.highlights``);
 - one after another (``RunningBody``): each ``old`` is looked up in the body as the edits
   before it left it, and the spans of the replacements made so far are kept where they now
-  stand. The second ask (``step_8_write_pages.second_ask``) and the proofreader
-  (``step_10_proofread.proofreader``) apply their edits so.
+  stand. The second ask (``step_8_write_pages.second_ask``) applies its edits so, and step 10
+  keeps the language edits it proposes so (``page_engine.fixes.language``).
 
 What becomes of an edit that is not located or touches another is the caller's policy, not
-this module's: a fix is refused whole, the second ask skips and counts it, the proofreader
-drops it with a reason.
+this module's: a fix is refused whole, the second ask skips and counts it, a language edit is
+dropped with a reason.
 """
 
 from __future__ import annotations

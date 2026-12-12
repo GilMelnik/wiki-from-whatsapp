@@ -45,6 +45,11 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
   they are now; refused (409) when the page or its fixes changed since the ``digest`` was read
 - ``POST /fixes/undo``   ``{id}`` → ``{result, list, page}``: the last accept put back
   (``FixStore.undo``)
+- ``GET /language``, ``GET /language/page?page_id=``, ``POST /language/accept`` |
+  ``/language/reject`` | ``/language/undo``: the same for the language edits step 10 proposed
+  (``fixes.fixes_list`` of ``LANGUAGE``, ``fixes.language_page``; ``FixStore`` with
+  ``language_store.LANGUAGE_EDITS``), by the same handlers; an accept of every edit of a page
+  (``fix_ids`` ``null``) leaves those with a warning and names them (``left``)
 
 A move or a decision on fixes that cannot be made (``page_files.Refused``, ``MoveRefused``,
 ``FixRefused``: no page written yet, a section or paragraph that is not there (or no
@@ -73,13 +78,15 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from page_engine.fixes.fixes_file import FIXES, LANGUAGE
 from page_engine.model.paragraphs import Paragraph
 from page_engine.model.sections import Place, SectionError, UnitRef
-from page_engine.runs.fix_store import FixStore
+from page_engine.runs.fix_store import CONTENT, FixStore
+from page_engine.runs.language_store import LANGUAGE_EDITS
 from page_engine.runs.page_files import Refused
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
-from review_tool.tools.outline.fixes import fixes_list, fixes_page
+from review_tool.tools.outline.fixes import fixes_list, fixes_page, language_page
 from review_tool.tools.outline.highlights import highlights
 from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
@@ -96,6 +103,10 @@ from step_9_review.suggestions_file import (
 from utils.json_io import read_json_if_present
 
 logger = logging.getLogger(__name__)
+# Each kind of proposal: its kind in the store, its page as the screen shows it, and the word
+# a missing page's answer uses.
+KINDS = {FIXES: (CONTENT, fixes_page, "fixes"), LANGUAGE: (LANGUAGE_EDITS, language_page,
+                                                          "language edits")}
 
 
 class UndoBody(BaseModel):
@@ -189,6 +200,11 @@ class OutlineTool:
         router.add_api_route("/fixes/accept", self.accept_fixes, methods=["POST"])
         router.add_api_route("/fixes/reject", self.reject_fixes, methods=["POST"])
         router.add_api_route("/fixes/undo", self.undo_accept, methods=["POST"])
+        router.add_api_route("/language", self.language, methods=["GET"])
+        router.add_api_route("/language/page", self.language_page, methods=["GET"])
+        router.add_api_route("/language/accept", self.accept_language, methods=["POST"])
+        router.add_api_route("/language/reject", self.reject_language, methods=["POST"])
+        router.add_api_route("/language/undo", self.undo_language, methods=["POST"])
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
                              reads=self.READS, writes=self.WRITES)
 
@@ -327,43 +343,70 @@ class OutlineTool:
     def restore(self, body: UnitBody) -> dict[str, Any]:
         return self._decide(body, False)
 
-    # ------------------------------------------------------------------ fixes
+    # ------------------------------------------------------------------ fixes and language
 
-    def fixes(self) -> dict[str, Any]:
-        return fixes_list(self._get(), self.mover().fixes)
+    def _list(self, kind: str) -> dict[str, Any]:
+        return fixes_list(self._get(), self.mover().fixes, kind)
 
-    def fixes_page(self, page_id: str) -> dict[str, Any]:
+    def _page(self, kind: str, page_id: str) -> dict[str, Any]:
+        _, shown, words = KINDS[kind]
         try:
-            return fixes_page(self._get(), page_id)
+            return shown(self._get(), page_id)
         except KeyError as exc:
-            raise HTTPException(status_code=404, detail=f"The page {page_id} has no fixes.") from exc
+            raise HTTPException(status_code=404,
+                                detail=f"The page {page_id} has no {words}.") from exc
 
-    def _decided(self, result: dict[str, Any], page_id: str) -> dict[str, Any]:
-        """A decision's answer with the list and the page as they are now."""
+    def _decided(self, result: dict[str, Any], page_id: str, kind: str) -> dict[str, Any]:
+        """A decision's answer with the list and the page of ``kind`` as they are now."""
         view = self._get()
         try:
-            page = fixes_page(view, page_id)
+            page = KINDS[kind][1](view, page_id)
         except KeyError:
             page = None
-        return {"result": result, "list": fixes_list(view, self.mover().fixes), "page": page}
+        return {"result": result, "list": fixes_list(view, self.mover().fixes, kind),
+                "page": page}
 
-    def _decide_fixes(self, body: FixesBody, accept: bool) -> dict[str, Any]:
+    def _decide_proposals(self, body: FixesBody, accept: bool, kind: str) -> dict[str, Any]:
         if body.digest is None:
             raise HTTPException(status_code=422, detail="Load the page's fixes first: a decision "
                                                         "is made only with their digest.")
-        store = FixStore(self.mover())
+        store = FixStore(self.mover(), KINDS[kind][0])
         with _as_http_errors():
             decide = store.accept if accept else store.reject
             result = decide(body.page_id, body.fix_ids, digest=body.digest)
-        return self._decided(result, body.page_id)
+        return self._decided(result, body.page_id, kind)
 
-    def accept_fixes(self, body: FixesBody) -> dict[str, Any]:
-        return self._decide_fixes(body, True)
-
-    def reject_fixes(self, body: FixesBody) -> dict[str, Any]:
-        return self._decide_fixes(body, False)
-
-    def undo_accept(self, body: UndoBody) -> dict[str, Any]:
+    def _undo(self, body: UndoBody, kind: str) -> dict[str, Any]:
         with _as_http_errors():
             entry = FixStore(self.mover()).undo(body.id)
-        return self._decided(entry, entry["page_id"])
+        return self._decided(entry, entry["page_id"], kind)
+
+    def fixes(self) -> dict[str, Any]:
+        return self._list(FIXES)
+
+    def fixes_page(self, page_id: str) -> dict[str, Any]:
+        return self._page(FIXES, page_id)
+
+    def accept_fixes(self, body: FixesBody) -> dict[str, Any]:
+        return self._decide_proposals(body, True, FIXES)
+
+    def reject_fixes(self, body: FixesBody) -> dict[str, Any]:
+        return self._decide_proposals(body, False, FIXES)
+
+    def undo_accept(self, body: UndoBody) -> dict[str, Any]:
+        return self._undo(body, FIXES)
+
+    def language(self) -> dict[str, Any]:
+        return self._list(LANGUAGE)
+
+    def language_page(self, page_id: str) -> dict[str, Any]:
+        return self._page(LANGUAGE, page_id)
+
+    def accept_language(self, body: FixesBody) -> dict[str, Any]:
+        return self._decide_proposals(body, True, LANGUAGE)
+
+    def reject_language(self, body: FixesBody) -> dict[str, Any]:
+        return self._decide_proposals(body, False, LANGUAGE)
+
+    def undo_language(self, body: UndoBody) -> dict[str, Any]:
+        return self._undo(body, LANGUAGE)

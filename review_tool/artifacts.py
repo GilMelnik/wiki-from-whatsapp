@@ -249,9 +249,11 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
         # the file alone; the update stops at the Outline tool while step 8's or step 9's fixes
         # wait: ``review_tool.steps.StepSpec``).
         ArtifactNode("page_fixes", "Proposed page fixes", PAGE_FIXES_PATH),
-        # The Hebrew language edit after the owner's moves: it rewrites the pages' edited
-        # file; its record stands for the pass (stale when a page changed since, or when step
-        # 9 ran again: after the owner's moves the update runs step 9 again before it).
+        # The Hebrew language edit after the owner's moves: it proposes edits (the fixes
+        # file) and records what it read (the pages' edited file; both in
+        # ``review_tool.steps.StepSpec.also_writes``); its record stands for the pass (stale
+        # when a page changed since, or when step 9 ran again: after the owner's moves the
+        # update runs step 9 again before it).
         ArtifactNode(
             "proofread", "Proofreading", PROOFREAD_RECORD, step=STEP_10,
             upstream=("claims", "entities", "plan", "assignments", "pages", "placement"),

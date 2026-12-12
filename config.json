@@ -402,7 +402,49 @@
   "proofread": {
     "enabled": true,
     "stage": "proofread",
-    "max_output_tokens": 64000
+    "max_output_tokens": 64000,
+    "number_prefixes": ["ב", "ל", "מ", "ו", "ה", "ש", "כ"],
+    "number_words": {
+      "1": ["אחד", "אחת"],
+      "2": ["שניים", "שתיים", "שני", "שתי", "שתים", "יומיים", "שבועיים", "חודשיים", "שנתיים", "שעתיים", "פעמיים"],
+      "3": ["שלושה", "שלוש", "שלושת"],
+      "4": ["ארבעה", "ארבע", "ארבעת"],
+      "5": ["חמישה", "חמש", "חמשת"],
+      "6": ["שישה", "שש", "ששת"],
+      "7": ["שבעה", "שבע", "שבעת"],
+      "8": ["שמונה", "שמונת"],
+      "9": ["תשעה", "תשע", "תשעת"],
+      "10": ["עשרה", "עשר", "עשרת"],
+      "20": ["עשרים"],
+      "30": ["שלושים"],
+      "40": ["ארבעים"],
+      "50": ["חמישים"],
+      "60": ["שישים"],
+      "70": ["שבעים"],
+      "80": ["שמונים"],
+      "90": ["תשעים"],
+      "100": ["מאה"],
+      "200": ["מאתיים"],
+      "hundreds": ["מאות"],
+      "1000": ["אלף"],
+      "2000": ["אלפיים"],
+      "thousands": ["אלפים", "אלפי"],
+      "1000000": ["מיליון"],
+      "millions": ["מיליונים", "מיליוני"],
+      "1/2": ["חצי", "מחצית"],
+      "1/3": ["שליש"],
+      "1/4": ["רבע"],
+      "1st": ["ראשון", "ראשונה", "ראשונים", "ראשונות"],
+      "2nd": ["שנייה"],
+      "3rd": ["שלישי", "שלישית"],
+      "4th": ["רביעי", "רביעית"],
+      "5th": ["חמישי", "חמישית"],
+      "6th": ["שישי", "שישית"],
+      "7th": ["שביעי", "שביעית"],
+      "8th": ["שמיני", "שמינית"],
+      "9th": ["תשיעי", "תשיעית"],
+      "10th": ["עשירי", "עשירית"]
+    }
   },
   "placement": {
     "stage": "review",
@@ -820,7 +862,8 @@
       "plan": "the pending proposals for new pages and labels",
       "withheld": "the lone complaints the same-complaint check released (mark any of them \"keep withheld\")",
       "page_fixes": "the fixes step 8 proposed for the pages whose claims changed (accept or reject each one in the Outline's Fixes list; nothing reaches a page until you accept it)",
-      "section_suggestions": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it; step 9 then asks the pages a move touched for fixes) and the fixes step 9 proposed for the pages your moves touched (accept or reject each one in the Outline's Fixes list)"
+      "section_suggestions": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it; step 9 then asks the pages a move touched for fixes) and the fixes step 9 proposed for the pages your moves touched (accept or reject each one in the Outline's Fixes list)",
+      "proofread": "the language edits step 10 proposed (accept or reject each one in the Outline's Language list; the run changes no text, and nothing reaches a page until you accept an edit)"
     },
     "waiting_hints": {
       "tagged": "{count} tagged members wait for your decision: Tagged members page (python -m review_tool --tool tagged); until then they are shown to step 3 as anonymous members"

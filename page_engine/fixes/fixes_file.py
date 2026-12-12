@@ -9,11 +9,16 @@ written under its lock::
                   keys: [fix fingerprint]}],
         "fixes": [{id, ask, kind, why, edits, joins, points, left_out,
                    status, problem, decided_at}],
-        "covered": [move id]}},
+        "covered": [move id],
+        "language": {
+            "asks": [{ask, at, model, new_sentences, edits: n, dropped: {reason: n}}],
+            "edits": [{id, ask, old, new, kind, why, warning, sentences: [fingerprint],
+                       status, problem, decided_at, made?}]}}},
      "accepts": [{id, at, page_id, ask, fixes: [fix id], backups: {name: path | null},
-                  written: {name: {path, sha1 | null}}, undone?}],
+                  written: {name: {path, sha1 | null}}, kind?, undone?}],
      "metadata": {generated_at, git_commit, summary: {asks, proposed, accepted, rejected,
-                  waiting_fixes, waiting_pages}}}
+                  waiting_fixes, waiting_pages, language: {asks, proposed, accepted,
+                  rejected, waiting_edits, waiting_pages}}}}
 
 An ASK is one update request of one page: when, the model, why the page was due
 (``reasons``: ``claims`` and / or ``moves``), its claim delta, the moves it covered, the page
@@ -31,8 +36,21 @@ still-proposed fixes are dropped (the new request covers again what their asks c
 decided ones and every ask stay as history. When a move is undone, the still-proposed fixes of
 the asks that covered it are dropped.
 
-``accepts`` is the record each accept leaves for its undo (``page_engine.runs.fix_store``).
-Short ids, ids and the model's edits only; the file is private like the pages.
+``language`` holds the LANGUAGE EDITS step 10 proposed for the page (task 106,
+``page_engine.fixes.language``), apart from its asks and fixes so that nothing that reads those
+sees them (the planner, ``summary``, ``proposed``): one ask per step-10 run that read the page
+(how many sentences it had never read, how many edits it proposed and how many it dropped, by
+reason) and one entry per edit: the editor's fields, a stable ``id``
+(``<page_id>:L<ask>.<n>``), ``warning`` (``language.number_warning``, ``null``: none),
+``sentences`` (the fingerprints of the sentences its ``old`` stood in at the run), ``status``,
+``problem``, ``decided_at`` and, once accepted, ``made`` (the fingerprints of the sentences its
+new text stands in). A page step 10 reads again, or that step 8 or step 9 asks (``record_ask``)
+or writes in full, drops its still-proposed language edits; the decided ones and every ask stay.
+A file written before task 106 has no ``language`` lists and is read as it is.
+
+``accepts`` is the record each accept leaves for its undo (``page_engine.runs.fix_store``), of
+fixes or (``kind``: ``language``) of language edits. Short ids, ids and the model's edits only;
+the file is private like the pages.
 """
 
 from __future__ import annotations
@@ -54,6 +72,9 @@ from utils.timestamps import utc_now_z
 
 PROPOSED, ACCEPTED, REJECTED = "proposed", "accepted", "rejected"
 STATE_KEYS = ("writer", "brief", "claims")
+# The two kinds of proposal (an accept of language edits records its kind; one of fixes none).
+FIXES, LANGUAGE = "fixes", "language"
+MADE = "made"
 
 
 def empty() -> dict[str, Any]:
@@ -68,7 +89,8 @@ def read_fixes(path: Path) -> dict[str, Any]:
 def write_fixes(path: Path, payload: dict[str, Any]) -> None:
     """Write the fixes file with its metadata; the caller holds its lock."""
     payload["metadata"] = {"generated_at": utc_now_z(), "git_commit": git_commit(),
-                           "summary": summary(payload)}
+                           "summary": {**summary(payload),
+                                       LANGUAGE: language_summary(payload)}}
     write_json_file(payload, path)
 
 
@@ -84,6 +106,22 @@ def summary(payload: Mapping[str, Any]) -> dict[str, int]:
         "rejected": sum(1 for fix in fixes if fix["status"] == REJECTED),
         "waiting_fixes": sum(1 for fix in fixes if fix["status"] == PROPOSED),
         "waiting_pages": sum(1 for page_id in pages if proposed(payload, page_id)),
+    }
+
+
+def language_summary(payload: Mapping[str, Any]) -> dict[str, int]:
+    """The counts of the language edits: asks, edits proposed (every edit any ask kept),
+    accepted, rejected, and the edits and pages that wait for the owner."""
+    pages = payload.get("pages") or {}
+    lists = [page.get(LANGUAGE) or {} for page in pages.values()]
+    edits = [edit for found in lists for edit in found.get("edits") or ()]
+    return {
+        "asks": sum(len(found.get("asks") or ()) for found in lists),
+        "proposed": sum(ask["edits"] for found in lists for ask in found.get("asks") or ()),
+        "accepted": sum(1 for edit in edits if edit["status"] == ACCEPTED),
+        "rejected": sum(1 for edit in edits if edit["status"] == REJECTED),
+        "waiting_edits": sum(1 for edit in edits if edit["status"] == PROPOSED),
+        "waiting_pages": sum(1 for page_id in pages if proposed_language(payload, page_id)),
     }
 
 
@@ -145,6 +183,58 @@ def latest_ask(payload: Mapping[str, Any], page_id: str) -> dict[str, Any] | Non
     return asks[-1] if asks else None
 
 
+def _language(payload: Mapping[str, Any], page_id: str) -> Mapping[str, Any]:
+    return ((payload.get("pages") or {}).get(page_id) or {}).get(LANGUAGE) or {}
+
+
+def language_edits(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
+    """The page's language edits, in order."""
+    return list(_language(payload, page_id).get("edits") or [])
+
+
+def proposed_language(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
+    """The page's language edits still waiting for the owner, in order."""
+    return [edit for edit in language_edits(payload, page_id) if edit["status"] == PROPOSED]
+
+
+def page_proposals(payload: Mapping[str, Any], page_id: str, kind: str) -> list[dict[str, Any]]:
+    """The page's proposals of ``kind`` (``FIXES`` or ``LANGUAGE``), in order."""
+    return page_fixes(payload, page_id) if kind == FIXES else language_edits(payload, page_id)
+
+
+def latest_of(payload: Mapping[str, Any], page_id: str, kind: str) -> dict[str, Any] | None:
+    """The page's latest ask of ``kind`` (``None``: none)."""
+    if kind == FIXES:
+        return latest_ask(payload, page_id)
+    asks = _language(payload, page_id).get("asks") or []
+    return asks[-1] if asks else None
+
+
+def record_language(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
+                    edits: Sequence[Mapping[str, Any]]) -> None:
+    """Add one step-10 ask of ``page_id`` and the edits it proposes (each with its
+    ``warning`` and ``sentences``) to ``payload``; the page's still-proposed language edits
+    are dropped first."""
+    page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
+    found = page.setdefault(LANGUAGE, {"asks": [], "edits": []})
+    drop_language(payload, page_id)
+    number = len(found["asks"]) + 1
+    found["asks"].append({"ask": number, **ask, "edits": len(edits)})
+    found["edits"] += [{"id": f"{page_id}:L{number}.{index}", "ask": number, **edit,
+                        "status": PROPOSED, "problem": "", "decided_at": None}
+                       for index, edit in enumerate(edits, start=1)]
+
+
+def drop_language(payload: dict[str, Any], page_id: str) -> int:
+    """Drop the page's still-proposed language edits; returns how many."""
+    found = ((payload.get("pages") or {}).get(page_id) or {}).get(LANGUAGE)
+    if not found:
+        return 0
+    kept = [edit for edit in found["edits"] if edit["status"] != PROPOSED]
+    dropped, found["edits"] = len(found["edits"]) - len(kept), kept
+    return dropped
+
+
 def page_fixes(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
     return list(((payload.get("pages") or {}).get(page_id) or {}).get("fixes") or [])
 
@@ -157,12 +247,14 @@ def proposed(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
 def record_ask(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
                fixes: Sequence[Fix], problems: Sequence[str]) -> None:
     """Add one ask of ``page_id`` and its fixes (``problems``: why each cannot be accepted,
-    ``""`` when it can) to ``payload``; the page's still-proposed fixes are dropped."""
+    ``""`` when it can) to ``payload``; the page's still-proposed fixes and language edits are
+    dropped (its language edits are proposed again by step 10 once its fixes are decided)."""
     page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
     number = len(page["asks"]) + 1
     page["asks"].append({"ask": number, **ask, "fixes": len(fixes),
                          "keys": [fix_key(fix) for fix in fixes]})
     drop_proposed(payload, page_id)
+    drop_language(payload, page_id)
     page["fixes"] += [{"id": f"{page_id}:{number}.{index}", "ask": number, **fix,
                        "status": PROPOSED, "problem": problem, "decided_at": None}
                       for index, (fix, problem) in enumerate(zip(fixes, problems), start=1)]
@@ -270,16 +362,16 @@ def record_run(fixes: dict[str, Any],
                rewritten: Mapping[str, Collection[int]]) -> bool:
     """Put a run's asks (``{page_id: (ask, fixes, problems)}``, ``record_ask``) into the
     fixes file's payload ``fixes``; a page written in full (``rewritten``: the moves made
-    before its new text) drops its waiting fixes and no longer has to be asked about those
-    moves. Returns whether anything changed (the caller writes the file)."""
-    pages = fixes["pages"]
-    if not asks and not any(moves or (pid in pages and proposed(fixes, pid))
+    before its new text) drops its waiting fixes and language edits and no longer has to be
+    asked about those moves. Returns whether anything changed (the caller writes the file)."""
+    if not asks and not any(moves or proposed(fixes, pid) or proposed_language(fixes, pid)
                             for pid, moves in rewritten.items()):
         return False
     for page_id, (ask, found, why) in asks.items():
         record_ask(fixes, page_id, ask, found, why)
     for page_id, moves in rewritten.items():
         drop_proposed(fixes, page_id)
+        drop_language(fixes, page_id)
         if moves:
             covered(fixes, page_id, moves)
     return True

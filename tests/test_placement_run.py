@@ -13,6 +13,8 @@ import pytest
 
 from page_engine.model.paragraphs import Paragraph
 from page_engine.model.sections import LAST, Place, UnitRef
+from page_engine.runs.fix_store import FixStore
+from page_engine.runs.language_store import LANGUAGE_EDITS
 from step_9_review.section_move import MoveRequest
 from step_9_review.outline import PLACEMENT_CONFIG
 from step_9_review.prompt import SCHEMA, SYSTEM
@@ -137,11 +139,12 @@ def test_a_hand_fix_a_proofread_page_and_a_plan_change_make_no_page_due(
     check(ws)
     ws.edit_page("agencies", "משפט על שאלות.", "משפט מתוקן על שאלות.")  # a hand fix
     proofread_run(pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
-                  sources=ws.sources, plan_path=ws.plan_path,
+                  sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                   assignments_path=resolve(ws.assignments_artifact),
                   llm=FakeProofreader(lambda page_id, body: [
                       {"old": "משפט על לידה", "new": "משפט על הלידה", "kind": "grammar",
                        "why": "reads better"}] if page_id == "hospital" else []))
+    FixStore(ws.mover(), LANGUAGE_EDITS).accept("hospital")  # the owner accepts the edit
     assert "משפט על הלידה" in ws.pages(edited=True)["pages"]["hospital"]["body_md"]
     plan = ws.plan()
     plan["pages"]["costs"]["scope"] = "היקף אחר לגמרי."
