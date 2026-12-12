@@ -167,7 +167,7 @@ class PlanStore:
                          if by_repair(self.raw_claims.get(record["claim_id"], {})))
 
     def _latest(self) -> UndoEntry | None:
-        return self.history.latest(self.plan, self.assignments.fingerprint)
+        return self.history.latest((self.plan, self.assignments.fingerprint))
 
     @property
     def view(self) -> AssignmentView:
