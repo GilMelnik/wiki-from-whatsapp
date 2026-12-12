@@ -46,7 +46,10 @@ inputs changes nothing. Problems (a planned page nobody wrote, a link to a page 
 published, a label nobody carries...) are logged and returned under ``issues``; a page citing a
 withheld claim (``withheld_reference``) is logged as an error: re-run step 8 before publishing.
 A published page holding text that was never proofread (``step_10_proofread.run``) is named
-in a warning and in ``unproofread``; the site is built anyway (the owner may publish it).
+in a warning and in ``unproofread``; the site is built anyway (the owner may publish it). So
+is each text of the site's own pages (home, about, terms, accessibility, label and tag pages:
+the wiki pages are guarded by steps 8 and 10) that holds Hebrew and opens with a word in Latin
+letters (``latin_first``): a warning only, the build goes on and no text is changed.
 """
 
 from __future__ import annotations
@@ -57,7 +60,7 @@ import dataclasses
 import json
 import logging
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -65,12 +68,13 @@ import yaml
 
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import withheld_ids
+from step_6_plan.hebrew_first import fails, latin_first
 from step_8_write_pages.inputs import load_entity_names
 from step_10_proofread.proofreader import PROOFREAD_CONFIG, sentence_split
 from step_11_site import agent_hook, heading_hook, hebrew_search
 from step_11_site.agent_pages import AgentPages
 from step_11_site.anchor_writer import AnchorWriter
-from step_11_site.content import INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site
+from step_11_site.content import HOME_FILE, INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site, label_file
 from step_11_site.entity_tags import load_decisions
 from step_11_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
 from step_11_site.info_pages import STATEMENT_CONFIG
@@ -80,6 +84,7 @@ from step_11_site.rtl import HEBREW_CSS
 from utils.config import LLM_CONFIG, PROJECT_ROOT, section
 from utils.llm_client import LLMClient
 from utils.logging_setup import setup_step_logging
+from utils.okf import parse_page
 from utils.paths import (
     DOCS_DIR,
     ENTITY_TAG_DECISIONS_PATH,
@@ -231,6 +236,19 @@ def _anchored(files: dict[str, str], anchors_path: Path, llm: LLMClient | None, 
     return {**files, **anchors.files(records)}
 
 
+def latin_first_texts(files: Mapping[str, str], names: Sequence[str]) -> list[str]:
+    """Each title, description, heading, list item and sentence start of the pages ``names`` of
+    ``files`` that holds Hebrew and opens with a word in Latin letters
+    (``step_6_plan.hebrew_first``), named with its file and kind."""
+    found = []
+    for name in names:
+        front_matter, body = parse_page(files[name])
+        found += [f"{name}: {key} «{front_matter[key]}»" for key in ("title", "description")
+                  if isinstance(front_matter.get(key), str) and fails(front_matter[key])]
+        found += [f"{name}: {unit.kind} «{unit.text}»" for unit in latin_first(body)]
+    return found
+
+
 def run(
     *,
     plan_path: Path | None = None,
@@ -258,8 +276,9 @@ def run(
     Returns ``published`` (page count), ``labels`` (label pages of the plan), ``entity_tags``
     (tag pages), ``entity_tags_waiting`` (entities waiting for the owner's decision),
     ``redirects``, ``written`` / ``removed`` (docs-relative paths; ``mkdocs.yml`` by its file
-    name), ``issues``, ``issue_counts`` and ``unproofread`` (published pages holding text never
-    proofread).
+    name), ``issues``, ``issue_counts``, ``unproofread`` (published pages holding text never
+    proofread) and ``latin_first`` (``latin_first_texts`` of the site's own pages: the home,
+    about, terms and accessibility pages and the label and tag pages).
     """
     plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
     threads_path = threads_path or resolve_threads_path()
@@ -294,6 +313,9 @@ def run(
     if unproofread:
         logger.warning(f"{len(unproofread)} published pages hold text that was never proofread "
                        f"(python -m step_10_proofread.run): {unproofread}")
+    latin = latin_first_texts(files, [HOME_FILE, *INFO_FILES, *map(label_file, site.labels)])
+    for text in latin:
+        logger.warning(f"opens with a word in Latin letters though it holds Hebrew: {text}")
     result = {
         "published": len(site.order),
         "labels": len(site.labels) - len(site.entity_tags),
@@ -305,13 +327,15 @@ def run(
         "issues": site.issues,
         "issue_counts": dict(Counter(issue["issue"] for issue in site.issues)),
         "unproofread": unproofread,
+        "latin_first": latin,
         "docs_dir": str(docs_dir),
         "mkdocs_path": str(mkdocs_path),
     }
     logger.info(
         f"{result['published']} pages, {result['labels']} label pages, {result['entity_tags']} "
         f"entity tag pages, {result['redirects']} redirects -> {docs_dir}: {len(written)} files written, {len(removed)} removed; "
-        f"issues: {result['issue_counts'] or 'none'}"
+        f"issues: {result['issue_counts'] or 'none'}; {len(latin)} texts of the site's own pages "
+        "open with a word in Latin letters though they hold Hebrew"
     )
     return result
 
