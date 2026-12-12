@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from review_tool.tools.outline.highlights import ADDED, CLOSE, OPEN, REMOVED, fix_passage
+from review_tool.tools.outline.highlights import ADDED, CHANGED, CLOSE, CONTEXT, OPEN, REMOVED
 from step_8_write_pages.fixes_file import read_fixes
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import Setup
@@ -55,8 +55,13 @@ def test_the_list_and_a_page_show_each_fix_checked_where_it_stands(setup: Setup)
     assert first["id"] == "clinics:1.1" and first["kind"] == "pointer" and first["why"]
     assert first["acceptable"] and first["problem"] == ""
     [passage] = first["passages"]
-    assert passage["found"] and f"{OPEN}{ADDED}קצר {CLOSE}" in passage["text"]
-    assert second["passages"][0]["text"].count(f"{OPEN}{REMOVED}") == 1
+    assert first["undrawn"] == []
+    # the changed paragraph in full, the paragraph and heading before it and the section after
+    assert passage == {"where": ["תורים"], "parts": [
+        {"kind": CONTEXT, "text": f"משפט על בדיקות.[^{IDS[6]}]\n\n## תורים"},
+        {"kind": CHANGED, "text": f"משפט {OPEN}{ADDED}קצר {CLOSE}על תורים.[^{IDS[10]}]"},
+        {"kind": CONTEXT, "text": f"## תשלומים\n\nמשפט על תשלומים.[^{IDS[9]}]"}]}
+    assert second["passages"][0]["parts"][1]["text"].count(f"{OPEN}{REMOVED}") == 1
     # a move to the page does not make it "due" in the outline: it can still take a move
     pages = {p["id"]: p for p in setup.get("/outline")["pages"]}
     assert pages["clinics"]["due"] is False
@@ -71,6 +76,10 @@ def test_accept_one_then_the_other_no_longer_fits_and_undo_puts_it_back(setup: S
     after = answer["page"]
     assert [fix["status"] for fix in after["fixes"]] == ["accepted", "proposed"]
     assert not after["fixes"][1]["acceptable"] and "not in the page" in after["fixes"][1]["problem"]
+    # a decided fix is shown by its edits as proposed; one whose text left the page by fallback
+    assert after["fixes"][0]["passages"] == [] and after["fixes"][0]["undrawn"] == []
+    assert after["fixes"][1]["passages"] == [] and after["fixes"][1]["undrawn"] == [
+        {"old": TOR, "new": LATER, "found": False}]
     assert answer["list"]["last_accept"]["fixes"] == ["clinics:1.1"]
     assert answer["list"]["pages"][0]["accepted"] == 1
     # the screen loaded before the accept is stale: its decision is refused
@@ -99,13 +108,3 @@ def test_accept_all_reports_the_fix_that_cannot_go_through(setup: Setup) -> None
     assert answer["result"]["accepted"] == ["clinics:1.1"]
     assert list(answer["result"]["refused"]) == ["clinics:1.2"]
     setup.post("/fixes/undo", {"id": 7}, 409)
-
-
-def test_an_edit_shows_where_it_stands_with_the_sentence_before_and_after() -> None:
-    body = "פתיח. ראשון.[^g-1] שני על תורים.[^g-2] שלישי. רביעי.\n\n## כותרת\n\nטקסט.\n"
-    changed = fix_passage(body, {"old": "שני על תורים.[^g-2]", "new": "שני קצר על תורים.[^g-2]"})
-    assert changed["text"] == f"ראשון.[^g-1] שני {OPEN}{ADDED}קצר {CLOSE}על תורים.[^g-2] שלישי."
-    gone = fix_passage(body, {"old": "## כותרת\n\nטקסט.", "new": ""})
-    assert gone["text"] == f"רביעי.\n\n## {OPEN}{REMOVED}כותרת{CLOSE}\n\n{OPEN}{REMOVED}טקסט.{CLOSE}"
-    assert fix_passage(body, {"old": "אין כזה", "new": ""}) == {
-        "old": "אין כזה", "new": "", "found": False, "text": None}

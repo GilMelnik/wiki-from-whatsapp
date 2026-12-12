@@ -1,14 +1,18 @@
 // Pure helpers of the Outline tool's Fixes list (no React): the rows of the list (the pages
 // whose fixes still wait first, the decided pages folded away), what the list says in one line,
 // the fix and the page to show after a decision, the short word of each kind, a fix's claim
-// accounting as lines, and the request bodies of a decision. The server (GET /fixes,
-// GET /fixes/page) says what each fix is now and whether it can be accepted; these only order
-// and word.
+// accounting as lines, how a fix's edits are drawn, and the request bodies of a decision. The
+// server (GET /fixes, GET /fixes/page) says what each fix is now, whether it can be accepted
+// and where its edits stand, marked; these only order and word.
 
 import { countText, formatCount } from "@shell";
 import { legendCounts } from "./changes.js";
 
 export const PROPOSED = "proposed";
+// The kinds of a passage's parts (GET /fixes/page): a paragraph the fix changes, and the
+// unchanged text around it.
+export const CHANGED = "changed";
+export const CONTEXT = "context";
 // The artifact key of the fixes file (review_tool/artifacts.py).
 export const FIXES_ARTIFACT = "page_fixes";
 export const DONE_FOLD = "fold:done";
@@ -167,10 +171,42 @@ export function confirmText(route, page) {
   };
 }
 
-/** The legend's counts of a page's fixes (changes.legendCounts over their passages). */
+/** "Section › Sub-section": where a passage stands (GET /fixes/page `where`, the headings it
+ *  stands under), or "Opening" before the page's first heading. */
+export function whereText(where) {
+  return where?.length ? where.join(" › ") : "Opening";
+}
+
+/**
+ * How a fix is drawn: {passages: [{where, opening, parts: [{kind, text}]}], edits: [{old, new,
+ * note, decided}]}. A proposed fix: its passages in page order (the server marked the changed
+ * paragraphs and gave the unchanged ones around them as CONTEXT), then each edit that cannot
+ * be drawn in place, old and new with why. A decided fix: each edit as it was proposed.
+ */
+export function fixDrawing(fix) {
+  if (fix.status !== PROPOSED) {
+    return { passages: [], edits: (fix.edits ?? []).map((edit) => ({ old: edit.old, new: edit.new, note: "The edit as it was proposed:", decided: true })) };
+  }
+  return {
+    passages: (fix.passages ?? []).map((passage) => ({ where: whereText(passage.where), opening: !passage.where?.length, parts: passage.parts ?? [] })),
+    edits: (fix.undrawn ?? []).map((edit) => ({
+      old: edit.old,
+      new: edit.new,
+      note: edit.found ? "This edit cannot be drawn in place:" : "This edit's text is not on the page as it stands:",
+      decided: false,
+    })),
+  };
+}
+
+/** The legend's counts of a page's fixes: the marks of their changed paragraphs
+ *  (changes.legendCounts), and the text taken out and put in by each edit shown as old and
+ *  new. */
 export function fixLegendCounts(page) {
-  const parts = (page?.fixes ?? []).flatMap((fix) => (fix.passages ?? []).filter((passage) => passage.text).map((passage) => ({ kind: "changed", text: passage.text })));
-  return legendCounts({ fixes: parts });
+  const drawn = (page?.fixes ?? []).map(fixDrawing);
+  const parts = drawn.flatMap((drawing) => drawing.passages.flatMap((passage) => passage.parts.filter((part) => part.kind === CHANGED)));
+  const counts = legendCounts({ fixes: parts });
+  const edits = drawn.flatMap((drawing) => drawing.edits);
+  return { ...counts, removed: counts.removed + edits.filter((edit) => edit.old).length, added: counts.added + edits.filter((edit) => edit.new).length };
 }
 
 /** The body of POST /fixes/accept or /fixes/reject: one fix (`fixId`), or every still-proposed
