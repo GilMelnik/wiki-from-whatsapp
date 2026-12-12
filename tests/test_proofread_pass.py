@@ -265,3 +265,31 @@ def test_the_site_names_the_pages_holding_text_never_proofread(
     assert any("never proofread" in r.message and "agencies" in r.message for r in caplog.records)
     monkeypatch.setitem(PROOFREAD_CONFIG, "enabled", False)
     assert run_site(tmp_path, plan, pages)["unproofread"] == []
+
+
+def test_a_page_whose_fixes_wait_is_left_alone_until_they_are_decided(
+        ws: WrittenWorkspace, caplog: pytest.LogCaptureFixture) -> None:
+    claims = ws.claims()
+    claims[0]["supporter_count"] += 1  # agencies changes: an update proposes a fix
+    ws.write_claims(claims)
+    assert ws.run(update_llm=FakeWriter("fake-update", respond=adds(NEW)))["fixes"] == 1
+    estimate = proofread(ws, estimate=True, fixes_path=ws.fixes_path)
+    assert estimate["waiting_for_fixes"] == ["agencies"] and estimate["calls"] == 3
+    assert "agencies" not in [row["page"] for row in estimate["estimate"]]
+    estimator = Estimator(lambda step: lambda **kwargs: proofread(
+        ws, fixes_path=ws.fixes_path, **kwargs))
+    assert "1 pages wait for the owner's decisions" in estimator(SERVED_STEPS.step(STEP_10)).what
+    before = ws.pages()["pages"]["agencies"]["body_md"]
+    fake = FakeProofreader(lead_edit)
+    with caplog.at_level("INFO"):
+        result = proofread(ws, fake, fixes_path=ws.fixes_path)
+    assert fake.batches == [["costs", "clinics", "hospital"]]
+    assert result["waiting_for_fixes"] == ["agencies"] and result["left"] == ["agencies"]
+    assert ws.pages(edited=True)["pages"]["agencies"]["body_md"] == before
+    assert "agencies" not in record(ws)["pages"] and record(ws)["left"] == ["agencies"]
+    assert any("agencies: its fixes wait" in r.message for r in caplog.records)
+    assert ws.fix_store().reject("agencies")["finished"]  # no fix waits any more
+    second = FakeProofreader(lead_edit)
+    result = proofread(ws, second, fixes_path=ws.fixes_path)
+    assert second.batches == [["agencies"]] and result["waiting_for_fixes"] == []
+    assert ws.pages(edited=True)["pages"]["agencies"]["body_md"].startswith(proofread_lead("agencies"))

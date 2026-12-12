@@ -16,6 +16,10 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
   page), to the editor (stage ``proofread``, ``step_10_proofread.proofreader``) with its
   proofread sentences frozen: an edit that touches one is dropped. So an update that added three
   sentences to a page pays for one call that may change only those three.
+- A page whose fixes wait for the owner (PROPOSED in the fixes file, ``step_8_write_pages.
+  fixes_file``) is not sent: a language edit would change the text those fixes were written
+  against, and the owner could no longer accept them. It is logged and counted
+  (``waiting_for_fixes``) and proofread on a pass after its fixes are decided.
 - A page whose edits break a check keeps its body and is recorded as proofread with no edit
   applied, so it is not paid for again. A failed call loses only its page: nothing is stored
   for it, and the next pass sends it again.
@@ -31,7 +35,8 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
 
     python -m step_10_proofread.run [--estimate] [--only PAGE_ID ...] [--sync]
 
-``--estimate``: the pages that would be sent and the characters of their prompts; no call.
+``--estimate``: the pages that would be sent and the characters of their prompts, and the pages
+whose fixes wait; no call.
 ``--only``: these pages only. Output: the pages (above) and the pass's record ``proofread.json``
 (``PROOFREAD_RECORD``) ``{pages: {page_id: {new_sentences, applied, dropped, reverted?} |
 {new_sentences, failed}}, left: [page_id], metadata: {stage, model, batch, only, pages_due,
@@ -51,6 +56,7 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources
 from step_8_write_pages.checks import strip_definitions
+from step_8_write_pages.fixes_file import proposed, read_fixes
 from step_8_write_pages.front_matter import lead_summary, page_entities
 from step_8_write_pages.inputs import Corpus, PageContext
 from step_9_review.inputs import batch_available, effective_pages
@@ -68,7 +74,7 @@ from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present, write_json_file
 from utils.llm_client import LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
-from utils.paths import PROOFREAD_RECORD, STEP_10, WIKI_PAGES, Artifact
+from utils.paths import PAGE_FIXES_PATH, PROOFREAD_RECORD, STEP_10, WIKI_PAGES, Artifact
 from utils.reconcile import backup_file, guarded_write
 from utils.timestamps import utc_now_z
 
@@ -115,10 +121,11 @@ def proofread_page(due: DuePage, outcome: Proofread, corpus: Corpus) -> dict[str
 
 
 class ProofreadPass:
-    """One pass over the effective pages (see the module docstring)."""
+    """One pass over the effective pages (see the module docstring); ``fixes``: the fixes
+    file's payload."""
 
     def __init__(self, corpus: Corpus, pages_artifact: Artifact, only: Collection[str] | None,
-                 logger: logging.Logger) -> None:
+                 logger: logging.Logger, fixes: Mapping[str, Any]) -> None:
         self.corpus = corpus
         self.artifact = pages_artifact
         self.logger = logger
@@ -132,12 +139,18 @@ class ProofreadPass:
         catalogue = corpus.catalogue()
         self.unproofread: list[str] = []  # every page holding never-proofread text
         self.due: list[DuePage] = []      # those this pass sends
+        self.waiting: list[str] = []      # those left alone while their fixes wait
         for page_id in written:
             done, new = sentence_split(pages[page_id])
             if not new:
                 continue
             self.unproofread.append(page_id)
             if only is not None and page_id not in only:
+                continue
+            if proposed(fixes, page_id):
+                logger.info(f"{page_id}: its fixes wait for the owner's decision; not proofread "
+                            "until they are decided")
+                self.waiting.append(page_id)
                 continue
             context = corpus.context(page_id, catalogue)
             if context is None:
@@ -208,6 +221,7 @@ def run(
     *,
     pages_artifact: Artifact = WIKI_PAGES,
     record_path: Path = PROOFREAD_RECORD,
+    fixes_path: Path = PAGE_FIXES_PATH,
     sources: ClaimSources = ClaimSources(),
     plan_path: Path | None = None,
     assignments_path: Path | None = None,
@@ -222,9 +236,11 @@ def run(
     claim records are joined from (default: the effective claims and entities, the audit and
     the manual contradictions). ``estimate``: no call,
     nothing written; returns ``estimate`` (``page``, ``chars`` of the prompt, ``new_sentences``)
-    and ``calls``. ``only``: page ids (an unknown one raises ``ValueError``). ``use_batch=False``
+    and ``calls``. ``fixes_path``: the fixes file (a page with fixes PROPOSED there is left
+    alone). ``only``: page ids (an unknown one raises ``ValueError``). ``use_batch=False``
     (``--sync``): one call per page. ``llm`` defaults to the ``proofread`` stage client.
-    Returns ``pages_due`` (pages holding never-proofread text), ``calls``, ``batch``,
+    Returns ``pages_due`` (pages holding never-proofread text), ``waiting_for_fixes`` (those of
+    them left alone while their fixes wait), ``calls``, ``batch``,
     ``proofread`` (pages saved), ``failed``, ``language_edits``, ``left``, ``written`` and
     ``backup``.
     """
@@ -233,13 +249,16 @@ def run(
         logger.info("Proofreading is off (proofread.enabled: false); nothing to do")
         return {"enabled": False, "calls": 0, "written": False}
     corpus = Corpus.load(sources, plan_path, assignments_path)
-    job = ProofreadPass(corpus, pages_artifact, only, logger)
+    job = ProofreadPass(corpus, pages_artifact, only, logger, read_fixes(fixes_path))
     stage = PROOFREAD_CONFIG["stage"]
     batch = use_batch and (llm.supports_batch() if llm is not None else batch_available(stage))
     result: dict[str, Any] = {"enabled": True, "pages_due": len(job.unproofread),
-                              "calls": len(job.due), "batch": batch}
+                              "waiting_for_fixes": job.waiting, "calls": len(job.due),
+                              "batch": batch}
     logger.info(f"{len(job.unproofread)} pages hold text that was never proofread: "
-                f"{job.unproofread}; this pass sends {len(job.due)}")
+                f"{job.unproofread}; this pass sends {len(job.due)}"
+                + (f"; {len(job.waiting)} wait for the owner's decisions on their fixes: "
+                   f"{job.waiting}" if job.waiting else ""))
     if estimate:
         rows = job.estimate()
         logger.info(f"Proofreading estimate: {len(rows)} calls, {sum(r['chars'] for r in rows)} "
