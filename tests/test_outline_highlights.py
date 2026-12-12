@@ -9,15 +9,20 @@ from pathlib import Path
 import pytest
 
 from review_tool.tools.outline.highlights import (
+    ADDED,
     ARRIVES,
-    OPEN,
     BARE,
     CHANGED,
+    CLOSE,
+    CONTEXT,
     GONE,
     LEAVES,
     LOSES,
+    OPEN,
+    REMOVED,
     SAME,
     UNLINKED,
+    fix_passages,
     marked_sentence,
     plain,
     wrapped,
@@ -131,3 +136,140 @@ def test_a_page_that_holds_the_mark_characters_gets_no_highlights(tmp_path: Path
     setup.ws.edit_page("agencies", "פתיח על סוכנויות.", f"פתיח {OPEN}Bעל סוכנויות.")
     preview = setup.post("/preview", _section_move())
     assert preview["highlights"] is None and preview["digest"]
+
+
+# A proposed fix's passages (``fix_passages``): a made-up page of eight blocks.
+PAGE = ("פתיח ראשון של הדף.\n\n"
+        "פתיח שני של הדף.\n\n"
+        "## סעיף [[costs|עלויות]]\n\n"
+        "פסקה ראשונה בסעיף עם כמה מילים.[^g-00000001]\n\n"
+        "פסקה שנייה בסעיף.\n\n"
+        "### תת סעיף\n\n"
+        "- פריט אחד\n- פריט שני\n\n"
+        "פסקה בתת הסעיף.\n\n"
+        "## סעיף אחרון\n\n"
+        "פסקה אחרונה ראשונה.\n\n"
+        "פסקה אחרונה של הדף.\n")
+FIRST, SECOND = "פסקה ראשונה בסעיף עם כמה מילים.[^g-00000001]", "פסקה שנייה בסעיף."
+LIST, SUB = "- פריט אחד\n- פריט שני", "פסקה בתת הסעיף."
+SECTION, SUBSECTION = ["סעיף עלויות"], ["סעיף עלויות", "תת סעיף"]
+
+
+def _blocks(text: str) -> list[str]:
+    return [block.text for block in blocks_in(text, 0, len(text))]
+
+
+def _drawn(edits: list[tuple[str, str]], body: str = PAGE) -> list[tuple[list[str], list[tuple[str, str]]]]:
+    """The passages of a fix of ``edits`` as ``(where, [(kind, text)])``, the change marks
+    written ``[-…]`` / ``[+…]``; each passage checked to read, marks out, as the page's blocks
+    before the fix (what it adds left out) and after it (what it takes out left out)."""
+    found = fix_passages(body, [{"old": old, "new": new} for old, new in edits],
+                         lambda link: link.text)
+    assert found["undrawn"] == []
+    after = body
+    for old, new in edits:
+        after = after.replace(old, new)
+    shown = []
+    for passage in found["passages"]:
+        text = "\n\n".join(part["text"] for part in passage["parts"])
+        for version, page in ((plain(text, ADDED), body), (plain(text, REMOVED), after)):
+            assert "\n\n".join(_blocks(version)) in "\n\n".join(_blocks(page))
+        shown.append((passage["where"], [
+            (part["kind"], part["text"].replace(f"{OPEN}{REMOVED}", "[-")
+             .replace(f"{OPEN}{ADDED}", "[+").replace(CLOSE, "]")) for part in passage["parts"]]))
+    return shown
+
+
+def test_a_few_words_changed_show_their_whole_paragraph_and_one_around() -> None:
+    assert _drawn([("כמה מילים", "מעט מילים")]) == [(SECTION, [
+        (CONTEXT, "פתיח שני של הדף.\n\n## סעיף [[costs|עלויות]]"),
+        (CHANGED, "פסקה ראשונה בסעיף עם [-כמה][+מעט] מילים.[^g-00000001]"),
+        (CONTEXT, SECOND)])]
+
+
+def test_a_sentence_added_at_a_paragraph_s_end() -> None:
+    assert _drawn([(SECOND, SECOND + " משפט חדש.")]) == [(SECTION, [
+        (CONTEXT, FIRST), (CHANGED, "פסקה שנייה בסעיף.[+ משפט חדש.]"),
+        (CONTEXT, f"### תת סעיף\n\n{LIST}")])]
+
+
+def test_a_new_paragraph_and_a_new_sub_section_with_its_heading() -> None:
+    assert _drawn([(SECOND, SECOND + "\n\nפסקה חדשה.")])[0][1][1] == (CHANGED, "[+פסקה חדשה.]")
+    new_sub = _drawn([(SUB, SUB + "\n\n### תת חדש\n\nטקסט חדש.")])
+    assert new_sub == [(SECTION, [
+        (CONTEXT, SUB), (CHANGED, "### [+תת חדש]\n\n[+טקסט חדש.]"),
+        (CONTEXT, "## סעיף אחרון\n\nפסקה אחרונה ראשונה.")])]
+
+
+def test_a_paragraph_and_a_whole_section_deleted() -> None:
+    assert _drawn([(SECOND + "\n\n", "")]) == [(SECTION, [
+        (CONTEXT, FIRST), (CHANGED, "[-פסקה שנייה בסעיף.]"), (CONTEXT, f"### תת סעיף\n\n{LIST}")])]
+    assert _drawn([("\n\n## סעיף אחרון\n\nפסקה אחרונה ראשונה.\n\nפסקה אחרונה של הדף.", "")]) == [
+        (["סעיף אחרון"], [(CONTEXT, SUB), (CHANGED, "## [-סעיף אחרון]\n\n[-פסקה אחרונה ראשונה.]"
+                                                    "\n\n[-פסקה אחרונה של הדף.]")])]
+
+
+def test_a_reworded_heading_stands_under_itself() -> None:
+    assert _drawn([("### תת סעיף", "### תת סעיף חדש")]) == [(SUBSECTION, [
+        (CONTEXT, SECOND), (CHANGED, "### תת סעיף[+ חדש]"), (CONTEXT, LIST)])]
+
+
+def test_an_item_added_to_and_taken_from_a_list_and_a_list_as_context() -> None:
+    assert _drawn([("- פריט שני", "- פריט שני\n- פריט שלישי")]) == [(SUBSECTION, [
+        (CONTEXT, SECOND + "\n\n### תת סעיף"),
+        (CHANGED, "- פריט אחד\n- פריט שני\n- [+פריט שלישי]"), (CONTEXT, SUB)])]
+    assert _drawn([("- פריט אחד\n", "")])[0][1][1] == (CHANGED, "- [-פריט אחד]\n- פריט שני")
+    assert _drawn([(SUB, "פסקה אחרת.")])[0][1][0] == (CONTEXT, LIST)
+
+
+def test_one_edit_that_spans_two_paragraphs() -> None:
+    assert _drawn([(f"{FIRST}\n\n{SECOND}", f"{FIRST} עוד.\n\nפסקה שנייה ושונה.")]) == [(SECTION, [
+        (CONTEXT, "פתיח שני של הדף.\n\n## סעיף [[costs|עלויות]]"),
+        (CHANGED, f"{FIRST}[+ עוד.]\n\nפסקה שנייה [-בסעיף.][+ושונה.]"),
+        (CONTEXT, f"### תת סעיף\n\n{LIST}")])]
+    joined = _drawn([(f"מילים.[^g-00000001]\n\n{SECOND}", "מילים.[^g-00000001] ועוד.")])
+    # two paragraphs become one: they go whole, the new one comes whole
+    assert joined[0][1][1] == (CHANGED, f"[-{FIRST}]\n\n[-{SECOND}]\n[+{FIRST} ועוד.]")
+
+
+def test_the_first_and_the_last_paragraph_and_the_opening() -> None:
+    assert _drawn([("פתיח ראשון", "פתיח ראשי")]) == [([], [
+        (CHANGED, "פתיח [-ראשון][+ראשי] של הדף."), (CONTEXT, "פתיח שני של הדף.")])]
+    assert _drawn([("פסקה אחרונה של הדף.", "סוף.")]) == [(["סעיף אחרון"], [
+        (CONTEXT, "פסקה אחרונה ראשונה."), (CHANGED, "[-פסקה אחרונה של הדף.][+סוף.]")])]
+    # a change under a heading at the page's start: the heading is its only context
+    assert _drawn([("טקסט.", "טקסט אחר.")], "## כותרת\n\nטקסט.\n") == [(["כותרת"], [
+        (CONTEXT, "## כותרת"), (CHANGED, "[-טקסט.][+טקסט אחר.]")])]
+
+
+def test_a_new_section_stands_where_the_section_before_it_ends() -> None:
+    assert _drawn([("פסקה אחרונה של הדף.", "פסקה אחרונה של הדף.\n\n## סעיף חדש\n\nטקסט.")]) == [
+        (["סעיף אחרון"], [(CONTEXT, "פסקה אחרונה של הדף."),
+                          (CHANGED, "## [+סעיף חדש]\n\n[+טקסט.]")])]
+
+
+def test_edits_close_together_are_one_passage_and_far_apart_two_in_page_order() -> None:
+    same = _drawn([("כמה", "מעט"), ("בסעיף עם", "בסעיף, עם")])
+    assert len(same) == 1 and same[0][1][1] == (
+        CHANGED, "פסקה ראשונה [-בסעיף][+בסעיף,] עם [-כמה][+מעט] מילים.[^g-00000001]")
+    neighbours = _drawn([(SECOND, "פסקה שנייה."), ("כמה", "מעט")])
+    assert [kind for kind, _ in neighbours[0][1]] == [CONTEXT, CHANGED, CONTEXT]
+    assert len(neighbours) == 1 and "\n\n" in neighbours[0][1][1][1]
+    # one's context is the other's changed paragraph, or one paragraph lies between them
+    assert len(_drawn([(FIRST, "פסקה."), (LIST, "- פריט")])) == 1
+    far = _drawn([("פסקה אחרונה של הדף.", "סוף."), ("פתיח ראשון", "פתיח ראשי")])
+    assert [where for where, _ in far] == [[], ["סעיף אחרון"]]
+
+
+def test_an_edit_that_cannot_be_drawn_is_left_for_the_fallback() -> None:
+    edits = [{"old": "אין כזה", "new": "x"}, {"old": "פסקה", "new": "x"},
+             {"old": SECOND, "new": SECOND}, {"old": "כמה מילים", "new": "מילים"},
+             {"old": "מילים.", "new": "x"}]
+    found = fix_passages(PAGE, edits, lambda link: None)
+    assert found["undrawn"] == [{"old": "אין כזה", "new": "x", "found": False},
+                                {"old": "פסקה", "new": "x", "found": False},
+                                {"old": SECOND, "new": SECOND, "found": True},
+                                {"old": "מילים.", "new": "x", "found": True}]
+    assert len(found["passages"]) == 1
+    marked = fix_passages(PAGE.replace("פתיח ראשון", f"פתיח {OPEN}"), edits[3:4], lambda link: None)
+    assert marked == {"passages": [], "undrawn": [{"old": "כמה מילים", "new": "מילים", "found": True}]}

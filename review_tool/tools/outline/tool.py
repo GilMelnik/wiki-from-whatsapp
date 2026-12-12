@@ -35,8 +35,10 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
 - ``GET  /fixes``        the pages with fixes the update call proposed, with counts by status
   (``fixes.fixes_list``)
 - ``GET  /fixes/page?page_id=``  one page's fixes, each checked on the page as it stands now,
-  its edits shown where they stand, and the page's ``digest`` (``fixes.fixes_page``); 404
-  when the page has none
+  a proposed fix's edits shown where they stand as ``passages`` (the paragraphs they touch in
+  full, marked, with the unchanged paragraph and headings around them as context, and the
+  headings they stand under) and ``undrawn`` (``highlights.fix_passages``), and the page's
+  ``digest`` (``fixes.fixes_page``); 404 when the page has none
 - ``POST /fixes/accept`` | ``/fixes/reject``  ``{page_id, fix_ids, digest}`` (``fix_ids``
   ``null``: every still-proposed fix of the page) → ``{result, list, page}``: what
   ``FixStore.accept`` / ``reject`` answered, then ``GET /fixes`` and ``GET /fixes/page`` as

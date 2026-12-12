@@ -11,6 +11,7 @@ import {
   DONE_FOLD,
   emptyText,
   fixAfterDecision,
+  fixDrawing,
   fixLegendCounts,
   fixRows,
   kindLabel,
@@ -20,6 +21,7 @@ import {
   shownFix,
   statusText,
   waitingPage,
+  whereText,
 } from "../src/tools/outline/fixes.js";
 import { CHANGE_CLOSE, CHANGE_OPEN, inline } from "../src/tools/outline/markdown.js";
 import { DETAIL_SCREEN, FIXES_VIEW, LIST_SCREEN, shownScreen } from "../src/tools/outline/selection.js";
@@ -40,8 +42,25 @@ const PAGE = {
   digest: "d1",
   fixes: [
     fix("a:1.1", "accepted"),
-    fix("a:1.2", "proposed", { passages: [{ found: true, text: `לפני ${marked("R", "ישן")}${marked("A", "חדש")} אחרי.` }] }),
-    fix("a:1.3", "rejected"),
+    fix("a:1.2", "proposed", {
+      edits: [{ old: "ישן", new: "חדש" }, { old: "אין", new: "" }, { old: "פעמיים", new: "פעם" }],
+      passages: [
+        {
+          where: ["סעיף", "תת סעיף"],
+          parts: [
+            { kind: "context", text: "פסקה קודמת.\n\n### תת סעיף" },
+            { kind: "changed", text: `לפני ${marked("R", "ישן")}${marked("A", "חדש")} אחרי.` },
+            { kind: "context", text: "פסקה אחרי." },
+          ],
+        },
+        { where: [], parts: [{ kind: "changed", text: `פתיח ${marked("A", "נוסף")}.` }] },
+      ],
+      undrawn: [
+        { old: "אין", new: "", found: false },
+        { old: "פעמיים", new: "פעם", found: true },
+      ],
+    }),
+    fix("a:1.3", "rejected", { edits: [{ old: "ישן", new: "" }], passages: [], undrawn: [] }),
     fix("a:1.4", "proposed", { left_out: [{ claim: "g-12345678", reason: "trivial" }] }),
   ],
 };
@@ -105,16 +124,47 @@ test("a fix's kind is a short word and its claims show by short id", () => {
 });
 
 test("a passage's marks read as text taken out and put in, and the legend counts them", () => {
-  const pieces = inline(PAGE.fixes[1].passages[0].text);
+  const pieces = inline(PAGE.fixes[1].passages[0].parts[1].text);
   assert.deepEqual(
     pieces.map((piece) => [piece.text, piece.changes ?? []]),
     [["לפני ", []], ["ישן", ["removed"]], ["חדש", ["added"]], [" אחרי.", []]]
   );
+  // marked: 1 taken out, 2 put in; shown as old and new: the two edits not drawn (2 old, 1
+  // new) and the rejected fix's edit (1 old)
   const counts = fixLegendCounts(PAGE);
-  assert.equal(counts.removed, 1);
-  assert.equal(counts.added, 1);
+  assert.equal(counts.removed, 1 + 2 + 1);
+  assert.equal(counts.added, 2 + 1);
   assert.equal(counts.leaves, 0);
   assert.equal(legendCounts({}).removed, 0);
+  assert.deepEqual(fixLegendCounts({ fixes: [] }).removed, 0);
+});
+
+test("a proposed fix is drawn as its passages, each under where it stands, then the edits not drawn", () => {
+  const drawing = fixDrawing(PAGE.fixes[1]);
+  assert.deepEqual(
+    drawing.passages.map((passage) => [passage.where, passage.opening, passage.parts.map((part) => part.kind)]),
+    [
+      ["סעיף › תת סעיף", false, ["context", "changed", "context"]],
+      ["Opening", true, ["changed"]],
+    ]
+  );
+  assert.deepEqual(
+    drawing.edits.map((edit) => [edit.old, edit.new, edit.note, edit.decided]),
+    [
+      ["אין", "", "This edit's text is not on the page as it stands:", false],
+      ["פעמיים", "פעם", "This edit cannot be drawn in place:", false],
+    ]
+  );
+  // a decided fix: each edit as it was proposed, nothing drawn in place
+  const decided = fixDrawing(PAGE.fixes[2]);
+  assert.deepEqual(decided.passages, []);
+  assert.deepEqual(decided.edits, [{ old: "ישן", new: "", note: "The edit as it was proposed:", decided: true }]);
+  // a fix with no text change, and an answer without the lists
+  assert.deepEqual(fixDrawing(PAGE.fixes[3]), { passages: [], edits: [] });
+  assert.deepEqual(fixDrawing({ status: "proposed" }), { passages: [], edits: [] });
+  assert.equal(whereText(["סעיף"]), "סעיף");
+  assert.equal(whereText([]), "Opening");
+  assert.equal(whereText(undefined), "Opening");
 });
 
 test("a decision goes with the digest the page was loaded with", () => {

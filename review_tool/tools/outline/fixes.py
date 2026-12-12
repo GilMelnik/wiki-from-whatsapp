@@ -15,9 +15,15 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
   whose last mark went with them); ``new_claims``: the new main claims of that ask (a claim
   only rejected fixes tell is left off the page: the screen warns before a reject). A proposed fix is checked on the page as it is now (``fixes.checked``, after
   what needs no model, ``fixes.base_page``): ``acceptable`` and, when not, ``problem`` (why);
-  a decided fix is neither. ``passages``: each edit where it stands (``highlights.
-  fix_passage``). ``digest`` (``fix_store.page_digest``) goes back with a decision, which is
-  refused when the page or its fixes changed since.
+  a decided fix is neither. A proposed fix's edits where they stand on that page
+  (``highlights.fix_passages``): ``passages`` (``[{where, parts: [{kind: changed | context,
+  text}]}]``, in page order: the paragraphs an edit touches in full, with the nearest
+  unchanged paragraph and the headings before and after, edits close together in one
+  passage; ``where``: the headings it stands under, ``[]`` the opening) and ``undrawn``
+  (``[{old, new, found}]``: the edits that cannot be drawn in place); both empty for a
+  decided fix (its ``edits`` are shown as proposed) and when the page has no base. ``digest``
+  (``fix_store.page_digest``) goes back with a decision, which is refused when the page or
+  its fixes changed since.
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from review_tool.tools.outline.highlights import fix_passage
+from review_tool.tools.outline.highlights import fix_passages
 from review_tool.tools.outline.view import OutlineView
 from step_8_write_pages.fix_store import page_digest
 from step_8_write_pages.fixes import base_page, checked
@@ -39,6 +45,7 @@ from step_8_write_pages.fixes_file import (
     latest_ask,
     page_fixes,
 )
+from step_8_write_pages.names_in_text import link_text
 from step_8_write_pages.writer import current_text
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
@@ -92,6 +99,7 @@ def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
     shown = []
     for fix in fixes:
         acceptable, problem = False, ""
+        drawn: dict[str, list[dict[str, Any]]] = {"passages": [], "undrawn": []}
         if fix["status"] == PROPOSED:
             if base is None:
                 problem = ("The page has no claims now." if job is None else
@@ -99,8 +107,9 @@ def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
             else:
                 result = checked(base, fix, job.context, view.plan)
                 acceptable, problem = result.acceptable, result.problem
-        passages = [] if base is None else [fix_passage(base.body, edit) for edit in fix["edits"]]
-        shown.append({**fix, "acceptable": acceptable, "problem": problem, "passages": passages})
+                drawn = fix_passages(base.body, fix["edits"],
+                                     lambda link: link_text(link, view.plan))
+        shown.append({**fix, "acceptable": acceptable, "problem": problem, **drawn})
     ask = latest_ask(payload, page_id) or {}
     return {"page_id": page_id, "title": titles.get(page_id),
             "digest": page_digest(view.wiki.page(page_id), fixes), "fixes": shown,

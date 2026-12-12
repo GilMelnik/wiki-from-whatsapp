@@ -19,28 +19,46 @@ that goes; ``UNLINKED``, in the arriving text, a wiki link to the target that be
 text (its visible text). The browser's reader (``web/src/tools/outline/markdown.js``) reads
 the same characters.
 
-A FIX the update call proposed (``step_8_write_pages.fixes``) is shown the same way, one
-PASSAGE per edit (``fix_passage``): the place on the page as it stands, from the sentence
-before the edit to the sentence after it, with what the edit takes out marked ``REMOVED`` and
-what it puts in marked ``ADDED`` (the text the two share at either end is left plain, so a
-sentence that changes shows only the words that change).
+A FIX the update call proposed (``step_8_write_pages.fixes``) is shown the same way
+(``fix_passages``), on the page as it stands. Each edit's ``old`` becomes its ``new`` with what
+it takes out marked ``REMOVED`` and what it puts in marked ``ADDED`` (the text the two share at
+either end is left plain, so a sentence that changes shows only the words that change); where
+a line break changes, the edit is taken as whole lines of the page and its lines are lined up
+(``_marked_edit``), so a paragraph that goes or comes is marked whole and ``plain`` of a
+passage reads, block by block, as the page before and after the fix. The page so marked is cut into blocks (``paragraphs.blocks_in``: text between blank lines, a list
+one block); a block with a mark in it is CHANGED (a paragraph the fix adds is a block of its
+own). Each changed block takes its CONTEXT: before it, the unchanged headings up to the nearest
+block that is not a heading, and that block; after it, the same; at the page's start or end,
+only the headings. Changed blocks whose blocks so taken overlap or touch make ONE passage, so
+no block is shown twice. A passage is ``{where, parts}``: ``parts`` its blocks in page order,
+each run of blocks of one kind one part ``{kind: "changed" | "context", text}`` (the marked
+page's text from the run's first block to its last); ``where`` the headings its first changed
+block stands under on the page as it is, as plain text (``[]``: the opening, before the first
+heading; a heading the fix rewords or deletes stands under itself; a heading it adds under
+those above its level, or, a new top section, the section it follows). An edit whose ``old``
+is not on the page exactly once, that touches the text of an earlier edit, or that changes
+nothing, or every edit of a page that holds the characters of the marks, is not drawn
+(``undrawn``: ``{old, new, found}``).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
+from difflib import SequenceMatcher
 from typing import Any
 
-from step_8_write_pages.checks import CITATION, sentence_spans
+from step_8_write_pages.checks import CITATION
+from step_8_write_pages.checks import plain as checks_plain
 from step_8_write_pages.names_in_text import link_text
-from step_8_write_pages.paragraphs import blocks_in, find_run, taken
+from step_8_write_pages.paragraphs import Block, blocks_in, find_run, taken
 from step_8_write_pages.second_ask import find_once
 from step_8_write_pages.section_move import MovePlan
 from step_8_write_pages.sections import (
     SentenceChange,
     arrival_span,
     find_unit,
+    heading_lines,
     inserted,
     mark_changes,
     unlinked,
@@ -49,13 +67,14 @@ from utils.wiki_links import WikiLink
 
 OPEN, CLOSE = "", ""
 LOSES, BARE, GONE, UNLINKED, REMOVED, ADDED = "L", "B", "G", "U", "R", "A"
-SAME, CHANGED, LEAVES, ARRIVES = "same", "changed", "leaves", "arrives"
+SAME, CHANGED, LEAVES, ARRIVES, CONTEXT = "same", "changed", "leaves", "arrives", "context"
 # What a line starts with before its own text: block quote marks, then a heading's or a list
 # item's marker. A sentence that starts its line keeps them outside its change, so the line
 # still reads as a heading, a list item or a quote.
 _LINE_LEAD = re.compile(r"(?:[ \t]*>)*[ \t]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+)?")
 
 Edit = tuple[int, int, str]  # replace body[start:end] by the text
+Visible = Callable[[WikiLink], str | None]  # what a reader sees of a wiki link
 
 
 def wrapped(kind: str, text: str) -> str:
@@ -63,17 +82,32 @@ def wrapped(kind: str, text: str) -> str:
     return f"{OPEN}{kind}{text}{CLOSE}"
 
 
-def plain(text: str) -> str:
-    """``text`` without its change marks."""
-    out, index = [], 0
+def _unmarked(text: str, drop: str) -> str:
+    """``text`` without its change marks and the text of the changes of the kind ``drop``."""
+    out, inside, index = [], [], 0
     while index < len(text):
         if text[index] == OPEN:
+            inside.append(text[index + 1:index + 2])
             index += 2  # the mark and its kind letter
             continue
-        if text[index] != CLOSE:
+        if text[index] == CLOSE:
+            if inside:
+                inside.pop()
+        elif not drop or drop not in inside:
             out.append(text[index])
         index += 1
     return "".join(out)
+
+
+def plain(text: str, drop: str = "") -> str:
+    """``text`` without its change marks; with ``drop``, also without the changes of that kind,
+    a line that is all such a change gone whole (a fix's text: ``drop`` ``ADDED`` gives it
+    as it stands, ``REMOVED`` as the fix leaves it, blank lines aside)."""
+    if drop:
+        text = "\n".join(line for line in text.split("\n")
+                         if f"{OPEN}{drop}" not in line
+                         or _unmarked(line[_LINE_LEAD.match(line).end():], drop).strip())
+    return _unmarked(text, drop)
 
 
 def marked_sentence(text: str, change: SentenceChange, claims: Collection[str],
@@ -170,14 +204,13 @@ def highlights(plan: MovePlan, wiki_plan: Mapping[str, Any]) -> dict[str, list[d
     return pages
 
 
-def _lines_marked(kind: str, text: str) -> str:
-    """``text`` marked as a change of ``kind`` line by line (a change never spans a line: the
-    reader reads a block at a time), each line's heading, list or quote markers outside."""
-    out = []
-    for line in text.split("\n"):
-        lead = _LINE_LEAD.match(line).end()
-        out.append(line[:lead] + wrapped(kind, line[lead:]) if line[lead:].strip() else line)
-    return "\n".join(out)
+def _line_marked(kind: str, line: str, line_start: bool) -> str:
+    """One line (or the piece of a line that changes) wholly marked as a change of ``kind``
+    (a change never spans a line: the reader reads a block at a time); ``line_start``: it
+    starts its line, so the line's heading, list or quote markers stay outside. A blank line
+    stays as it is."""
+    lead = _LINE_LEAD.match(line).end() if line_start else 0
+    return line[:lead] + wrapped(kind, line[lead:]) if line[lead:].strip() else line
 
 
 def _shared(first: str, second: str) -> int:
@@ -193,32 +226,134 @@ def _shared(first: str, second: str) -> int:
     return size
 
 
-def _context(body: str, start: int, end: int) -> tuple[int, int]:
-    """Where the passage of ``body[start:end]`` starts and ends: from the start of the sentence
-    before the one the edit starts in, to the end of the sentence after the one it ends in."""
-    spans = sentence_spans(body)
-    before = [span for span in spans if span[0] <= start]
-    if before and before[-1][1] > start:  # the sentence the edit starts in
-        before = before[:-1]
-    after = [span for span in spans if span[1] >= end]
-    if after and after[0][0] < end:  # the sentence the edit ends in
-        after = after[1:]
-    return (before[-1][0] if before else 0), (after[0][1] if after else len(body))
-
-
-def fix_passage(body: str, edit: Mapping[str, str]) -> dict[str, Any]:
-    """One edit of a fix where it stands on ``body`` (see the module docstring): ``{old, new,
-    found, text}``; ``found`` false (``text`` null) when ``old`` is not on the page exactly
-    once; ``text`` null too when the page holds the characters of the change marks."""
-    old, new = edit["old"], edit["new"]
-    start = find_once(body, old)
-    if start is None or OPEN in body or CLOSE in body:
-        return {"old": old, "new": new, "found": start is not None, "text": None}
-    end = start + len(old)
+def _ends(old: str, new: str) -> tuple[int, int]:
+    """How long the start and the end ``old`` and ``new`` share are (``_shared``)."""
     head = _shared(old, new)
-    tail = _shared(old[head:][::-1], new[head:][::-1])
+    return head, _shared(old[head:][::-1], new[head:][::-1])
+
+
+def _inline(old: str, new: str, line_start: bool) -> str:
+    """``old`` turned into ``new`` where no line break changes: the words that go marked
+    ``REMOVED``, the words that come ``ADDED``; ``line_start``: ``old`` starts its line."""
+    head, tail = _ends(old, new)
     gone, put = old[head:len(old) - tail], new[head:len(new) - tail]
-    begin, finish = _context(body, start, end)
-    text = (body[begin:start + head] + (_lines_marked(REMOVED, gone) if gone else "")
-            + (_lines_marked(ADDED, put) if put else "") + body[end - tail:finish])
-    return {"old": old, "new": new, "found": True, "text": text.strip("\n")}
+    starts = line_start if head == 0 else old[head - 1] == "\n"
+    return (old[:head] + (_line_marked(REMOVED, gone, starts) if gone else "")
+            + (_line_marked(ADDED, put, starts) if put else "") + old[len(old) - tail:])
+
+
+def _breaks_a_line(old: str, new: str) -> bool:
+    """Whether what changes from ``old`` to ``new`` holds a line break."""
+    head, tail = _ends(old, new)
+    return "\n" in old[head:len(old) - tail] + new[head:len(new) - tail]
+
+
+def _marked_edit(old: str, new: str, line_start: bool) -> str:
+    """``old`` turned into ``new`` (no mark: the edit changes nothing); ``line_start``: ``old``
+    starts its line. Where a line break changes (``old`` is then whole lines), the lines that
+    change are lined up (``difflib``): a line that stays is plain, lines replaced one for one
+    show the words that change, other lines go or come whole."""
+    if not _breaks_a_line(old, new):
+        return _inline(old, new, line_start)
+    head, tail = _ends(old, new)
+    first = old.rfind("\n", 0, head) + 1
+    last = old.find("\n", len(old) - tail)
+    last = len(old) if last < 0 else last
+    olds = old[first:last].split("\n")
+    news = new[first:len(new) - (len(old) - last)].split("\n")
+    out: list[str] = []
+    for tag, old_from, old_to, new_from, new_to in SequenceMatcher(
+            None, olds, news, autojunk=False).get_opcodes():
+        starts = line_start or first > 0 or bool(out)
+        if tag == "equal":
+            out += olds[old_from:old_to]
+        elif old_to - old_from == new_to - new_from:
+            out += [_inline(line, put, starts or index > 0) for index, (line, put)
+                    in enumerate(zip(olds[old_from:old_to], news[new_from:new_to]))]
+        else:
+            lines = [(REMOVED, line) for line in olds[old_from:old_to]]
+            out += [_line_marked(kind, line, starts or index > 0) for index, (kind, line)
+                    in enumerate([*lines, *((ADDED, line) for line in news[new_from:new_to])])]
+    return old[:first] + "\n".join(out) + old[last:]
+
+
+def _is_heading(text: str) -> bool:
+    """Whether every line of a block is a heading line."""
+    return len(heading_lines(text)) == len(text.split("\n"))
+
+
+def _reach(blocks: Sequence[Block], changed: Sequence[bool], index: int, step: int) -> int:
+    """The last block the context of the changed block ``index`` takes in the direction
+    ``step`` (see the module docstring)."""
+    at = index + step
+    while 0 <= at < len(blocks) and not changed[at] and _is_heading(blocks[at].text):
+        at += step
+    return at if 0 <= at < len(blocks) else at - step
+
+
+def _where(blocks: Sequence[Block], first: int, visible: Visible) -> list[str]:
+    """The headings the changed block ``first`` stands under (see the module docstring)."""
+    stack: list[tuple[int, str]] = []
+    for block in blocks[:first + 1]:
+        for level, _, heading, _ in heading_lines(plain(block.text, ADDED)):
+            stack = [*(entry for entry in stack if entry[0] < level), (level, heading)]
+    text = blocks[first].text
+    added = heading_lines(plain(text, REMOVED))
+    if added and not heading_lines(plain(text, ADDED)):
+        stack = [entry for entry in stack if entry[0] < added[0][0]] or stack[:1]
+    return [checks_plain(heading, visible) for _, heading in stack]
+
+
+def _passage(body: str, blocks: Sequence[Block], changed: Sequence[bool], first: int,
+             last: int, visible: Visible) -> dict[str, Any]:
+    """The blocks ``first`` to ``last`` of the marked ``body`` as one passage."""
+    runs: list[list[Any]] = []  # [kind, start, end]
+    for index in range(first, last + 1):
+        kind = CHANGED if changed[index] else CONTEXT
+        if runs and runs[-1][0] == kind:
+            runs[-1][2] = blocks[index].end
+        else:
+            runs.append([kind, blocks[index].start, blocks[index].end])
+    return {"where": _where(blocks, changed.index(True, first), visible),
+            "parts": [{"kind": kind, "text": body[start:end]} for kind, start, end in runs]}
+
+
+def fix_passages(body: str, edits: Sequence[Mapping[str, str]], visible: Visible
+                 ) -> dict[str, list[dict[str, Any]]]:
+    """A proposed fix's edits where they stand on ``body`` (see the module docstring):
+    ``{passages: [{where, parts: [{kind, text}]}], undrawn: [{old, new, found}]}``, the
+    passages in page order; ``visible(link)``: what a reader sees of a wiki link."""
+    unmarkable = OPEN in body or CLOSE in body
+    spans: list[Edit] = []
+    undrawn = []
+    for edit in edits:
+        old, new = edit["old"], edit["new"]
+        start = find_once(body, old)
+        if start is None or unmarkable:
+            undrawn.append({"old": old, "new": new, "found": start is not None})
+            continue
+        end = start + len(old)
+        if _breaks_a_line(old, new):  # whole lines of the page, so lines line up
+            first = body.rfind("\n", 0, start) + 1
+            last = body.find("\n", end) if body.find("\n", end) >= 0 else len(body)
+            old, new = body[first:last], body[first:start] + new + body[end:last]
+            start, end = first, last
+        marked = _marked_edit(old, new, not start or body[start - 1] == "\n")
+        if OPEN not in marked or any(start < other_end and other_start < end
+                                     for other_start, other_end, _ in spans):
+            undrawn.append({"old": edit["old"], "new": edit["new"], "found": True})
+        else:
+            spans.append((start, end, marked))
+    marked_body = _edited(body, 0, len(body), spans)[0]
+    blocks = blocks_in(marked_body, 0, len(marked_body)) if spans else []
+    changed = [OPEN in block.text for block in blocks]
+    reaches: list[list[int]] = []
+    for index in (index for index, change in enumerate(changed) if change):
+        first, last = _reach(blocks, changed, index, -1), _reach(blocks, changed, index, 1)
+        if reaches and first <= reaches[-1][1] + 1:
+            reaches[-1][1] = max(reaches[-1][1], last)
+        else:
+            reaches.append([first, last])
+    return {"passages": [_passage(marked_body, blocks, changed, first, last, visible)
+                         for first, last in reaches],
+            "undrawn": undrawn}

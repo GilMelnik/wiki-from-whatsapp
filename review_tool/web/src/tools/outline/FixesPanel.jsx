@@ -2,36 +2,57 @@ import { useEffect, useRef, useState } from "react";
 import { ADDED_CLASS, Bidi, DELETED_CLASS, Dialog, Ltr, Panel, PanelState, useResource, useToast } from "@shell";
 import { api } from "./api.js";
 import { Legend } from "./ChangedPage.jsx";
-import { accountingLines, codeLines, confirmText, decisionBody, decisionText, fixAfterDecision, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
+import { accountingLines, codeLines, confirmText, CONTEXT, decisionBody, decisionText, fixAfterDecision, fixDrawing, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
 import { Markdown } from "./Markdown.jsx";
 
 // The main panel of the Fixes view: the fixes step 8's update call proposed for one page, in
 // order. Each fix: its kind as a short chip, its status, the model's reason in English, and
-// every edit IN PLACE on the page as it stands (the server marks what the edit takes out and
-// puts in, with the sentence before and after; the colours of the move preview, its legend
-// above), then the claims it tells or leaves out by short id. "Accept" is offered only when
-// the server finds the fix fits the page as it is now, else the reason shows. "Accept all",
-// "Reject all", "Undo the last accept" and the pages before and after stay in the footer. A
-// decision goes with the digest the page was loaded with: a page that changed meanwhile is
-// refused and shown again.
+// its edits IN PLACE on the page as it stands: each passage under a line saying which section
+// and sub-section it stands in, the paragraphs the fix changes in full with a line at their
+// side (what the fix takes out and puts in marked in the colours of the move preview, its
+// legend above), the nearest unchanged paragraph before and after, and any headings between,
+// in grey; then the claims it tells or leaves out by short id. A decided fix shows its edits
+// as they were proposed. "Accept" is offered only when the server finds the fix fits the page
+// as it is now, else the reason shows. "Accept all", "Reject all", "Undo the last accept" and
+// the pages before and after stay in the footer. A decision goes with the digest the page was
+// loaded with: a page that changed meanwhile is refused and shown again.
 
 const STATUS_BADGES = { proposed: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
 const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "Rejected" };
-const PLAIN_NOTE = "Plain text is the page as it stands: the sentence before and after each change.";
+const PLAIN_NOTE = "Grey text is the page as it stands around a change: the nearest paragraph before and after, and the headings between. A line at the side marks each paragraph the fix changes; the line above a passage says which section it is in.";
 
-function Passage({ passage, decided, titles, marks }) {
-  if (passage.text && !decided) {
-    return (
-      <div className="rounded border-s-4 border-slate-300 bg-slate-50 p-2">
-        <Markdown text={passage.text} titles={titles} marks={marks} />
-      </div>
-    );
-  }
+/** One passage of a proposed fix (fixes.fixDrawing): where it stands, then its parts. */
+function Passage({ passage, titles, marks }) {
   return (
-    <div className={`space-y-1 rounded border-s-4 p-2 ${decided ? "border-slate-300" : "border-rose-300"}`}>
-      <p className="text-xs text-slate-500">{decided ? "The edit as it was proposed:" : passage.found ? "This edit cannot be drawn in place:" : "This edit's text is not on the page as it stands:"}</p>
-      {passage.old && <Markdown text={passage.old} titles={titles} marks={marks} className={DELETED_CLASS} />}
-      {passage.new && <Markdown text={passage.new} titles={titles} marks={marks} className={ADDED_CLASS} />}
+    <div dir="rtl" lang="he" className="space-y-3 rounded border border-slate-200 p-2">
+      {/* Plain inline text, not a flex badge: inside a flex box Chrome does not mirror the
+          "›" between the headings, and it would point back against the Hebrew. */}
+      <p className="text-xs leading-6">
+        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600" title="Where on the page">
+          {passage.opening ? <bdi dir="ltr">{passage.where}</bdi> : passage.where}
+        </span>
+      </p>
+      {passage.parts.map((part, index) =>
+        part.kind === CONTEXT ? (
+          <Markdown key={index} text={part.text} titles={titles} marks={marks} className="text-slate-500" />
+        ) : (
+          <div key={index} className="border-s-4 border-blue-500 ps-3">
+            <Markdown text={part.text} titles={titles} marks={marks} />
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+/** An edit shown as its old and new text: a decided fix's, or one that cannot be drawn in
+ *  place (fixes.fixDrawing). */
+function ProposedEdit({ edit, titles, marks }) {
+  return (
+    <div className={`space-y-1 rounded border-s-4 p-2 ${edit.decided ? "border-slate-300" : "border-rose-300"}`}>
+      <p className="text-xs text-slate-500">{edit.note}</p>
+      {edit.old && <Markdown text={edit.old} titles={titles} marks={marks} className={DELETED_CLASS} />}
+      {edit.new && <Markdown text={edit.new} titles={titles} marks={marks} className={ADDED_CLASS} />}
     </div>
   );
 }
@@ -96,6 +117,7 @@ function FixCard({ fix, selected, onSelect, busy, onDecide, titles, marks }) {
     if (selected) ref.current?.scrollIntoView?.({ block: "nearest" });
   }, [selected]);
   const proposed = fix.status === PROPOSED;
+  const drawing = fixDrawing(fix);
   return (
     <section ref={ref} className={`card space-y-3 ${selected ? "ring-2 ring-blue-500" : ""}`} onClick={() => onSelect(fix.id)} aria-current={selected}>
       <header className="flex flex-wrap items-center gap-2">
@@ -123,8 +145,11 @@ function FixCard({ fix, selected, onSelect, busy, onDecide, titles, marks }) {
           Cannot be accepted: {fix.problem}
         </p>
       )}
-      {(fix.passages ?? []).map((passage, index) => (
-        <Passage key={index} passage={passage} decided={!proposed} titles={titles} marks={marks} />
+      {drawing.passages.map((passage, index) => (
+        <Passage key={index} passage={passage} titles={titles} marks={marks} />
+      ))}
+      {drawing.edits.map((edit, index) => (
+        <ProposedEdit key={index} edit={edit} titles={titles} marks={marks} />
       ))}
       {!fix.edits?.length && <p className="text-xs text-slate-500">This fix changes no text of the page.</p>}
       <Accounting fix={fix} />
