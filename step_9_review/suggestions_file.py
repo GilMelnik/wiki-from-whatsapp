@@ -70,7 +70,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from page_engine.model.paragraphs import checked_heading
 from page_engine.model.sections import PLACES
-from step_8_write_pages.section_move import MoveRequest
+from step_9_review.section_move import MoveRequest
 from utils.grouped_file import GroupBase, GroupedFile, Raw, repeated
 from utils.json_io import write_json_file
 from utils.reconcile import backup_file

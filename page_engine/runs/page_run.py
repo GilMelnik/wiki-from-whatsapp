@@ -8,7 +8,7 @@ full (``_from_text``), a page kept as it is (``kept``), a page stored with fixes
 (``fixed``), the asks of the run with what code did to each page before its request
 (``record_asks``), a page code settles with no call (``code_only``) and the whole pages file
 (``payload``, contract C9). Step 8 writes its pages through it (``step_8_write_pages.run``); the
-section mover (``step_8_write_pages.section_move``) and the fix store
+section mover (``step_9_review.section_move``) and the fix store
 (``page_engine.runs.fix_store``) store a page as a run stores it.
 """
 

@@ -27,7 +27,7 @@ from page_engine.runs.fix_store import FixStore
 from step_3_extract.short_ids import SHORT_ID_HASH_CHARS, SHORT_ID_PREFIX
 from step_5_same_complaint.claim_records import Record, load_claim_records
 from step_8_write_pages.run import run
-from step_8_write_pages.section_move import SectionMover
+from step_9_review.section_move import SectionMover
 from tests.claim_fixtures import claim_record, write_claim_inputs
 from tests.plan_fixtures import PAGE_IDS, make_plan, short_id_of
 from utils.json_io import write_json_file

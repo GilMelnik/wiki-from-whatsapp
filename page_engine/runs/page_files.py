@@ -7,7 +7,7 @@ sources and the plan, the moves log and the fixes file. ``load`` reads them as t
 and what it would do per page (``page_engine.runs.page_run.PageRun``,
 ``page_engine.runs.planner.Job``), with the write stage's model step 8 runs with, so the state
 it computes for a page is the one step 8's next run computes. The section mover
-(``step_8_write_pages.section_move``) and the fix store (``page_engine.runs.fix_store``) work on
+(``step_9_review.section_move``) and the fix store (``page_engine.runs.fix_store``) work on
 these files.
 
 ``write_pages`` stores C9 items and their ``metadata.pages`` states: it backs up each file it

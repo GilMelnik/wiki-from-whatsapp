@@ -10,7 +10,7 @@ from pathlib import Path
 
 from review_tool.tools.outline.tool import MoveBody
 from step_7_assign.rules import claims_on_page
-from step_8_write_pages.section_move import moved_record
+from step_9_review.section_move import moved_record
 from tests.test_outline_tool import Setup, _move
 
 

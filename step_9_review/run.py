@@ -12,7 +12,7 @@ not, with its problem, in the step's record. The usable findings of the pages a 
 become the step's three groups of the Outline tool's suggestions file (``suggest``: one group
 per certainty, replacing the step's earlier items about those pages; the hand-written groups
 are never touched). The owner then decides in the review site's Outline tool, where code moves
-a section or a paragraph with its references (``step_8_write_pages.section_move``); no model
+a section or a paragraph with its references (``step_9_review.section_move``); no model
 rewrites a page.
 
 The pages a run sends go, in the plan's order, into requests of ``placement.pages_per_request``

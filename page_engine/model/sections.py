@@ -1,6 +1,6 @@
 """A written page's sections as text: the outline, one unit taken out, a unit put in.
 
-Pure text work, no corpus and no file (``step_8_write_pages.section_move`` does the move with
+Pure text work, no corpus and no file (``step_9_review.section_move`` does the move with
 the claims and the checks). A page body is its lead (the text before the first heading), then
 ``##`` sections, each with its own text and its ``###`` sub-sections. A UNIT is a ``##``
 section with its sub-sections, or a single ``###`` sub-section; it is named by its heading's

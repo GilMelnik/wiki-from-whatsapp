@@ -19,7 +19,7 @@ from page_engine.model.points import EDITOR_REASON
 from page_engine.model.sections import Place
 from page_engine.runs.fix_store import FixRefused, FixStore
 from step_8_write_pages.run import run
-from step_8_write_pages.section_move import MoveRefused
+from step_9_review.section_move import MoveRefused
 from tests.fixes_support import (
     MOVE,
     SHORTER,

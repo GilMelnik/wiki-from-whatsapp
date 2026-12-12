@@ -1,4 +1,4 @@
-"""Store a section move (``step_8_write_pages.section_move``), and undo the last one.
+"""Store a section move (``step_9_review.section_move``), and undo the last one.
 
 ``SectionStore.store(request, digest, accept_problems=False)`` takes the cross-process locks
 of every file it writes, works the move out again on the files as they are now
@@ -45,7 +45,7 @@ from typing import Any
 
 from page_engine.fixes.fixes_file import drop_for_move, read_fixes, write_fixes
 from page_engine.runs.page_files import Wiki, changed_since, restore_written, write_pages
-from step_8_write_pages.section_move import MovePlan, MoveRefused, MoveRequest, SectionMover
+from step_9_review.section_move import MovePlan, MoveRefused, MoveRequest, SectionMover
 from utils.file_lock import file_locks
 from utils.json_io import read_json_if_present, write_json_file
 from utils.timestamps import utc_now_z

@@ -1,6 +1,6 @@
 """Move one section of a written page to another page, or cut it, by code: no model call and
 no rewriting (the owner's flow of 2026-12-08). ``SectionMover.plan`` works it all out and
-stores nothing (the preview); ``step_8_write_pages.section_store`` stores a plan.
+stores nothing (the preview); ``step_9_review.section_store`` stores a plan.
 
 What moves (``MoveRequest``; the text work is ``page_engine.model.sections``):
 

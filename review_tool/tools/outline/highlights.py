@@ -1,7 +1,7 @@
 """What a previewed move changes on its two pages, marked for the Outline tool's reader, so the
 browser draws each change where it is without comparing texts.
 
-Worked out on the server from the move's own plan (``step_8_write_pages.section_move.
+Worked out on the server from the move's own plan (``step_9_review.section_move.
 MovePlan``) with the same text functions the move uses; nothing here decides anything about
 the move. Each page is a list of PARTS in reading order, ``{"kind", "text"}``:
 
@@ -65,7 +65,7 @@ from page_engine.model.sections import (
     mark_changes,
     unlinked,
 )
-from step_8_write_pages.section_move import MovePlan
+from step_9_review.section_move import MovePlan
 from utils.markdown import HEADING_MARKER, LIST_MARKER
 from utils.wiki_links import WikiLink
 

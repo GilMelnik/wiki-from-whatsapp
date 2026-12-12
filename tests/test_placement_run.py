@@ -13,7 +13,7 @@ import pytest
 
 from page_engine.model.paragraphs import Paragraph
 from page_engine.model.sections import LAST, Place, UnitRef
-from step_8_write_pages.section_move import MoveRequest
+from step_9_review.section_move import MoveRequest
 from step_9_review.outline import PLACEMENT_CONFIG
 from step_9_review.prompt import SCHEMA, SYSTEM
 from step_9_review.run import placement_usd

@@ -2,7 +2,7 @@
 each proposed fix can be accepted NOW on the page as it stands (task 98).
 
 Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file and what step
-8 would do per page); the decisions themselves are ``step_8_write_pages.fix_store``'s.
+8 would do per page); the decisions themselves are ``page_engine.runs.fix_store``'s.
 
 - ``fixes_list``: ``{file, exists, counts: {proposed, accepted, rejected}, pages_waiting,
   pages: [{page_id, title, proposed, accepted, rejected, done}], last_accept}``, the pages in

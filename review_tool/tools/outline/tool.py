@@ -3,7 +3,7 @@
 The owner scans the written wiki as an outline (every page in the plan's order, under its
 categories, with its lead and its ``##`` / ``###`` sections and the words and claims of each),
 reads a section, and moves it, or one paragraph of its own text under a heading the owner
-types, to another page with a click: code does the move (``step_8_write_pages.section_move``),
+types, to another page with a click: code does the move (``step_9_review.section_move``),
 no model is called and no page is rewritten. The sections and paragraphs the placement check
 suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline``:
 
@@ -84,8 +84,8 @@ from review_tool.tools.outline.highlights import highlights
 from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_6_plan.model import PlanError
-from step_8_write_pages.section_move import MoveRequest, SectionMover
-from step_8_write_pages.section_store import SectionStore
+from step_9_review.section_move import MoveRequest, SectionMover
+from step_9_review.section_store import SectionStore
 from step_9_review.suggestions_file import (
     DISMISSED,
     Key,
