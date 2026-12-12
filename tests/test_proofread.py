@@ -138,12 +138,14 @@ def test_the_wiki_hebrew_rules_reach_the_writer_and_the_editor() -> None:
 
 
 def test_the_prompt_and_schema_are_the_tested_ones() -> None:
-    """Task 57's comparison of four models ran with this schema and with this prompt less two
+    """Task 57's comparison of four models ran with this schema and with this prompt less three
     lines: the owner's rules of 2026-11-28 (a mostly Hebrew sentence starts with a Hebrew word)
     and of 2026-11-29 (the fixed spellings, extended on 2026-12-05: pregnancy, mother, chair,
-    visa and the Academy's rules) were added after it and were not part of that comparison."""
+    visa and the Academy's rules), and the line the owner approved on 2026-12-12 (a general
+    word that stands in for something specific must be clear from its own sentence and the one
+    before it) were added after it and were not part of that comparison."""
     assert hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest() == (
-        "9db654b4cc936d82f7343776a46d62c924764903421eff2ba0e933b50a18b8fd")
+        "b401fa36e37b226d05f8375060d6c7187a03d1cc1d93dfdd2fb8ca25ce51cd84")
     assert hashlib.sha256(json.dumps(SCHEMA, sort_keys=True).encode("utf-8")).hexdigest() == (
         "4b85bdd8eb3c4a7273fcff25e096b8355d61c709f923781b9811288a95fe5973")
     assert user_message("גוף") == "<article>\nגוף\n</article>"

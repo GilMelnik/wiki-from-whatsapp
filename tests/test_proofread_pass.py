@@ -40,13 +40,15 @@ from utils.reconcile import fingerprint
 PAGES = ["agencies", "costs", "clinics", "hospital"]
 NEW = "משפט חדש ונוסף."
 NEW_EDIT = {"old": "ונוסף", "new": "נוסף", "kind": "grammar", "why": "reads better"}
-# sha256 of [system, user, schema] of each page's request on the synthetic wiki, recorded with
-# the code before task 106 (8892faa): the request must not change by one byte.
+# sha256 of [system, user, schema] of each page's request on the synthetic wiki. Recorded with
+# the code before task 106 (8892faa) and taken again on 2026-12-12 for the one line the owner
+# approved in the editor's instructions (a general word that stands in for something specific):
+# apart from that line the request must not change by one byte.
 RECORDED = {
-    "agencies": "4e9ebf6060ba6776d23f966a78cec70e422f6f63e330a4592e8921a27fcfcb21",
-    "costs": "6146b71a3ee06c944c25876bc1d1eb90f456156ccd724b29f75debbc768a65ff",
-    "clinics": "e92fa2a919fe593c56cb51bc382937fdd84afed2dcca169833f4ce80b1a8f109",
-    "hospital": "bd42e1a237812b517cfc92524a22f81a7d0f2c2fb98cfed7857c931a2778cbee",
+    "agencies": "7cd2de6555c5c571ae13cac5fbf442a2fdde462fbd69835b9428df57eb5f2dc3",
+    "costs": "9e1b6de517eca659e8695d374547b13a711b139f2b360e00d6ee7a0abc73dd60",
+    "clinics": "aa48f6c58a9e432994c42dfb16b8f181bc47c50eee6b0b270f0df131f714714b",
+    "hospital": "c01c1453a36550a8d14e25253df0e575d095827b14b29e1d51aaacccc03165e0",
 }
 
 

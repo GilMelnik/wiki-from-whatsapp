@@ -61,6 +61,11 @@ Hebrew, where a native writer would say it differently;
 construct state;
 - heavy noun chains, needless passives and bureaucratic phrasing where plain Hebrew is \
 shorter and clearer;
+- a general word or phrase that stands in for something specific ("ההליך", "התהליך", \
+"הנושא", "על כך") where a reader cannot tell what it stands for from its own sentence and \
+the one before it, above all in a sentence that sends the reader to another page (kind \
+`other`; name the specific thing with words the article already uses for it; when the \
+article does not make clear what is meant, leave the sentence as it is);
 - a break of this rule of the wiki (kind `other`; reword the opening only): """ + HEBREW_WRITING_RULES + """
 - a word that breaks the wiki's fixed spellings (kind `other`; change only that word): """ + HEBREW_FIXED_SPELLINGS + """
 - anything else that makes an Israeli reader feel the text was not written in Hebrew.
