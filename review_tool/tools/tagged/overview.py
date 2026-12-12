@@ -11,7 +11,6 @@ a model or decides anything.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,6 +19,7 @@ from typing import Any
 from review_tool.artifacts import ArtifactNode
 from step_1_threads_split.message import message_record
 from step_3_extract.tagged import TaggedMember, tagged_members
+from utils.json_io import read_json_file
 from utils.threads_io import person_key
 
 PROVIDER = "provider"
@@ -32,7 +32,7 @@ SHOWS = (WAITING, UNDECIDED, "decided", "all")
 
 
 def _read(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    return read_json_file(path) if path.is_file() else None
 
 
 def decision_status(decision: Mapping[str, Any] | None) -> str:

@@ -59,6 +59,7 @@ from step_1_threads_split.run import load_export_messages
 from step_1_threads_split.splitter import EmbedFn, SplitParams, ThreadSplitter, embedding_text
 from utils.config import section
 from utils.embedder import embed_texts
+from utils.json_io import read_json_file
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.paths import (
     CHAT_ANDROID_PATH,
@@ -461,7 +462,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     reference = load_threads(args.reference)["threads"]
     weaker = []
     if args.reviewed is not None:
-        classified = json.loads(args.reviewed.read_text(encoding="utf-8"))["threads"]
+        classified = read_json_file(args.reviewed)["threads"]
         weaker = reviewed_unchanged(reference, load_threads(args.edited)["threads"], classified)
     owner = None
     if gold.get("conversations") or weaker:

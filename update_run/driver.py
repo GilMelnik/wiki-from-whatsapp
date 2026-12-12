@@ -29,7 +29,6 @@ One update, start to end:
 
 from __future__ import annotations
 
-import json
 import logging
 import shutil
 from collections.abc import Callable, Mapping, Sequence
@@ -54,7 +53,7 @@ from update_run.exports import (
 from update_run.record import UpdateReport, scalar_summary, update_log
 from update_run.state import BUSY, COMMAND, PAID, REVIEW, THROUGH, UpdateState
 from utils.config import section
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.paths import (
     CHAT_ANDROID_PATH,
     INPUT_CONFIG,
@@ -467,7 +466,7 @@ def _content(path: Path) -> Any:
     if not path.is_file():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = read_json_file(path)
     except (UnicodeDecodeError, ValueError):
         return file_fingerprint(path)
     return {k: v for k, v in data.items() if k != "metadata"} if isinstance(data, dict) else data

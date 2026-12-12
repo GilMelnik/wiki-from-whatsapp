@@ -14,7 +14,6 @@ edit is refused with that sentence (``OldFormat``). Nothing is ever written to s
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -26,7 +25,7 @@ from review_tool.tools.threads.history import EditHistory, UndoEntry
 from review_tool.tools.threads.operations import Edit, EditRefused, ThreadEditor
 from review_tool.tools.threads.views import ThreadViews
 from utils.config import section
-from utils.json_io import read_json_if_present, write_json_file
+from utils.json_io import read_json_file, read_json_if_present, write_json_file
 from utils.reconcile import backup_file
 from utils.timestamps import local_now
 
@@ -67,7 +66,7 @@ class ThreadsStore:
         self.source = edited if edited.exists() else original
         self.gold = gold
         self.history = history
-        payload = json.loads(self.source.read_text(encoding="utf-8"))  # FileNotFoundError → 409
+        payload = read_json_file(self.source)  # FileNotFoundError → 409
         self.problem = format_problem(self.source, payload)
         self.payload: dict[str, Any] = payload if self.problem is None else {"threads": []}
         self.chat = ChatIndex(self.threads, export_rank(export) if self.problem is None else {})

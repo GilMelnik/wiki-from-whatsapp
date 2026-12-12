@@ -57,7 +57,6 @@ from __future__ import annotations
 import argparse
 import copy
 import dataclasses
-import json
 import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -82,6 +81,7 @@ from step_11_site.index import index_text
 from step_11_site.process_numbers import PipelineFiles, ProcessNumbers
 from step_11_site.rtl import HEBREW_CSS
 from utils.config import LLM_CONFIG, PROJECT_ROOT, section
+from utils.json_io import read_input
 from utils.llm_client import LLMClient
 from utils.logging_setup import setup_step_logging
 from utils.okf import parse_page
@@ -212,12 +212,6 @@ def sync_docs(docs_dir: Path, files: dict[str, str]) -> tuple[list[str], list[st
     return sorted(written), sorted(removed)
 
 
-def _load(path: Path, what: str) -> dict[str, Any]:
-    if not path.is_file():
-        raise FileNotFoundError(f"step 11 needs the {what} at {path}; run the earlier steps first")
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def _anchored(files: dict[str, str], anchors_path: Path, llm: LLMClient | None, use_batch: bool) -> dict[str, str]:
     """``files`` with the stored English anchor in every section heading; the anchors of new
     headings are asked from the model first and stored (``heading_anchors.json``)."""
@@ -282,10 +276,10 @@ def run(
     """
     plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
     threads_path = threads_path or resolve_threads_path()
-    plan = _load(plan_path, "plan (step 6)")
-    pages = _load(pages_path, "written pages (step 8)")["pages"]
+    plan = read_input(plan_path, "step 11", "plan (step 6)")
+    pages = read_input(pages_path, "step 11", "written pages (step 8)")["pages"]
     claims = load_claim_records(sources)
-    period = messages_period(_load(threads_path, "conversations (step 1)"))
+    period = messages_period(read_input(threads_path, "step 11", "conversations (step 1)"))
     names = load_entity_names(sources)
     counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,

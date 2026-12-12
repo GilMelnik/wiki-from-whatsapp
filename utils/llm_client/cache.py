@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 
 CacheValue = str | list[dict[str, Any]]
 
@@ -48,8 +48,7 @@ class LLMCache:
         path = self._cache_path(key)
         if not path.exists():
             return None
-        with path.open(encoding="utf-8") as f:
-            data = json.load(f)
+        data = read_json_file(path)
         return data["response"]
 
     def _write_cache(self, key: str, response: CacheValue) -> None:

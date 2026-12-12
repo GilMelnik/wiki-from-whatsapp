@@ -34,7 +34,6 @@ targets; front matter is rebuilt in code).
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -46,7 +45,7 @@ from step_6_plan.model import find_node, validation_errors, PlanError
 from step_5_same_complaint.release import withheld_ids
 from step_5_same_complaint.withhold import REASON as WITHHELD
 from utils.config import section
-from utils.json_io import read_json_file
+from utils.json_io import read_input, read_json_file
 from utils.paths import ASSIGNMENTS, PLAN, resolve, resolve_entities_path
 from utils.reconcile import fingerprint
 
@@ -69,15 +68,6 @@ def last_backed(by_month: Mapping[str, Mapping[str, int]]) -> tuple[str, int] | 
         return None
     month = max(months)
     return month, by_month[month]["supporters"]
-
-
-def _read(path: Path, what: str) -> dict[str, Any]:
-    if not path.is_file():
-        raise FileNotFoundError(f"step 8 needs the {what} at {path}; run the earlier steps first")
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{path} is not valid JSON: {exc}") from exc
 
 
 def entity_names(entities: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -147,11 +137,11 @@ class Corpus:
         plan_path = plan_path or resolve(PLAN)
         assignments_path = assignments_path or resolve(ASSIGNMENTS)
         claims = load_claim_records(sources)
-        plan = _read(plan_path, "plan (step 6)")
+        plan = read_input(plan_path, "step 8", "plan (step 6)")
         errors = validation_errors(plan)
         if errors:
             raise PlanError([f"{plan_path} is not a valid C7 plan; fix it in the plan tool", *errors])
-        assignments = _read(assignments_path, "assignments (step 7)")["assignments"]
+        assignments = read_input(assignments_path, "step 8", "assignments (step 7)")["assignments"]
         files = {**sources.files(), "plan": plan_path, "assignments": assignments_path}
         corpus = cls({claim["short_id"]: claim for claim in claims}, plan, assignments, files,
                      withheld=withheld_ids(claims, sources),

@@ -26,7 +26,6 @@ corrected conversations (``gold_conversations``); ``freeze_gold --add`` keeps th
 from __future__ import annotations
 
 import bisect
-import json
 import logging
 import random
 import shutil
@@ -37,7 +36,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.timestamps import local_now
 
 logger = logging.getLogger(__name__)
@@ -152,7 +151,7 @@ def load_gold(gold_path: Path) -> dict[str, Any]:
             f"gold file {gold_path} not found; tag the gold windows, then run "
             "`python -m step_1_threads_split.evaluate --freeze-gold`"
         )
-    gold = json.loads(gold_path.read_text(encoding="utf-8"))
+    gold = read_json_file(gold_path)
     WindowSet(Window.from_dict(window) for window in gold["windows"])
     listed = [wa_id for window in gold["windows"] for wa_id in window["message_ids"]]
     if len(listed) != len(set(listed)) or set(listed) != set(gold["messages"]):

@@ -18,20 +18,20 @@ config from here so the file is parsed one time.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 
+from utils.json_io import read_json_file
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _CONFIG_PATH = PROJECT_ROOT / "config.json"
 
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
-with _CONFIG_PATH.open(encoding="utf-8") as _f:
-    ROOT_CONFIG: dict[str, Any] = json.load(_f)
+ROOT_CONFIG: dict[str, Any] = read_json_file(_CONFIG_PATH)
 
 
 def section(name: str) -> dict[str, Any]:

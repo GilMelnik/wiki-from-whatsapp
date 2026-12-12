@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from utils.config import LOGGING_CONFIG, ROOT_CONFIG
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.logging_setup import LOG_FORMAT, git_commit
 from utils.timestamps import local_now
 
@@ -51,7 +51,7 @@ class UpdateReport:
         )
 
     def add(self, kind: str, step: str | None, **fields: Any) -> None:
-        report = json.loads(self.path.read_text(encoding="utf-8"))
+        report = read_json_file(self.path)
         report["events"].append(json_safe({"at": local_now(), "kind": kind, "step": step, **fields}))
         report["git_commit_last"] = git_commit()
         write_json_file(report, self.path)

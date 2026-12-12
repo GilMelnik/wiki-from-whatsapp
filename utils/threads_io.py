@@ -20,13 +20,13 @@ The labels come from ``config.json`` ``extract.render``.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from utils.config import section
+from utils.json_io import read_json_file
 from utils.paths import resolve_threads_path
 from utils.reactions import summarize_reactions
 
@@ -48,9 +48,16 @@ def person_key(person: Any) -> str:
     return str(person or "")
 
 
+def read_export(path: Path) -> Any:
+    """The chat export's JSON: the list of messages the export tool writes (what to do with
+    anything else is the caller's); ``FileNotFoundError`` when there is no file."""
+    if not path.is_file():
+        raise FileNotFoundError(f"chat export not found: {path}")
+    return read_json_file(path)
+
+
 def load_threads(path: Path | str = DEFAULT_THREADS_PATH) -> dict[str, Any]:
-    with Path(path).open(encoding="utf-8") as f:
-        return json.load(f)
+    return read_json_file(Path(path))
 
 
 def messages_period(threads: dict[str, Any]) -> tuple[str, str]:
@@ -109,8 +116,7 @@ def load_export_index(path: Path | str) -> dict[str, dict[str, Any]]:
             f"Chat export not found: {export_path}. Quotes and reactions are joined from it "
             "by message id; pass the export path (or None when threads carry them inline)."
         )
-    with export_path.open(encoding="utf-8") as f:
-        return export_index(json.load(f))
+    return export_index(read_export(export_path))
 
 
 def export_index(messages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

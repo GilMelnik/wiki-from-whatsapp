@@ -65,7 +65,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import json
 import logging
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -89,7 +88,7 @@ from step_7_assign.rules import (
     plan_snapshot,
     redecide,
 )
-from utils.json_io import read_json_if_present
+from utils.json_io import read_json_file, read_json_if_present
 from utils.llm_client import Classifier, LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import usd
@@ -376,7 +375,7 @@ def run(
     source = sources.claims or resolve_claims_path()
     plan_source = plan_path or resolve(PLAN)
     claims = load_claim_records(sources)
-    plan = json.loads(plan_source.read_text(encoding="utf-8"))
+    plan = read_json_file(plan_source)
     errors = validation_errors(plan)
     if errors:
         raise PlanError([f"{plan_source} is not a valid C7 plan; fix it in the plan tool", *errors])

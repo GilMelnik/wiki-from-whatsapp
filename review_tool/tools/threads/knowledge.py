@@ -17,7 +17,6 @@ holds depends on the conversation's messages now.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 from copy import deepcopy
 from pathlib import Path
@@ -26,7 +25,7 @@ from typing import Any, Literal
 from review_tool.tools.threads.operations import EditRefused
 from review_tool.tools.threads.store import EDITED_BY
 from step_2_classify.labels import LabelRule, hand_record
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.reconcile import backup_file
 from utils.timestamps import local_now
 
@@ -40,7 +39,7 @@ NOT_RUN = (
 def _read(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = read_json_file(path)
     if not isinstance(payload, dict) or not isinstance(payload.get("threads"), list):
         raise ValueError(f"{path} is not step 2's output: expected an object with a 'threads' list")
     return payload

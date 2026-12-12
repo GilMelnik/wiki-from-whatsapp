@@ -27,7 +27,6 @@ decided, its marks are the repair's (``_correction.scrub``), not the original fi
 
 from __future__ import annotations
 
-import json
 import time
 from collections import Counter
 from copy import deepcopy
@@ -37,7 +36,7 @@ from typing import Any, Literal
 from review_tool.fs import iso_utc
 from step_3_extract import corrections
 from step_3_extract.scrub import REDACTION_MARK, restore_scrubbed_text
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.reconcile import backup_file
 
 Decision = Literal["accept", "restore"]
@@ -72,8 +71,7 @@ def review_status(claim: dict[str, Any]) -> str | None:
 def _read_claims_file(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
-    with path.open(encoding="utf-8") as f:
-        payload = json.load(f)
+    payload = read_json_file(path)
     if not isinstance(payload, dict) or not isinstance(payload.get("claims"), list):
         raise ValueError(f"{path} is not a claims file: expected an object with a 'claims' list")
     return payload

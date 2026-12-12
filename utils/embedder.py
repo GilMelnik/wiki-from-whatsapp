@@ -22,7 +22,6 @@ embedding spaces are incompatible, so never mix vectors from different models.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import time
@@ -39,7 +38,7 @@ from google.genai import types as genai_types
 
 from utils.config import DATA_DIR, section
 from utils.file_lock import file_lock
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +80,7 @@ class _VectorStore:
         empty = ([], np.zeros((0, self.dim), dtype=STORE_DTYPE))
         if not self.keys_path.exists() or not self.npy_path.exists():
             return empty
-        with self.keys_path.open(encoding="utf-8") as f:
-            keys: list[str] = json.load(f)
+        keys: list[str] = read_json_file(self.keys_path)
         matrix = np.load(self.npy_path)
         if matrix.ndim != 2 or matrix.shape[1] != self.dim or matrix.shape[0] < len(keys):
             logger.warning(

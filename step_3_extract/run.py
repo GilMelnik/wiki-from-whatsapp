@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import json
 import logging
 from collections.abc import Collection
 from pathlib import Path
@@ -57,7 +56,7 @@ from step_3_extract.claims import (
 from step_3_extract.prompt import EXTRACT_CONFIG, EXTRACT_SYSTEM, FRESH_SCHEMA, UPDATE_SCHEMA
 from step_3_extract.scrub import scrub_claims
 from step_3_extract.tagged import load_table, provider_names
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import setup_step_logging
@@ -83,8 +82,7 @@ def load_audit(path: Path) -> dict[str, dict[str, Any]]:
 
     if not path.is_file():
         return {}
-    with path.open(encoding="utf-8") as f:
-        return {record["claim_id"]: record for record in json.load(f).get("audit", [])}
+    return {record["claim_id"]: record for record in read_json_file(path).get("audit", [])}
 
 
 def write_audit(path: Path, records: list[dict[str, Any]]) -> None:
@@ -285,8 +283,7 @@ def run(
         t["thread_id"]: t
         for t in load_threads(threads_path or resolve_threads_path())["threads"]
     }
-    with Path(classified_path or resolve_classified_path()).open(encoding="utf-8") as f:
-        knowledge = knowledge_thread_ids(json.load(f))
+    knowledge = knowledge_thread_ids(read_json_file(Path(classified_path or resolve_classified_path())))
     unknown = [tid for tid in knowledge if tid not in threads]
     if unknown:
         logger.warning(

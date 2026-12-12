@@ -14,13 +14,13 @@ fewer than ``PHONE_MIN_DIGITS`` digits) by its exact text.
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Any
 
 from step_1_threads_split.run import load_export_messages
 from utils.config import section
+from utils.json_io import read_json_file
 
 PRIVACY_CONFIG = section("extract")["privacy_review"]
 PHONE_MIN_DIGITS = PRIVACY_CONFIG["phone_min_digits"]
@@ -84,7 +84,7 @@ class KnownContacts:
     def __init__(self, original: Path, edited: Path) -> None:
         source = edited if edited.is_file() else original
         self.available = source.is_file()
-        entities = json.loads(source.read_text(encoding="utf-8")).get("entities", []) if self.available else []
+        entities = read_json_file(source).get("entities", []) if self.available else []
         self._owners: dict[tuple[str, str], list[dict[str, str]]] = {}
         for entity in entities:
             for field, how in CONTACT_FIELDS:

@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.timestamps import local_now
 
 REVIEW, PAID, BUSY, THROUGH = "review", "paid", "busy", "through"
@@ -44,7 +44,7 @@ class UpdateState:
         if not path.is_file():
             return cls(path, {})
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = read_json_file(path)
         except json.JSONDecodeError as exc:
             raise ValueError(f"{path} is not valid JSON ({exc}); restore it from a backup") from exc
         if not isinstance(data, dict):

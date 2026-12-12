@@ -29,6 +29,7 @@ from typing import Any
 
 from utils.config import section
 from utils.export_dates import has_seconds, parse_android_datetime
+from utils.threads_io import read_export
 
 UPDATE_CONFIG = section("update")
 Message = dict[str, Any]
@@ -40,10 +41,8 @@ class NotAContinuation(ValueError):
 
 def load_export(path: Path) -> list[Message]:
     """The export's messages; raises ``ValueError`` on anything but a non-empty JSON list."""
-    if not path.is_file():
-        raise FileNotFoundError(f"chat export not found: {path}")
     try:
-        messages = json.loads(path.read_text(encoding="utf-8"))
+        messages = read_export(path)
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(messages, list) or not messages:
