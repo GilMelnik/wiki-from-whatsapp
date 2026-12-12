@@ -18,10 +18,11 @@ the points keep only the page's main claims (``points.tidy``). ``applied`` is on
 to a page (``FixMisfit`` when it does not fit: an ``old`` not found exactly once, two edits on
 the same text, a ``joins`` whose ``to`` is in no point). ``checked`` runs step 8's own checks
 (``checks.problems``, with the sentences of the body before as kept text) before and after:
-a problem that was not there before is NEW (a problem of the same kind whose list only shrank
-is not new), and so is a main claim whose last mark the fix takes out without accounting for
-it (a mention claim cannot be accounted for on this page, so its last mark may go). A fix that
-does not fit or brings a new problem cannot be accepted. A fix is all or nothing.
+a problem that was not there before is NEW (``checks.new_problems``: a problem of the same
+kind whose list only shrank is not new), and so is a main claim whose last mark the fix takes
+out without accounting for it (a mention claim cannot be accounted for on this page, so its
+last mark may go). A fix that does not fit or brings a new problem cannot be accepted. A fix
+is all or nothing.
 """
 
 from __future__ import annotations
@@ -35,21 +36,21 @@ from step_5_same_complaint.withhold import REASON as WITHHELD
 from step_8_write_pages.checks import (
     AnswerRules,
     cited_ids,
+    new_problems,
     problems,
     rules_for,
     sentences,
     without_withheld,
 )
+from step_8_write_pages.edits import locate, spliced, touching
 from step_8_write_pages.inputs import PAGES_CONFIG, PageContext
 from step_8_write_pages.points import LeftOut, Point, tidy
-from step_8_write_pages.second_ask import find_once
 from step_8_write_pages.sections import SentenceChange, strip_marks
 
 FIXES_CONFIG = PAGES_CONFIG["fixes"]
 FIX_KINDS = tuple(FIXES_CONFIG["kinds"])
 Fix = dict[str, Any]
 _BLANK_RUN = re.compile(r"\n{3,}")
-_ITEMS = re.compile(r", |; ")
 
 
 class FixMisfit(ValueError):
@@ -134,23 +135,18 @@ def _joined(left: str, new: str, right: str) -> str:
 
 def edited_body(body: str, edits: Sequence[Mapping[str, str]]) -> str:
     """``body`` with ``edits`` made (see the module docstring); ``FixMisfit`` when one does
-    not fit. A deletion is closed up where it was (``_joined``); nothing else changes."""
-    spans = []
-    for edit in edits:
-        start = find_once(body, edit["old"])
-        if start is None:
+    not fit. The edits are applied against ``body`` (``step_8_write_pages.edits``); a deletion
+    is closed up where it was (``_joined``); nothing else changes."""
+    found = [locate(body, edit) for edit in edits]
+    for edit, place in zip(edits, found):
+        if place is None:
             count = body.count(edit["old"]) if edit["old"] else 0
             raise FixMisfit(f"the text «{_short(edit['old'])}» is "
                             + ("empty" if not edit["old"] else
                                "not in the page" if count == 0 else f"in the page {count} times"))
-        spans.append((start, start + len(edit["old"]), edit["new"]))
-    spans.sort()
-    for (_, end, _), (start, _, _) in zip(spans, spans[1:]):
-        if start < end:
-            raise FixMisfit("two of its edits touch the same text")
-    for start, end, new in reversed(spans):
-        body = _joined(body[:start], new, body[end:])
-    return body
+    if any(touching(found)):
+        raise FixMisfit("two of its edits touch the same text")
+    return spliced(body, found, _joined)
 
 
 def named_claims(fix: Mapping[str, Any]) -> list[str]:
@@ -184,26 +180,6 @@ def applied(page: PageParts, fix: Mapping[str, Any]) -> PageParts:
     body = edited_body(page.body, fix["edits"]) if fix["edits"] else page.body
     points, left_out = accounted(page.points, page.left_out, fix)
     return PageParts(body, points, left_out)
-
-
-def _head_and_items(problem: str) -> tuple[str, set[str]]:
-    head, _, rest = problem.partition(": ")
-    return head, set(_ITEMS.split(rest))
-
-
-def new_problems(before: Collection[str], after: Sequence[str]) -> list[str]:
-    """The problems of ``after`` that were not there before: neither the same text nor a
-    problem of the same kind (the text up to its first ": ") whose items (split at ", " and
-    "; ") were all there already."""
-    heads = [_head_and_items(problem) for problem in before]
-    found = []
-    for problem in after:
-        if problem in before:
-            continue
-        head, items = _head_and_items(problem)
-        if not any(head == old_head and items <= old_items for old_head, old_items in heads):
-            found.append(problem)
-    return found
 
 
 def unaccounted_marks(before: str, after: str, fix: Mapping[str, Any],

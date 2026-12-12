@@ -40,8 +40,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +48,7 @@ from step_8_write_pages.fixes_file import drop_for_move, read_fixes, write_fixes
 from step_8_write_pages.inputs import input_fingerprint
 from step_8_write_pages.run_guard import REFRESH_KEYS
 from step_8_write_pages.section_move import MovePlan, MoveRefused, MoveRequest, SectionMover, Wiki
-from utils.file_lock import file_lock
+from utils.file_lock import file_locks
 from utils.json_io import read_json_if_present, write_json_file
 from utils.paths import Artifact
 from utils.reconcile import backup_file, merge_edited, restore_backup
@@ -87,13 +86,6 @@ class SectionStore:
         return (self.mover.assignments.edited, self.mover.pages.edited,
                 self.mover.pages.original, self.moves_path, self.mover.fixes)
 
-    @contextmanager
-    def _locked(self) -> Iterator[None]:
-        with ExitStack() as stack:
-            for path in sorted({path.resolve() for path in self.files}):
-                stack.enter_context(file_lock(path))
-            yield
-
     def _log(self) -> dict[str, Any]:
         return read_json_if_present(self.moves_path) or {"moves": []}
 
@@ -103,7 +95,7 @@ class SectionStore:
         the module docstring); returns the plan's summary with ``at`` and the ``backups``.
         ``MoveRefused`` (nothing written) when it cannot be made, is not the previewed plan or
         has new problems that were not accepted."""
-        with self._locked():
+        with file_locks(*self.files):
             wiki = self.mover.load()
             plan = self.mover.plan(request, wiki)
             if plan.digest != digest:
@@ -142,7 +134,7 @@ class SectionStore:
         """Undo the move ``move_id`` (see the module docstring); returns its log entry.
         ``MoveRefused`` (nothing written) when it is not the last move or a file it wrote
         changed since."""
-        with self._locked():
+        with file_locks(*self.files):
             log = self._log()
             entry = next((entry for entry in reversed(log["moves"]) if not entry.get("undone")),
                          None)

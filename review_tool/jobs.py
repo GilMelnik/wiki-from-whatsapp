@@ -1,8 +1,8 @@
 """Run pipeline steps as subprocesses of the server and stream their output as events.
 
-``JobRunner.run_step(step)`` starts ``python -m <module>`` of an incremental-safe step
-(``review_tool.steps``) with this interpreter, the repository root as working directory and the
-server's data directory in ``WIKI_DATA_DIR``. Its merged stdout/stderr is kept as a tail of
+``JobRunner.run_step(step)`` starts ``python -m <module>`` of a step (``review_tool.steps``)
+with this interpreter, the repository root as working directory and the server's data
+directory in ``WIKI_DATA_DIR``. Its merged stdout/stderr is kept as a tail of
 ``review.jobs.log_lines`` lines and published in batches. Events (all with ``key`` = the
 artifact the step produces):
 
@@ -167,13 +167,6 @@ class JobRunner:
         except KeyError as exc:
             raise JobRefused(404, exc.args[0]) from None
         spec = step.spec
-        if not spec.incremental_safe:
-            hint = f" `python -m {spec.module}`" if spec.module else ""
-            raise JobRefused(
-                409,
-                f"{spec.title} cannot run from here yet: it does not process only what changed "
-                f"and could overwrite manual edits. Run it by hand{hint}.",
-            )
         with self._lock:
             if self._closed:
                 raise JobRefused(503, "The server is shutting down; no new run can start.")

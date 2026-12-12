@@ -27,12 +27,9 @@ def long_article(system: Any, user: Any, task: str) -> dict[str, Any]:
         lines.append(f"הטענה {sid} מספרת על הניסיון הראשון.[^{sid}] עוד פרט על {sid} מאותה "
                      f"שיחה.[^{sid}]")
     lines.append(f"ראו גם [[{other}|דף אחר]] ו[[label:usa|ארה\"ב]].[^{ids[0]}]")
-    answer = {**points_of(main_ids_in(user)), "body": "\n".join(lines),
-              "questions": ["שאלה?"],
-              "related": [{"page_id": other, "relation": "see_also"}]}
-    if task.startswith("update:"):
-        answer["no_change"] = False
-    return answer
+    return {**points_of(main_ids_in(user)), "body": "\n".join(lines),
+            "questions": ["שאלה?"],
+            "related": [{"page_id": other, "relation": "see_also"}]}
 
 
 def current_body(user: Any) -> str:

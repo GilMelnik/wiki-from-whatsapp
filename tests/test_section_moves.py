@@ -258,6 +258,23 @@ def test_moves_that_cannot_be_made_are_refused(ws: SectionWorkspace) -> None:
         mover.plan(request("agencies", CHOICE, "clinics", Place("last")))
 
 
+def test_a_problem_whose_list_only_shrank_is_not_new_and_one_whose_list_grew_is(
+        ws: SectionWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    found = section_move.problems
+
+    def with_a_list(answer: dict, rules: object) -> list[str]:
+        if rules.page_id not in ("agencies", "costs"):
+            return found(answer, rules)
+        items = "one, two" if "שאלות לסוכנות" in answer["body"] else "one"
+        return found(answer, rules) + [f"a made-up list: {items}"]
+
+    monkeypatch.setattr(section_move, "problems", with_a_list)
+    plan = ws.mover().plan(request("agencies", "שאלות לסוכנות", "costs", Place("last"),
+                                   parent=CHOICE))
+    assert plan.pages["agencies"].problems_after[-1] == "a made-up list: one"  # it shrank
+    assert plan.new_problems == {"costs": ["a made-up list: one, two"]}  # it grew
+
+
 def test_a_move_with_a_new_problem_is_stored_only_when_accepted(
         ws: SectionWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
     found = section_move.problems

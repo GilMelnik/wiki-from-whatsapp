@@ -32,8 +32,7 @@ is refused, so a decision made on an old screen is never applied to a changed pa
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +55,7 @@ from step_8_write_pages.run import PagesRun
 from step_8_write_pages.section_move import SectionMover, Wiki
 from step_8_write_pages.section_store import changed_since, restore_written, write_pages
 from step_8_write_pages.writer import current_text
-from utils.file_lock import file_lock
+from utils.file_lock import file_locks
 from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z
 
@@ -84,13 +83,10 @@ class FixStore:
         self.path = mover.fixes
         self.logger = mover.logger
 
-    @contextmanager
-    def _locked(self) -> Iterator[None]:
-        files = (self.mover.pages.original, self.mover.pages.edited, self.path)
-        with ExitStack() as stack:
-            for path in sorted({path.resolve() for path in files}):
-                stack.enter_context(file_lock(path))
-            yield
+    @property
+    def files(self) -> tuple[Path, ...]:
+        """The files a decision may write, each locked while it is made."""
+        return (self.mover.pages.original, self.mover.pages.edited, self.path)
 
     def _chosen(self, payload: dict[str, Any], page_id: str, fix_ids: Sequence[str] | None
                 ) -> list[dict[str, Any]]:
@@ -129,7 +125,7 @@ class FixStore:
                digest: str | None = None) -> dict[str, Any]:
         """Accept fixes (see the module docstring); returns ``{accepted, refused: {fix id:
         why}, accept: the accept's id or None, finished}``."""
-        with self._locked():
+        with file_locks(*self.files):
             wiki = self.mover.load()
             payload = read_fixes(self.path)
             self._check(wiki, payload, page_id, digest)
@@ -164,7 +160,7 @@ class FixStore:
     def reject(self, page_id: str, fix_ids: Sequence[str] | None = None,
                digest: str | None = None) -> dict[str, Any]:
         """Reject fixes (see the module docstring); returns ``{rejected, finished}``."""
-        with self._locked():
+        with file_locks(*self.files):
             wiki = self.mover.load()
             payload = read_fixes(self.path)
             self._check(wiki, payload, page_id, digest)
@@ -214,7 +210,7 @@ class FixStore:
 
     def undo(self, accept_id: int) -> dict[str, Any]:
         """Undo the accept ``accept_id`` (see the module docstring); returns its record."""
-        with self._locked():
+        with file_locks(*self.files):
             payload = read_fixes(self.path)
             entry = last_accept(payload)
             if entry is None or entry["id"] != accept_id:

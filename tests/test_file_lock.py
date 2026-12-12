@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-from utils.file_lock import file_lock
+from utils.file_lock import file_lock, file_locks
 
 
 def test_lock_serialises_critical_section(tmp_path: Path) -> None:
@@ -63,3 +65,22 @@ def test_sidecar_lock_file_next_to_target(tmp_path: Path) -> None:
         assert (tmp_path / "sub" / "x.json.lock").exists()
 
     assert (tmp_path / "sub" / "x.json.lock").exists()
+
+
+def test_several_files_are_locked_once_each_in_sorted_order(tmp_path: Path) -> None:
+    taken: list[Path] = []
+
+    @contextmanager
+    def recorded(path: Path) -> Iterator[None]:
+        taken.append(path)
+        with file_lock(path):
+            yield
+
+    b, a = tmp_path / "b.json", tmp_path / "a.json"
+    with file_locks(b, a, tmp_path / "." / "b.json", lock=recorded):
+        assert taken == [a.resolve(), b.resolve()]
+        with pytest.raises(TimeoutError):
+            with file_lock(a, timeout=0.1):
+                pass
+    with file_locks(tmp_path / "c.json"):  # file_lock by default
+        assert (tmp_path / "c.json.lock").exists()

@@ -34,7 +34,7 @@ from step_8_write_pages.prompts import (
     object_schema,
     page_block,
 )
-from step_8_write_pages.second_ask import EDIT_SCHEMA
+from step_8_write_pages.edits import EDIT_SCHEMA
 from utils.llm_client import CacheSegment
 
 _UPDATE_RULES = """

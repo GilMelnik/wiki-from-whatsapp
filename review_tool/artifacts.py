@@ -106,7 +106,6 @@ class ArtifactStatus:
     title: str
     step: str | None
     upstream: tuple[str, ...]
-    has_edited_slot: bool
     exists: bool
     mtime: str | None
     edited_exists: bool
@@ -183,7 +182,6 @@ class ArtifactGraph:
             title=node.title,
             step=node.step,
             upstream=node.upstream,
-            has_edited_slot=node.edited is not None,
             exists=original is not None,
             mtime=original.iso if original else None,
             edited_exists=edited is not None,

@@ -92,7 +92,6 @@ def test_status_reports_existence_and_edited_copy(tmp_path: Path) -> None:
     assert status["threads"].exists and status["threads"].edited_exists
     assert status["threads"].mtime == "1970-01-01T00:33:20.000+00:00"
     assert status["threads"].edited_mtime == "1970-01-01T00:41:40.000+00:00"
-    assert status["threads"].has_edited_slot and not status["export"].has_edited_slot
     assert (status["claims"].exists, status["claims"].edited_exists) == (False, False)
 
 

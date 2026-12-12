@@ -88,7 +88,6 @@ def test_artifacts_reports_exists_edited_and_stale_flags(tmp_path: Path) -> None
         "title": "Export",
         "step": None,
         "upstream": [],
-        "has_edited_slot": False,
         "exists": True,
         "mtime": "1970-01-01T00:16:40.000+00:00",
         "edited_exists": False,

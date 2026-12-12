@@ -226,9 +226,13 @@ class Estimator:
                    len(rows) * ESTIMATE_CONFIG["output_tokens_per_call"][stage])
         if result.get("batch"):
             cost *= ESTIMATE_CONFIG["batch_discount"]
+        waiting = len(result.get("waiting_for_fixes") or [])
+        held = f"{waiting} pages wait for the owner's decisions on their fixes"
         what = (f"{len(rows)} pages hold text that was never proofread "
                 f"({sum(row['new_sentences'] for row in rows)} sentences)"
-                if rows else "no call: no page holds text that was never proofread")
+                + (f"; {held}" if waiting else "") if rows
+                else f"no call: {held}" if waiting
+                else "no call: no page holds text that was never proofread")
         return Estimate(key, len(rows), cost, what,
                         f"{tokens} input tokens by characters, output at a typical figure per "
                         f"page{', batch price' if result.get('batch') else ''}")

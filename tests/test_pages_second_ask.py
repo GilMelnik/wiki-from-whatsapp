@@ -10,9 +10,10 @@ from typing import Any
 
 import pytest
 
+from step_8_write_pages.edits import find_once
 from step_8_write_pages.inputs import Corpus, PageContext
 from step_8_write_pages.prompts import WRITE_SCHEMA
-from step_8_write_pages.second_ask import EDITS_SCHEMA, SecondAsk, find_once, second_ask
+from step_8_write_pages.second_ask import EDITS_SCHEMA, SecondAsk, second_ask
 from step_8_write_pages.update_prompt import UPDATE_SCHEMA, ClaimDelta, update_request
 from step_8_write_pages.writer import PageWriter
 from tests.pages_fixtures import (

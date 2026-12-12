@@ -150,8 +150,7 @@ def test_step_3_is_priced_as_the_api_reported_it() -> None:
     # Repeated instructions are almost free: about $0.26 for the 1,203 calls of the real input.
     assert extract_price("claude-sonnet-5-5", 1203, 0, 0, True).usd == pytest.approx(0.26, abs=0.005)
     price = extract_price("claude-sonnet-5-5", 36, 100_000, 90_000, True)
-    assert (price.prompt_tokens, price.cached_tokens, price.output_tokens) == (
-        100_000, 36 * 2170, 76_500)
+    assert (price.cached_tokens, price.output_tokens) == (36 * 2170, 76_500)
     assert price.usd == pytest.approx((100_000 + 36 * 2170 * 0.1) * 1e-6 + 76_500 * 5e-6)
     assert extract_price("claude-sonnet-5-5", 36, 100_000, 90_000, False).usd == pytest.approx(
         2 * price.usd)

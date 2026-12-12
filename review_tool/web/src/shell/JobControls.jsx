@@ -147,7 +147,7 @@ function JobPanel({ selectedId }) {
   if (!selected) return <p className="text-slate-400">No step has run from this server yet.</p>;
   const jobId = selected.id;
   const step = stepsByKey[selected.step];
-  const runAgain = selected.state !== RUNNING && step?.incremental_safe;
+  const runAgain = selected.state !== RUNNING && Boolean(step);
   return (
     <div className="space-y-4">
       {runAgain && (

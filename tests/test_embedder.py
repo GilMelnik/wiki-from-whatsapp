@@ -13,7 +13,7 @@ import pytest
 from google.genai import errors as genai_errors
 
 from utils import embedder as embedder_module
-from utils.embedder import Embedder, Kind, cosine_matrix, text_key
+from utils.embedder import Embedder, Kind, text_key
 
 DIM = 16
 
@@ -245,11 +245,3 @@ def test_v2_request_wraps_each_text_in_its_own_content_with_prompt(tmp_path: Pat
         "task: search result | query: b",
     ]
     assert sent["config"].task_type is None
-
-
-def test_cosine_matrix_shape_and_values() -> None:
-    a = np.array([[1.0, 0.0], [0.0, 2.0]], dtype=np.float32)
-    b = np.array([[1.0, 0.0], [1.0, 1.0], [0.0, 0.0]], dtype=np.float32)
-    sims = cosine_matrix(a, b)
-    assert sims.shape == (2, 3)
-    np.testing.assert_allclose(sims, [[1.0, 2**-0.5, 0.0], [0.0, 2**-0.5, 0.0]], atol=1e-6)

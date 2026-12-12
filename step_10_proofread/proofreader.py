@@ -20,7 +20,7 @@ hold; an edit that fails one is dropped and counted under its reason (the keys o
   every such sentence is still a sentence afterwards.
 
 Then the page must still pass the checks that accepted it (``checks.problems`` with the same
-rules): a problem the edits brought in (``fixes.new_problems``: a problem whose list only shrank
+rules): a problem the edits brought in (``checks.new_problems``: a problem whose list only shrank
 is not new) sends the body back to what it was, the applied edits counted as ``reverted`` and
 the problems listed.
 
@@ -48,15 +48,15 @@ import anthropic
 from step_8_write_pages.checks import (
     SENTENCES,
     AnswerRules,
+    new_problems,
     problems,
     rules_for,
     sentence_spans,
     sentences,
 )
-from step_8_write_pages.fixes import new_problems
+from step_8_write_pages.edits import Located, RunningBody, spliced, touches
 from step_8_write_pages.inputs import PageContext
 from step_8_write_pages.prompts import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
-from step_8_write_pages.second_ask import find_once
 from utils.config import section
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
@@ -141,60 +141,50 @@ def _fixed(text: str) -> Counter[str]:
     return Counter(_FIXED.findall(text))
 
 
-def _touches(start: int, end: int, span: tuple[int, int]) -> bool:
-    """Whether ``[start, end)`` overlaps ``span`` (an empty span: lies strictly inside)."""
-    left, right = span
-    return start < right and left < end if left < right else start < left < end
-
-
 def _frozen(body: str, frozen: frozenset[str]) -> tuple[list[tuple[int, int]], Counter[str]]:
     """The spans of ``body``'s kept sentences, and how often each kept sentence occurs."""
     spans = [(start, end) for start, end in sentence_spans(body) if body[start:end] in frozen]
     return spans, Counter(body[start:end] for start, end in spans)
 
 
-def _refusal(body: str, edit: Any, applied: Sequence[tuple[int, int]],
-             frozen: frozenset[str]) -> str | None:
-    """Why ``edit`` cannot be applied to ``body`` (see the module docstring), or None."""
+def _placed(running: RunningBody, edit: Any, frozen: frozenset[str]) -> Located | str:
+    """``edit`` located in the body as it stands, or why it cannot be applied (see the module
+    docstring)."""
     if not isinstance(edit, Mapping) or not all(isinstance(edit.get(k), str) for k in _EDIT_KEYS):
         return MALFORMED
-    old, new = edit["old"], edit["new"]
-    if old == new:
+    if edit["old"] == edit["new"]:
         return NO_CHANGE
-    start = find_once(body, old)
-    if start is None:
+    place = running.locate(edit)
+    if place is None:
         return NOT_UNIQUE
-    end = start + len(old)
-    after = body[:start] + new + body[end:]
-    if _fixed(old) != _fixed(new) or _fixed(body) != _fixed(after):
+    body = running.body
+    after = spliced(body, [place])
+    if _fixed(edit["old"]) != _fixed(edit["new"]) or _fixed(body) != _fixed(after):
         return FIXED_CHANGED
-    if any(_touches(start, end, span) for span in applied):
+    if running.touches_applied(place):
         return OVERLAP
     spans, kept = _frozen(body, frozen)
-    if any(_touches(start, end, span) for span in spans) or _frozen(after, frozen)[1] != kept:
+    if (any(touches(place.start, place.end, span) for span in spans)
+            or _frozen(after, frozen)[1] != kept):
         return FROZEN
-    return None
+    return place
 
 
 def apply_edits(body: str, edits: Sequence[Any], frozen: Collection[str] = ()) -> Edited:
-    """``body`` with every safe edit applied, in order (see the module docstring)."""
+    """``body`` with every safe edit applied, in order (one after another,
+    ``step_8_write_pages.edits.RunningBody``; see the module docstring)."""
     kept = frozenset(frozen)
-    spans: list[tuple[int, int]] = []  # the applied replacements, in the current body
+    running = RunningBody(body)
     applied: list[dict[str, str]] = []
     dropped: Counter[str] = Counter()
     for edit in edits:
-        reason = _refusal(body, edit, spans, kept)
-        if reason is not None:
-            dropped[reason] += 1
+        place = _placed(running, edit, kept)
+        if isinstance(place, str):
+            dropped[place] += 1
             continue
-        old, new = edit["old"], edit["new"]
-        start = body.index(old)
-        end, shift = start + len(old), len(new) - len(old)
-        spans = [(left + shift, right + shift) if left >= end else (left, right)
-                 for left, right in spans] + [(start, start + len(new))]
-        body = body[:start] + new + body[end:]
+        running.apply(place)
         applied.append({key: edit[key] for key in _EDIT_KEYS})
-    return Edited(body, applied, dropped)
+    return Edited(running.body, applied, dropped)
 
 
 @dataclass(frozen=True)

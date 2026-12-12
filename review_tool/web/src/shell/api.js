@@ -2,7 +2,7 @@
 //
 //   const api = createApi("pii");            // paths are relative to /api/pii
 //   const page = await api.get("/claims", { filter: "pending", limit: 200 });
-//   await api.post(`/claims/${encodeURIComponent(id)}/review`, { decision: "accept" });
+//   await api.post(`/claims/${encodeURIComponent(id)}/decision`, { decision: "accept" });
 //
 // Every failure is an ApiError: `status` (0 when the server could not be reached),
 // `message` (ready to show to the user) and `detail` (the server's raw `detail`).

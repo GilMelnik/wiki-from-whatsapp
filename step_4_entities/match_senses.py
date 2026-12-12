@@ -27,7 +27,6 @@ from utils.llm_client import BatchRequest, LLMClient
 SENSES_CONFIG = ENTITIES_CONFIG["match"]["senses"]
 CLAIM_ID = "C"
 GROUP_ID = "G"
-UNCLEAR = "unclear"
 REQUEST_PREFIX = "senses-"
 
 SENSES_SYSTEM = """\

@@ -147,8 +147,8 @@ def test_a_moved_section_lists_its_names_on_the_page_it_reached(tmp_path: Path) 
     ws = SectionWorkspace(tmp_path)
     (entity,) = ws.claims()[9]["entity_ids"]  # claim 9: the section «תשלומים» of costs
     rename_entity(ws, entity, "Clinica Sol")
-    update = FakeWriter("fake-update", respond=lambda s, u, t: {**answer(s, u, t), "no_change": False})
-    ws.run(llm=FakeWriter(respond=answer), update_llm=update)  # the pages catch up
+    ws.run(llm=FakeWriter(respond=answer), update_llm=FakeWriter("fake-update", respond=answer))
+    # the pages catch up
     ws.edit_page("costs", "משפט על תשלומים.", "משפט על תשלומים אצל Clinica Sol.")
     assert ws.pages(edited=True)["pages"]["hospital"]["front_matter"]["entities"] == []
     ws.move(request("costs", "תשלומים", "hospital", Place(LAST)))

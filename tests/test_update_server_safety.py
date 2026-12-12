@@ -38,7 +38,7 @@ def test_the_lease_says_who_runs_what_and_is_exclusive(tmp_path: Path) -> None:
 
 def _runner(root: Path, lease: StepLease) -> JobRunner:
     steps = StepRegistry(
-        (StepSpec("claims", "Claims step", "tests.fake_step", incremental_safe=True),),
+        (StepSpec("claims", "Claims step", "tests.fake_step"),),
         build_graph(root),
     )
     return JobRunner(steps, new_bus(), cwd=PROJECT_ROOT, data_dir=root, settings=JOB_SETTINGS,

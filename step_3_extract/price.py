@@ -19,7 +19,6 @@ from utils.model_prices import ESTIMATE_CONFIG, usd
 class ExtractPrice:
     """A step-3 run's tokens and dollars (``extract_price``)."""
 
-    prompt_tokens: int  # the user prompts: conversations (+ notes, existing claims)
     cached_tokens: int  # the instructions, read from the prompt cache once per call
     output_tokens: int
     usd: float
@@ -38,4 +37,4 @@ def extract_price(
     cost = usd(model, prompt_tokens + cached * ESTIMATE_CONFIG["cache_read_price_factor"], output)
     if batch:
         cost *= ESTIMATE_CONFIG["batch_discount"]
-    return ExtractPrice(prompt_tokens, cached, output, cost)
+    return ExtractPrice(cached, output, cost)

@@ -55,7 +55,7 @@ sentences the move changed.
 The checks: step 8's own (``checks.problems``) on both pages before and after, with the
 sentences each page held before (and, on the target, the moved ones) treated as kept text
 (``AnswerRules.frozen``) as an update treats them; a problem found after but not before is
-NEW. A plan lists the problems; the store refuses a plan with new problems unless told, and
+NEW (``checks.new_problems``: a problem whose list only shrank is not). A plan lists the problems; the store refuses a plan with new problems unless told, and
 any plan whose ``digest`` is not the one the owner previewed.
 """
 
@@ -70,7 +70,14 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources
 from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.checks import SENTENCES, cited_ids, problems, rules_for, sentences
+from step_8_write_pages.checks import (
+    SENTENCES,
+    cited_ids,
+    new_problems,
+    problems,
+    rules_for,
+    sentences,
+)
 from step_8_write_pages.fixes_file import STATE_KEYS, carried_state, read_fixes
 from step_8_write_pages.inputs import MAIN, PAGES_CONFIG, Corpus, PageContext
 from step_8_write_pages.jobs import KEEP
@@ -147,7 +154,7 @@ class PageChange:
 
     @property
     def new_problems(self) -> list[str]:
-        return [problem for problem in self.problems_after if problem not in self.problems_before]
+        return new_problems(self.problems_before, self.problems_after)
 
 
 @dataclass

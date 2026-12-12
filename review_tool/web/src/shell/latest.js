@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 //   const begin = useLatest();
 //   async function load(id) {
 //     const isCurrent = begin();              // every call makes the earlier ones stale
-//     const data = await api.get(`/items/${id}`);
+//     const data = await api.get(`/claims/${encodeURIComponent(id)}`);
 //     if (isCurrent()) setDetail(data);
 //   }
 

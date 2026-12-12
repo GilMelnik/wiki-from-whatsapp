@@ -7,11 +7,11 @@ prefix of the first request is read again. What it asks for depends on the probl
 - By edits (``EDITS_SCHEMA``, the usual case): the model returns only what changes:
   ``body_edits`` (``{old, new}`` replacements in the previous body), ``points_changed`` and,
   when it is true, the complete new ``points`` and ``left_out``. ``questions`` and
-  ``related`` stay as they were. ``SecondAsk.patched`` applies the edits in order: an
-  ``old`` that occurs exactly once in the body as it stands is replaced (``find_once``),
-  any other is skipped and counted. A second answer that is not that shape, or one whose
-  edits were all skipped and whose points did not change, is unusable: the first answer is
-  kept (and repaired, like any answer that is still wrong).
+  ``related`` stay as they were. ``SecondAsk.patched`` applies the edits in order, one after
+  another (``step_8_write_pages.edits.RunningBody``): an ``old`` that occurs exactly once in
+  the body as it stands is replaced, any other is skipped and counted. A second answer that
+  is not that shape, or one whose edits were all skipped and whose points did not change, is
+  unusable: the first answer is kept (and repaired, like any answer that is still wrong).
 - Whole (``retry_prompt``, the request's own schema): only when the first body is empty, as
   there is nothing to edit; the model returns the whole answer again.
 
@@ -26,12 +26,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from step_8_write_pages.edits import EDIT_SCHEMA, RunningBody
 from step_8_write_pages.prompts import POINTS_PROPERTIES, object_schema
 from utils.llm_client import CacheSegment
 
 EDITS = "edits"
 WHOLE = "whole"
-EDIT_SCHEMA = object_schema({"old": {"type": "string"}, "new": {"type": "string"}})
 EDITS_SCHEMA = object_schema({
     "body_edits": {"type": "array", "items": EDIT_SCHEMA},
     "points_changed": {"type": "boolean"},
@@ -81,13 +81,6 @@ def edits_prompt(user: list[CacheSegment], answer: Mapping[str, Any],
     return _with_problems(user, answer, problems, _ONLY_THE_CHANGES)
 
 
-def find_once(text: str, old: str) -> int | None:
-    """Where ``old`` starts when it occurs exactly once in ``text`` (overlapping occurrences
-    counted), else None."""
-    start = text.find(old)
-    return start if old and start >= 0 and text.find(old, start + 1) < 0 else None
-
-
 def _list_of(value: Any, keys: Sequence[str]) -> bool:
     return isinstance(value, list) and all(
         isinstance(item, dict) and all(key in item for key in keys) for item in value)
@@ -127,24 +120,22 @@ class SecondAsk:
         first = dict(self.first)
         if not _shaped(raw):
             return first, self.record(usable=False)
-        body, applied, skipped = first["body"], 0, 0
+        body, applied, skipped = RunningBody(first["body"]), 0, 0
         for edit in raw["body_edits"]:
-            start = find_once(body, edit["old"])
-            if start is None:
+            place = body.locate(edit)
+            if place is None:
                 skipped += 1
                 continue
-            body = body[:start] + edit["new"] + body[start + len(edit["old"]):]
+            body.apply(place)
             applied += 1
         changed = raw["points_changed"]
         record = self.record(usable=bool(applied or changed), applied=applied, skipped=skipped,
                              points_changed=changed)
         if not record["usable"]:
             return first, record
-        answer = {**first, "body": body}
+        answer = {**first, "body": body.body}
         if changed:
             answer.update(points=raw["points"], left_out=raw["left_out"])
-        if applied and answer.get("no_change"):
-            answer["no_change"] = False  # an update whose text the edits changed
         return answer, record
 
     def record(self, *, usable: bool = True, applied: int = 0, skipped: int = 0,

@@ -223,7 +223,7 @@ def test_the_check_is_a_paid_step_between_the_entities_and_the_plan() -> None:
     keys = [step.key for step in SERVED_STEPS.steps]
     assert keys.index(STEP_4) + 1 == keys.index(STEP_5) == keys.index(STEP_6) - 1
     step = SERVED_STEPS.step(STEP_5)
-    assert step.spec.paid and step.spec.incremental_safe and step.spec.review_tool == "withheld"
+    assert step.spec.paid and step.spec.review_tool == "withheld"
     assert step.command()[1:] == ["-m", "step_5_same_complaint.run"]
     assert GRAPH.node("same_complaint").upstream == ("claims", "entities")
     assert {"same_complaint", "withheld_vetoes"} <= set(GRAPH.node("pages").upstream)

@@ -7,7 +7,7 @@ import { Kbd } from "./text.jsx";
 //
 //   <Dialog open={mergeOpen} title="Merge conversations" confirmLabel="Merge"
 //           confirmDisabled={!targetId} onClose={() => setMergeOpen(false)}
-//           onConfirm={() => api.post("/threads/merge", { ids: [id, targetId] })}>
+//           onConfirm={() => api.post("/merge", { thread_ids: [id, targetId] })}>
 //     ...form fields...
 //   </Dialog>
 //

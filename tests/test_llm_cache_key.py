@@ -121,8 +121,7 @@ def test_new_schema_is_requested_again_instead_of_served_stale(tmp_path: Path) -
     assert llm.complete_json("sys", "usr", response_schema=SCHEMA) == {"n": 1}
     assert llm.complete_json("sys", "usr", response_schema=SCHEMA) == {"n": 1}  # cached
     assert llm.complete_json("sys", "usr") == {"n": 2}  # no schema: a different answer
-    assert llm.complete_text("sys", "usr") == '{"n": 3}'  # text mode: its own entry
-    assert calls == [SCHEMA, None, None]
+    assert calls == [SCHEMA, None]
 
 
 def test_default_cache_and_failure_log_follow_the_data_dir() -> None:

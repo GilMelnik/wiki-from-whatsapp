@@ -24,7 +24,6 @@ from utils.reconcile import (
     backup_file,
     guarded_write,
     load_previous,
-    same_ignoring,
     write_reconciled,
 )
 
@@ -189,7 +188,8 @@ def test_is_same_reaches_the_merge(artifact: Artifact) -> None:
     write_json_file(_claims(1, _claim("a", "by hand", at="monday")), artifact.edited)
     payload = _claims(2, _claim("a", "one", at="tuesday"))
 
-    report = write_reconciled(artifact, payload, **LIST_SHAPED, is_same=same_ignoring("at"))
+    report = write_reconciled(artifact, payload, **LIST_SHAPED,
+                              is_same=lambda left, right: {**left, "at": None} == {**right, "at": None})
 
     assert _read(artifact.edited) == _claims(2, _claim("a", "by hand", at="monday"))
     assert _changes(report) == {}

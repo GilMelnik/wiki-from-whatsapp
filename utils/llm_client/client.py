@@ -3,7 +3,6 @@
 The client exposes methods used across the wiki pipeline:
 
 - ``complete_json(system, user, task=...)`` -> parsed ``dict``/``list``
-- ``complete_text(system, user, task=...)`` -> ``str``
 - ``complete_batch(requests)`` -> ``dict[request_id, (text, truncated)]`` (anthropic)
 - ``complete_batch_json(requests)`` -> ``dict[request_id, parsed]`` (re-submits only
   items *truncated at max_tokens* as another batch with a larger window; other
@@ -233,29 +232,6 @@ class LLMClient:
         )
 
     # --------------------------------------------------------------- complete
-    def complete_text(self, system: PromptInput, user: PromptInput, task: str = "") -> str:
-        if self.use_cache:
-            key = self._cache_key(system, user)
-            cached = self.cache._read_cache(key)
-            # An entry can hold a classifier's answer list, which is not plain text.
-            if isinstance(cached, str):
-                self._log_call(True, task, "(cache)")
-                return cached
-
-        try:
-            response, _ = self._dispatch(system, user)
-        except Exception as exc:  # noqa: BLE001 - record any provider error, then re-raise
-            self._record_failure(
-                task=task, kind="api_error", error=repr(exc), system=system, user=user
-            )
-            self._log_call(False, task, f"api_error: {exc} -> logged")
-            raise
-
-        self._log_call(True, task, f"({len(response)} chars)")
-        if self.use_cache:
-            self.cache._write_cache(key, response)
-        return response
-
     def _grown_max_tokens(self) -> int | None:
         """The window a truncated response is retried with (double, at most the ceiling), or
         ``None`` when it would not be at least ``min_retry_growth`` times the current one."""
