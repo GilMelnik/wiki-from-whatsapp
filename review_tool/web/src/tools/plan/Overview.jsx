@@ -1,4 +1,4 @@
-import { Bidi, formatCount, formatDateTime, claimCount, Ltr, Panel, PanelState, useResource } from "@shell";
+import { Bidi, claimCount, formatCount, formatDateTime, Ltr, Panel, PanelState, Section, useResource } from "@shell";
 import { api } from "./api.js";
 import { UNPLACED_ID } from "./assign.js";
 import { NotRunYet } from "./AssignmentViews.jsx";
@@ -125,15 +125,6 @@ function Changes({ changes, onSelect }) {
         </ul>
       )}
     </div>
-  );
-}
-
-function Section({ title, children }) {
-  return (
-    <section>
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
   );
 }
 

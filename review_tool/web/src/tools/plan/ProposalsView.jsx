@@ -1,4 +1,4 @@
-import { Bidi, DryRun, formatCount, formatDateTime, claimCount, JOB_STATE_LABELS, Ltr, Panel, PanelState, titleOf, useJobs, usePicking } from "@shell";
+import { Bidi, claimCount, DryRun, formatCount, formatDateTime, JOB_STATE_LABELS, Ltr, Panel, PanelState, Section, titleOf, useJobs, usePicking } from "@shell";
 import { ASSIGNMENTS_KEY, placedCount, PROPOSAL_KINDS, proposalOperation, proposalRowId, STATUS_LABELS } from "./assign.js";
 import { NotRunYet, RunAssignButton } from "./AssignmentViews.jsx";
 import { ClaimActions } from "./ClaimActions.jsx";
@@ -112,15 +112,6 @@ function Target({ proposal, overview }) {
         </span>
       )}
     </p>
-  );
-}
-
-function Section({ title, children }) {
-  return (
-    <section>
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
   );
 }
 

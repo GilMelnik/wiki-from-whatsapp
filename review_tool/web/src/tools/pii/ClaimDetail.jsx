@@ -1,4 +1,4 @@
-import { Bidi, countText, formatDateTime, Kbd, Ltr, MessageRow, Panel, PanelState } from "@shell";
+import { Bidi, countText, formatDateTime, Kbd, Ltr, MessageRow, Panel, PanelState, Section } from "@shell";
 import { ClaimText } from "./ClaimText.jsx";
 import { dateRange, marksToRestore, messagesHolding, otherMessages, OWNER_LABELS, STATUS_LABELS, typeLabel } from "./review.js";
 
@@ -6,15 +6,6 @@ import { dateRange, marksToRestore, messagesHolding, otherMessages, OWNER_LABELS
 // the decision rests on: whose contact the value is (step 4's entities) and the chat message it
 // came from (every message shown with its date, time and sender); then the text a restore
 // would save, and folded away the claim's other messages.
-
-function Section({ title, children }) {
-  return (
-    <section className="space-y-2">
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 function Owners({ owners, entitiesKnown }) {
   if (!entitiesKnown) return <p className="text-xs text-slate-500">The entities file is not there yet (step 4), so contacts cannot be checked.</p>;
@@ -83,7 +74,7 @@ function TheClaim({ claim }) {
   if (pending) {
     return (
       <>
-        <Section title="The claim, as step 3 left it">
+        <Section spaced title="The claim, as step 3 left it">
           <ClaimText segments={claim.segments} redactions={claim.redactions} mode="scrubbed" />
         </Section>
         {!claim.marks_match && (
@@ -96,7 +87,7 @@ function TheClaim({ claim }) {
     );
   }
   return (
-    <Section title="The claim, as saved">
+    <Section spaced title="The claim, as saved">
       <Bidi as="p" className="leading-relaxed">
         {claim.text}
       </Bidi>
@@ -112,7 +103,7 @@ function Restored({ claim, chosen }) {
   if (claim.status !== "pending" || !claim.marks_match) return null;
   const restored = marksToRestore(chosen, claim.redactions.length);
   return (
-    <Section title={chosen.length > 0 ? "The claim if you show the marked details" : "The claim if you show the details"}>
+    <Section spaced title={chosen.length > 0 ? "The claim if you show the marked details" : "The claim if you show the details"}>
       <div className="card">
         <ClaimText segments={claim.segments} redactions={claim.redactions} restored={restored} mode="preview" />
       </div>
@@ -149,7 +140,7 @@ export function ClaimDetail({ detail, selectedId, chosen }) {
         <Panel title={STATUS_LABELS[claim.status]} subtitle={<Subtitle claim={claim} />}>
           <div className="max-w-4xl space-y-6 p-4 text-sm">
             <TheClaim claim={claim} />
-            <Section title={claim.redactions.length === 1 ? "The removed detail" : "The removed details"}>
+            <Section spaced title={claim.redactions.length === 1 ? "The removed detail" : "The removed details"}>
               {claim.redactions.length === 0 ? (
                 <p className="text-slate-500">The original file no longer says what was removed from the claim.</p>
               ) : (

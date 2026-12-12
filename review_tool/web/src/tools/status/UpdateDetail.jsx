@@ -1,4 +1,4 @@
-import { formatDateTime, Ltr, Panel, PanelState, ToolLink, useToast, useTools } from "@shell";
+import { formatDateTime, Ltr, Panel, PanelState, Section, ToolLink, useToast, useTools } from "@shell";
 import { StateLabel } from "./ArtifactRow.jsx";
 import { estimateText, exportText, UPDATE_STEP_STATES, updateState } from "./status.js";
 
@@ -16,15 +16,6 @@ export function UpdateRow({ update }) {
         <StateLabel state={updateState(update)} />
       </span>
     </span>
-  );
-}
-
-function Section({ title, children }) {
-  return (
-    <section className="space-y-2">
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
   );
 }
 
@@ -80,7 +71,7 @@ function Command({ command }) {
     }
   };
   return (
-    <Section title="To go on, in a terminal in the project folder">
+    <Section spaced title="To go on, in a terminal in the project folder">
       <div className="flex items-center gap-2">
         <code dir="ltr" className="card flex-1 select-all break-all font-mono text-xs">
           {command}
@@ -138,15 +129,15 @@ export function UpdateDetail({ update }) {
       <div className="max-w-4xl space-y-6 p-4 text-sm">
         <Where update={update} />
         {update.estimate && (
-          <Section title="What the paid step would cost">
+          <Section spaced title="What the paid step would cost">
             <p className="card">{estimateText(update.estimate)}</p>
           </Section>
         )}
         {update.command && <Command command={update.command} />}
-        <Section title="What the new export added">
+        <Section spaced title="What the new export added">
           <p>{exportText(update.counts)}</p>
         </Section>
-        <Section title="The steps">
+        <Section spaced title="The steps">
           <Timeline steps={update.steps} />
         </Section>
         {update.input_backup && (
