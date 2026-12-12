@@ -1,4 +1,4 @@
-"""Cross-process locks for artifact files and the locked, atomic save.
+"""Cross-process locks for artifact files.
 
 ``artifact_lock`` wraps ``utils.file_lock.file_lock`` (the same sidecar ``<name>.lock`` a
 pipeline step takes when it writes the file), adds re-entrancy within a thread and takes
@@ -11,11 +11,9 @@ import threading
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any
 
 from review_tool.settings import SETTINGS
 from utils.file_lock import file_lock, file_locks
-from utils.json_io import write_json_file
 
 
 class ArtifactLockTimeout(TimeoutError):
@@ -69,8 +67,3 @@ def artifact_lock(*paths: Path, timeout: float | None = None) -> Iterator[None]:
     with file_locks(*paths, lock=lambda path: _locked(path, wait)):
         yield
 
-
-def save_json(path: Path, payload: dict[str, Any]) -> None:
-    """Lock ``path`` and replace it atomically with ``payload`` as JSON."""
-    with artifact_lock(path):
-        write_json_file(payload, path)

@@ -21,7 +21,7 @@ What a tool author imports:
 - ``review_tool.artifacts``: ``GRAPH`` (artifact keys, files, staleness), ``ArtifactNode``;
   a new artifact is one ``ArtifactNode`` line in ``artifacts._pipeline_nodes``
 - ``review_tool.stores``: ``StoreHandle`` (a store that reloads when its files change)
-- ``review_tool.locks``: ``artifact_lock``, ``save_json``, ``ArtifactLockTimeout``
+- ``review_tool.locks``: ``artifact_lock``, ``ArtifactLockTimeout``
 - ``review_tool.events``: ``publish``
 - ``review_tool.steps``: the step registry (``STEP_SPECS``; a step migrated to contract C14
   sets ``incremental_safe=True`` in its row so the tools may re-run it)

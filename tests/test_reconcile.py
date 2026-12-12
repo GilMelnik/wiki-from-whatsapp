@@ -13,11 +13,17 @@ from typing import Any
 
 import pytest
 
-from utils.reconcile import InputDiff, diff_inputs, fingerprint, merge_edited, same_ignoring
+from utils.reconcile import InputDiff, diff_inputs, fingerprint, merge_edited
 
 SCORED_BASE = {"a": {"label": "x", "p": 0.81}, "b": {"label": "y", "p": 0.4}}
 SCORED_EDITED = {"a": {"label": "by hand", "p": 0.81}, "b": {"label": "y", "p": 0.4}}
 SCORED_FRESH = {"a": {"label": "x", "p": 0.83}, "b": {"label": "y", "p": 0.5}}
+
+
+def same_but_p(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    """An ``is_same`` that ignores the volatile field ``p``."""
+    return {**left, "p": None} == {**right, "p": None}
+
 
 MIXED_BASE = {"kept": 1, "edited": 1, "deleted": 1, "gone": 1}
 MIXED_EDITED = {"kept": "by hand", "edited": "by hand", "gone": "by hand", "mine": "by hand"}
@@ -142,7 +148,7 @@ MERGE_CASES = [
         id="volatile field changed, default is_same: manual edit superseded",
     ),
     pytest.param(
-        SCORED_BASE, SCORED_EDITED, SCORED_FRESH, {"is_same": same_ignoring("p")},
+        SCORED_BASE, SCORED_EDITED, SCORED_FRESH, {"is_same": same_but_p},
         {"a": SCORED_EDITED["a"], "b": SCORED_FRESH["b"]}, {},
         id="volatile field ignored: manual edit kept, untouched item follows fresh",
     ),
@@ -196,6 +202,6 @@ def test_lost_edits_lists_every_manual_change_that_was_replaced() -> None:
 def test_merge_leaves_its_inputs_untouched() -> None:
     base, edited, fresh = copy.deepcopy((SCORED_BASE, SCORED_EDITED, SCORED_FRESH))
 
-    merge_edited(base, edited, fresh, is_same=same_ignoring("p"))
+    merge_edited(base, edited, fresh, is_same=same_but_p)
 
     assert (base, edited, fresh) == (SCORED_BASE, SCORED_EDITED, SCORED_FRESH)

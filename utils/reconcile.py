@@ -11,8 +11,7 @@ and atomically write one file, for artifacts the step merges by its own logic.
 
 Items may carry fields the step always owns and that change often (counts, dates, evidence
 ids). Name them as ``refresh_keys`` and a manual edit survives their changes, while those
-fields are still brought up to date; ``same_ignoring`` instead freezes volatile fields at the
-user's old values.
+fields are still brought up to date.
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 IsSame = Callable[[Any, Any], bool]
 
-# Same naming as the reviewer stores' ``_ensure_backup``: ``<stem>_<stamp><suffix>``.
+# A backup is named ``<stem>_<stamp><suffix>`` (``backup_file``).
 BACKUP_STAMP = "%Y%m%d_%H%M%S"
 _ABSENT = object()
 
@@ -70,21 +69,6 @@ def diff_inputs(previous: Mapping[str, str], current: Mapping[str, str]) -> Inpu
         removed=tuple(i for i in previous if i not in current),
         unchanged=tuple(i for i, fp in current.items() if i in previous and previous[i] == fp),
     )
-
-
-def same_ignoring(*keys: str) -> IsSame:
-    """Build an ``is_same`` for dict items that ignores volatile ``keys`` (timestamps, scores).
-
-    A manual edit that is kept because of it also keeps its own, older values of those keys; use
-    ``refresh_keys`` instead when the kept edit should get the step's current values.
-    """
-
-    def is_same(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
-        stable_left = {k: v for k, v in left.items() if k not in keys}
-        stable_right = {k: v for k, v in right.items() if k not in keys}
-        return stable_left == stable_right
-
-    return is_same
 
 
 @dataclass(frozen=True)

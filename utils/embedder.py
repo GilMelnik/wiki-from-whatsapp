@@ -1,10 +1,9 @@
 """Hosted text embeddings (Gemini) behind one cached, retrying entry point (contract C5).
 
 ``embed_texts(texts, kind)`` returns an ``(n, dim)`` float32 matrix of L2-normalised
-vectors; ``cosine_matrix(a, b)`` scores two such matrices. ``kind`` selects the task:
-``similarity`` (symmetric, e.g. thread/claim de-duplication), ``query`` and ``document``
-(asymmetric retrieval pairs). Settings come from the ``embedding`` section of
-``config.json``.
+vectors. ``kind`` selects the task: ``similarity`` (symmetric, e.g. thread/claim
+de-duplication), ``query`` and ``document`` (asymmetric retrieval pairs). Settings come from
+the ``embedding`` section of ``config.json``.
 
 Every embedded text is stored on disk, one store per ``(model, dims, kind)``, under
 ``<DATA_DIR>/<embedding.cache_dir>/``: ``<model>-<dims>-<kind>.npy`` (float16 matrix)
@@ -58,14 +57,6 @@ def _normalize_rows(matrix: np.ndarray) -> np.ndarray:
     matrix = np.asarray(matrix, dtype=np.float32)
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     return matrix / np.where(norms == 0.0, 1.0, norms)
-
-
-def cosine_matrix(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """Cosine similarity of every row of ``a`` with every row of ``b``: shape ``(n, m)``.
-
-    Rows are re-normalised, so any non-zero vectors work; a zero row scores 0 everywhere.
-    """
-    return _normalize_rows(np.atleast_2d(a)) @ _normalize_rows(np.atleast_2d(b)).T
 
 
 def _is_retryable(exc: Exception) -> bool:

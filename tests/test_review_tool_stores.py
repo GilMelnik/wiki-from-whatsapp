@@ -13,7 +13,7 @@ import pytest
 
 from review_tool import locks
 from review_tool.events import HELLO, KEEPALIVE_FRAME, EventBus
-from review_tool.locks import ArtifactLockTimeout, artifact_lock, save_json
+from review_tool.locks import ArtifactLockTimeout, artifact_lock
 from review_tool.stores import StoreHandle
 from tests.review_tool_support import locked_elsewhere, new_bus, write_file
 from utils.json_io import write_json_file
@@ -35,7 +35,7 @@ class ItemStore:
 
     def add(self, item: str) -> None:
         self.items.append(item)
-        save_json(self.path, {"items": self.items})
+        write_json_file({"items": self.items}, self.path)  # under the handle's lock
 
 
 class CountingFactory:
@@ -148,7 +148,8 @@ def test_artifact_lock_is_reentrant_within_a_thread(tmp_path: Path) -> None:
     first, second = tmp_path / "a.json", tmp_path / "b.json"
     with artifact_lock(second, first, timeout=SHORT_TIMEOUT):
         with artifact_lock(first, timeout=SHORT_TIMEOUT):
-            save_json(first, {"ok": True})  # takes the same lock a third time
+            with artifact_lock(first, timeout=SHORT_TIMEOUT):  # the same lock a third time
+                write_json_file({"ok": True}, first)
     assert json.loads(first.read_text(encoding="utf-8")) == {"ok": True}
     with locked_elsewhere(first):  # fully released above: another thread can take it
         pass
@@ -175,18 +176,16 @@ def test_timeout_on_second_file_releases_the_first(tmp_path: Path) -> None:
             pass
 
 
-def test_save_json_waits_for_the_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_artifact_lock_waits_the_configured_time_by_default(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         locks, "SETTINGS", replace(locks.SETTINGS, lock_timeout_seconds=SHORT_TIMEOUT)
     )
     target = tmp_path / "plan.json"
-    write_file(target, {"version": 1})
     with locked_elsewhere(target):
         with pytest.raises(ArtifactLockTimeout):
-            save_json(target, {"version": 2})
-    assert json.loads(target.read_text(encoding="utf-8")) == {"version": 1}
-    save_json(target, {"version": 2, "title": "תוכנית"})
-    assert json.loads(target.read_text(encoding="utf-8")) == {"version": 2, "title": "תוכנית"}
+            with artifact_lock(target):
+                pytest.fail("the lock must not be granted")
 
 
 # ------------------------------------------------------------------- stores

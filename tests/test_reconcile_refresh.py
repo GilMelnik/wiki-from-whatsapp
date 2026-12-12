@@ -17,7 +17,7 @@ import pytest
 from utils import reconcile
 from utils.json_io import write_json_file
 from utils.paths import Artifact
-from utils.reconcile import merge_edited, same_ignoring, write_reconciled
+from utils.reconcile import merge_edited, write_reconciled
 
 REFRESH = ("count", "dates")
 SCRUBBED = "text with the name removed"
@@ -218,18 +218,6 @@ def test_is_same_sees_items_without_the_refresh_keys() -> None:
     )
 
     assert seen == [({"text": "v1", "score": 1}, {"text": "v1", "score": 1})]
-
-
-def test_refresh_keys_compose_with_same_ignoring() -> None:
-    base = {"a": _claim(score=1)}
-    edited = {"a": _claim("hand", score=1)}
-    fresh = {"a": _claim(count=4, score=2)}
-
-    result = _merge(base, edited, fresh, is_same=same_ignoring("score"))
-
-    # ``score`` is ignored but not refreshed: the user's value stays; ``count`` is refreshed.
-    assert result.items == {"a": _claim("hand", 4, score=1)}
-    assert _non_empty(result) == {"refreshed": ("a",)}
 
 
 def test_merge_with_refresh_keys_leaves_its_inputs_untouched() -> None:
