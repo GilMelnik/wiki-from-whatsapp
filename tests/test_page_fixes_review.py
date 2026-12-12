@@ -16,7 +16,7 @@ from page_engine.fixes.moves_due import due
 from page_engine.model.sections import Place
 from page_engine.runs.fix_store import FixRefused, FixStore
 from step_8_write_pages.run import run
-from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, place_claim, step_8
+from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, place_claim, step_8, step_9_moves
 from tests.pages_fixtures import IDS, FakeWriter
 from tests.section_fixtures import SectionWorkspace, request
 from utils.json_io import write_json_file
@@ -45,11 +45,11 @@ def modes(ws: SectionWorkspace) -> dict[str, str]:
 @pytest.mark.parametrize("decide", ["accept", "reject"])
 def test_a_move_after_the_ask_then_every_fix_decided_never_makes_a_write(
         ws: SectionWorkspace, decide: str) -> None:
-    """Review S4 and the test it wanted most (1): a move, step 8 asks both pages, the owner
+    """Review S4 and the test it wanted most (1): a move, step 9 asks both pages, the owner
     moves another section from costs, then decides costs' old fix."""
     ws.move(MOVE)
-    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)],
-                "costs": [edit_fix(COSTS_LEAD, f"פתיח קצר על עלויות.[^{IDS[1]}]")]})
+    step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)],
+                      "costs": [edit_fix(COSTS_LEAD, f"פתיח קצר על עלויות.[^{IDS[1]}]")]})
     ws.move(PRICES)
     stored = ws.pages()["metadata"]["pages"]["costs"]["claims"]
     getattr(FixStore(ws.mover()), decide)("costs")
@@ -115,9 +115,9 @@ def test_a_second_move_asks_again_about_the_first_whose_fixes_it_drops(ws: Secti
                                                                         ) -> None:
     """Review S6 and the test it wanted (3)."""
     ws.move(MOVE)
-    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
     ws.move(request("costs", "מחירים", "clinics", Place("last")))
-    _, update = step_8(ws)
+    _, update = step_9_moves(ws)
     user = next(_flatten(c["user"]) for c in update.calls if c["task"] == "update:clinics")
     arrived = [line for line in user.splitlines() if line.startswith("arrived:")]
     assert len(arrived) == 2 and "«תשלומים»" in arrived[0] and "«מחירים»" in arrived[1]
@@ -131,7 +131,7 @@ def test_a_second_move_asks_again_about_the_first_whose_fixes_it_drops(ws: Secti
 def test_a_run_does_not_overwrite_an_accept_made_while_it_ran(ws: SectionWorkspace) -> None:
     """Review S3 and the test it wanted (4)."""
     ws.move(MOVE)
-    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
     place_claim(ws, 11, "agencies")
     accepted: dict[str, Any] = {}
 
@@ -219,7 +219,7 @@ def test_a_move_without_an_id_is_logged_and_touches_nothing(caplog: pytest.LogCa
 
 def test_fixes_on_a_page_that_left_the_plan_can_be_rejected(ws: SectionWorkspace) -> None:
     ws.move(MOVE)
-    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
     payload = ws.effective_assignments()
     for record in payload["assignments"].values():
         record["pages"] = [page for page in record["pages"] if page != "clinics"]
@@ -230,8 +230,9 @@ def test_fixes_on_a_page_that_left_the_plan_can_be_rejected(ws: SectionWorkspace
 
 def test_an_accept_cannot_be_undone_once_the_page_was_asked_again(ws: SectionWorkspace) -> None:
     ws.move(MOVE)
-    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER), edit_fix(f"משפט על בדיקות.[^{IDS[6]}]",
-                                                             f"משפט על הבדיקות.[^{IDS[6]}]")]})
+    step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER),
+                                  edit_fix(f"משפט על בדיקות.[^{IDS[6]}]",
+                                           f"משפט על הבדיקות.[^{IDS[6]}]")]})
     accept = FixStore(ws.mover()).accept("clinics", ["clinics:1.1"])["accept"]
     payload = read_fixes(ws.fixes_path)
     ask = {**payload["pages"]["clinics"]["asks"][0], "at": "later"}
@@ -255,17 +256,20 @@ def test_a_fix_asked_again_from_the_cache_is_counted_once(ws: SectionWorkspace) 
 
 def test_a_move_only_page_whose_fixes_wait_is_reported_waiting(ws: SectionWorkspace) -> None:
     ws.move(MOVE)
-    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
     estimate = step_8(ws, estimate=True)[0]
     assert estimate["modes"] == {"keep": 3, "waiting": 1} and estimate["waiting"] == 1
 
 
 def test_the_run_says_whether_fixes_wait_for_the_owner(ws: SectionWorkspace) -> None:
     ws.move(MOVE)
-    assert step_8(ws)[0]["review_waiting"] == 0  # asked, no fix proposed
+    assert step_9_moves(ws)[0]["review_waiting"] == 0  # asked, no fix proposed
     ws.move(request("clinics", "תשלומים", "costs", Place("last")))
-    assert step_8(ws, {"costs": [edit_fix(COSTS_LEAD, "פתיח.")]})[0]["review_waiting"] == 1
-    assert step_8(ws)[0]["review_waiting"] == 1  # still waiting from the run before
+    assert step_9_moves(ws, {"costs": [edit_fix(COSTS_LEAD, "פתיח.")]})[0]["review_waiting"] == 1
+    # still waiting from the run before: step 8 counts every page whose fixes wait, step 9
+    # only the pages it asked in that run
+    assert step_8(ws)[0]["review_waiting"] == 1
+    assert step_9_moves(ws)[0]["review_waiting"] == 0
 
 
 def test_a_deletion_closes_up_only_where_it_was() -> None:
@@ -326,16 +330,16 @@ def test_a_run_that_dies_between_its_two_writes_asks_nothing_new_next_time(
     monkeypatch.setattr(guard, "with_current", dies)
     first: list[str] = []
     with pytest.raises(OSError):
-        step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]}, asked=first)
+        step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]}, asked=first)
     assert read_fixes(ws.fixes_path)["pages"]["clinics"]["fixes"]  # the asks are recorded
     monkeypatch.setattr(guard, "with_current", real)
-    _, update = step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    _, update = step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
     assert first and {_flatten(call["user"]) for call in update.calls} <= set(first)
 
 
 def test_review_waiting_counts_only_pages_in_the_plan_with_claims(ws: SectionWorkspace) -> None:
     ws.move(MOVE)
-    assert step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})[0]["review_waiting"] == 1
+    assert step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})[0]["review_waiting"] == 1
     payload = ws.effective_assignments()
     for record in payload["assignments"].values():
         record["pages"] = [page for page in record["pages"] if page != "clinics"]
@@ -347,7 +351,7 @@ def test_review_waiting_counts_only_pages_in_the_plan_with_claims(ws: SectionWor
 def test_the_last_fix_of_a_page_due_for_a_full_write_can_be_rejected(ws: SectionWorkspace
                                                                      ) -> None:
     ws.move(MOVE)
-    step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
     claims = ws.claims()
     for index in (2, 6, 9, 10):  # every claim of clinics changes: a full write is due
         claims[index]["supporter_count"] += 1

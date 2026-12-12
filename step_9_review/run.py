@@ -1,6 +1,10 @@
-"""Step 9: the placement check, sections and paragraphs written on the wrong page.
+"""Step 9: find and move misplaced sections. A run does two jobs, in this order: it embeds the
+owner's section moves in the pages they touched (``step_9_review.embed``: the shared engine asks
+those pages for fixes the owner accepts or rejects in the Outline tool; none touched: no call,
+nothing written), then it runs the placement check: sections and paragraphs written on the wrong
+page. After moving sections, the owner runs this step again (not step 8).
 
-How it works, in plain words: the pages are written one by one (step 8), each from the claims
+How the check works, in plain words: the pages are written one by one (step 8), each from the claims
 assigned to it, so a group of claims assigned to the wrong page becomes a section or a
 paragraph there. The model of stage ``placement.stage`` reads the plan (every written page's
 title, description and scope), every page's headings, and an outline of some pages: their
@@ -32,8 +36,10 @@ page is due when step 8 wrote it or an update brought it a new claim. A text tha
 paragraph moved by code, which carries its claims to a page they were seen on before, a hand
 fix) makes no page due, and neither does a change of the plan alone. A page that cites no claim
 is never due. ``--rebuild`` sends every page. When nothing is due the step calls no model; it
-writes nothing either, unless its record is older than the plan or the pages it read (then only
-``metadata`` is refreshed, so the stale notice clears) or there is no record yet.
+writes nothing either, unless its record is older than the plan, the pages it read or the moves
+log (then only ``metadata`` is refreshed, so the stale notice clears) or there is no record yet.
+The record is written after the moves were embedded, so it is never older than the pages they
+changed.
 
 Findings are never lost between the two files: a run row says ``suggestions_written: true`` only
 once its findings are in the Outline's suggestions file. The record is written first (with
@@ -45,8 +51,9 @@ cannot be read stops the run before any model call.
     python -m step_9_review.run [--estimate] [--rebuild] [--sync]
 
 ``--estimate``: the requests and pages that are due, their input tokens (the free counting
-endpoint; the update's estimate counts by characters) and their rough price; no model call,
-nothing written.
+endpoint; the update's estimate counts by characters) and their rough price, then the pages
+the moves touched and the input tokens of their requests for fixes; no model call, nothing
+written.
 
 Output (contract C12, the placement record; replaces the old review's suggestions), one file
 ``PLACEMENT_PATH`` with no edited copy (the owner's decisions live with the Outline tool)::
@@ -78,6 +85,8 @@ from pathlib import Path
 from typing import Any
 
 from page_engine.model.checks import cited_ids, strip_definitions
+from page_engine.runs.page_files import PageFiles
+from step_9_review.embed import MovesEmbed
 from step_9_review.inputs import effective_pages, effective_plan
 from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput
 from step_9_review.prompt import SCHEMA, SYSTEM, checked
@@ -249,20 +258,33 @@ def run(
     use_batch: bool = True,
     llm: LLMClient | None = None,
     count_tokens: TokenCounter | None = None,
+    files: PageFiles | None = None,
+    update_llm: LLMClient | None = None,
+    count_update_tokens: TokenCounter | None = None,
 ) -> dict[str, Any]:
-    """Check the pages that are due; see the module docstring.
+    """Embed the moves, then check the pages that are due; see the module docstring.
 
     Inputs default to the effective pages, plan and assignments (read for the claims pinned
-    by hand only). ``estimate``: no model call, nothing
-    written; returns ``estimate`` (``request``, ``pages``, ``input_tokens``), ``calls``,
-    ``pages_due``, ``input_tokens``, ``batch`` and ``usd``. ``use_batch=False`` (``--sync``):
-    one call per request. ``llm`` defaults to the stage's client, ``count_tokens`` (estimate
-    only) to the free counting endpoint. Returns ``pages_due``, ``calls``, ``batch``,
-    ``findings`` and ``usable`` (this run's), ``failed`` (request numbers), ``written``,
-    ``backup`` and, after model calls, ``suggestions`` (``suggest.write_suggestions``). A
-    suggestions file that cannot be read stops the run before any call (``SuggestionsError``).
+    by hand only). ``files``: the files the moves are embedded in (default: the pipeline's,
+    with ``pages_artifact`` and ``plan_path``, and the write stage's model); ``update_llm``:
+    the update stage's client (default: built when a page is to be asked). ``estimate``: no
+    model call, nothing written; returns ``estimate`` (``request``, ``pages``,
+    ``input_tokens``), ``calls``, ``pages_due``, ``input_tokens``, ``batch``, ``usd`` and
+    ``moves`` (``MovesEmbed.estimate``: ``estimate``, ``input_tokens``, ``batch``,
+    ``waiting``; ``count_update_tokens``: default the update model's counter).
+    ``use_batch=False`` (``--sync``): one call per request. ``llm`` defaults to the stage's
+    client, ``count_tokens`` (estimate only) to the free counting endpoint. Returns
+    ``pages_due``, ``calls``, ``batch``, ``findings`` and ``usable`` (this run's), ``failed``
+    (request numbers), ``written``, ``backup``, after model calls ``suggestions``
+    (``suggest.write_suggestions``), ``moves`` (``{asked, fixes, failed, written, backup}``)
+    and ``review_waiting``: the pages this run asked about moves whose fixes now wait for the
+    owner (the update run stops for them). A suggestions file that cannot be read stops the run
+    before any placement call (``SuggestionsError``).
     """
     logger = setup_step_logging(STEP_9)
+    files = files or PageFiles(pages=pages_artifact, plan_path=plan_path, logger=logger)
+    embed = MovesEmbed(files, logger, update_llm=update_llm, use_batch=use_batch)
+    moves = None if estimate else embed.run()
     pages, pages_path = effective_pages(pages_artifact)
     plan, plan_path = effective_plan(plan_path)
     sources = {"plan": plan_path, "pages": pages_path}
@@ -276,6 +298,8 @@ def run(
     batch = batch_route(use_batch, llm, STAGE)
     result: dict[str, Any] = {"pages_due": len(job.due), "calls": len(job.requests),
                               "batch": batch, "model": model}
+    if moves is not None:
+        result.update(moves=moves[0], review_waiting=moves[1])
     logger.info(f"{len(job.due)} of {len(job.wiki.page_ids)} written pages cite a claim the check "
                 f"has not seen{' (--rebuild: every page)' if rebuild else ''}: {job.due}; "
                 f"{len(job.requests)} requests")
@@ -286,11 +310,12 @@ def run(
         logger.info(f"Placement estimate: {len(rows)} requests for {len(job.due)} pages, {tokens} "
                     f"input tokens, about ${price:.2f}{' at the batch price' if batch else ''}")
         return {**result, "estimate": rows, "input_tokens": tokens, "usd": price,
-                "written": False}
+                "written": False, "moves": embed.estimate(count_update_tokens)}
     writer = Writer(path, suggestions_path, pages_artifact, sources, model, logger)
     caught_up = writer.earlier(record)
     if not job.requests:
-        if not_older(path, sources.values()):
+        moves_log = [files.moves] if files.moves.is_file() else []
+        if not_older(path, [*sources.values(), *moves_log]):
             logger.info("No page is due and the record is current; no call")
             return {**result, "findings": 0, "usable": 0, "failed": [],
                     "written": bool(caught_up), "backup": None}
@@ -323,7 +348,8 @@ def run(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Step 9: check which sections and paragraphs sit on the wrong page.")
+        description="Step 9: ask the pages the section moves touched for fixes, then check "
+                    "which sections and paragraphs sit on the wrong page.")
     parser.add_argument("--estimate", action="store_true",
                         help="count the due requests and their price; no model call, nothing written")
     parser.add_argument("--rebuild", action="store_true", help="send every page")

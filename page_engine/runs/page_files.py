@@ -6,9 +6,10 @@ sources and the plan, the moves log and the fixes file. ``load`` reads them as t
 (``Wiki``; ``Refused`` when no page is written yet) and ``runner`` gives the run over a snapshot
 and what it would do per page (``page_engine.runs.page_run.PageRun``,
 ``page_engine.runs.planner.Job``), with the write stage's model step 8 runs with, so the state
-it computes for a page is the one step 8's next run computes. The section mover
-(``step_9_review.section_move``) and the fix store (``page_engine.runs.fix_store``) work on
-these files.
+it computes for a page is the one step 8's next run computes (any other model makes every page
+look as if its writer changed: due for a full write, asked about nothing). The section mover
+(``step_9_review.section_move``), the fix store (``page_engine.runs.fix_store``) and step 9's
+embedding of the moves (``step_9_review.embed``) work on these files.
 
 ``write_pages`` stores C9 items and their ``metadata.pages`` states: it backs up each file it
 changes (``utils.reconcile.backup_file``), writes the files given before (``Write``), then the
@@ -24,7 +25,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -109,10 +110,12 @@ class PageFiles:
                     read_json_if_present(assignments_path) or {}, read_fixes(self.fixes),
                     (read_json_if_present(self.moves) or {}).get("moves") or [])
 
-    def runner(self, wiki: Wiki, corpus: Corpus) -> tuple[PageRun, dict[str, Job]]:
-        """Step 8's run over ``corpus`` and the stored pages, and what it would do per page."""
+    def runner(self, wiki: Wiki, corpus: Corpus, only: Collection[str] | None = None
+               ) -> tuple[PageRun, dict[str, Job]]:
+        """Step 8's run over ``corpus`` and the stored pages, and what it would do per page;
+        ``only``: plan these pages only (step 9: the pages a move touched)."""
         run = PageRun(corpus, wiki.previous, wiki.effective, model=self.model, rebuild=False,
-                      only=None, logger=self.logger, fixes=wiki.fixes, moves=wiki.moves)
+                      only=only, logger=self.logger, fixes=wiki.fixes, moves=wiki.moves)
         return run, {job.page_id: job for job in run.plan()}
 
 

@@ -28,9 +28,9 @@ short id), and
 - unchanged page -> its text is untouched, including a manual edit in the edited file (only
   code-owned front matter such as the breadcrumb or the labels is brought up to date);
 - page not written yet, or a new writer -> full write;
-- claims or plan fields changed, or a section move touched the page and it was not asked
-  about that move -> one UPDATE call (stage ``update``) from the current EFFECTIVE page (owner
-  edits and stored points included) that returns FIXES, never the page (task 98,
+- claims or plan fields changed -> one UPDATE call (stage ``update``) from the current
+  EFFECTIVE page (owner edits and stored points included) that returns FIXES, never the page
+  (task 98,
   ``update_prompt``, ``fixes``): they go to the fixes file (``fixes_file``, ``PAGE_FIXES_PATH``)
   as proposals, and no word of the model reaches the page until the owner accepts a fix in
   the review site (``fix_store``). What code does before the request IS stored at the run
@@ -41,7 +41,11 @@ short id), and
   answer holds no fix, or whose fixes are all decided, is stored with its state advanced by
   what the ask covered (``fixes_file.finished_state``; never back past a move made since).
   Above ``pages.update.rewrite_changed_share`` a full rewrite (its waiting fixes are dropped
-  and the moves made before it count as covered);
+  and the moves made before it count as covered). A page a section move touched is asked
+  about the move by step 9 (``step_9_review.embed``, the same request through the same
+  engine); when its claims changed too, the first of the two steps to run asks it once about
+  both. A page due only because of a move is not asked here: it keeps its stored item and
+  state, stays movable and stays due for step 9;
 - a page that only lost claims it never told (no mark, no move due; ``planner``, ``settle``) ->
   no call: code's changes are stored as for a waiting page (``code_only``);
 - a page that left the plan, or has no claims any more, is dropped.
@@ -76,9 +80,8 @@ stored item or effective text changed while the run went on (an accept or a move
 site) is put back as it is stored now, the run storing nothing of its own for it and dropping
 its ask, so it stays due. A crash costs nothing on the
 re-run: prompts are deterministic and answers are in the LLM disk cache. Nothing is written
-when nothing changed, unless an input file (the moves log too) is newer than the output (the
-review tool's stale
-notice then clears).
+when nothing changed, unless an input file is newer than the output (the review tool's stale
+notice then clears); the moves log is not one of them (a move makes step 9 due, not step 8).
 
     python -m step_8_write_pages.run [--sync] [--rebuild] [--only PAGE_ID ...] [--estimate]
 
@@ -107,7 +110,7 @@ from page_engine.model.inputs import PAGES_CONFIG, UPDATE_CONFIG, WRITE_CONFIG, 
 from page_engine.model.text import PageText
 from page_engine.runs.engine import ask_updates, estimate_run, route, store_pages
 from page_engine.runs.page_run import PageRun
-from page_engine.runs.planner import UPDATE, WRITE, Job
+from page_engine.runs.planner import CLAIMS, MOVES, WRITE, Job
 from step_4_entities.match_judge import CALL_ERRORS
 from step_5_same_complaint.claim_records import ClaimSources
 from step_5_same_complaint.withhold import WITHHOLD_CONFIG
@@ -178,7 +181,8 @@ def run(
     and ``batch``, the route it would take. ``use_batch=False`` (``--sync``): one sync call per
     page; otherwise the batch API when ``pages.batch`` is on and both clients have one.
     ``llm`` / ``update_llm`` default to the ``pages.write`` / ``pages.update`` stages.
-    ``moves_path`` / ``fixes_path``: the moves log and the fixes file. Returns the run counters
+    ``moves_path`` / ``fixes_path``: the moves log (read for the moves a page asked about its
+    claims is also asked about) and the fixes file. Returns the run counters
     (``write``, ``asked``, ``fixes``, ``kept``, ``waiting``, ``settled``, ``dropped``,
     ``no_claims``, ``failed``, ``skipped_claims``), ``summary``, ``batch``, ``written``, ``backup`` and
     ``review_waiting`` (pages whose fixes wait for the owner: the update run stops for them).
@@ -205,6 +209,14 @@ def run(
     job = PageRun(corpus, previous, effective, model=llm.model, rebuild=rebuild, only=only,
                   logger=logger, fixes=read_fixes(fixes_path), moves=moves)
     job.plan()
+    # Step 8 writes pages in full and asks the pages whose claims changed (a page a move
+    # touched too is asked about both); the pages due only because of a move are step 9's.
+    asked = {claimed.page_id for claimed in job.asked_for(CLAIMS)}
+    due = [planned for planned in job.jobs if planned.mode == WRITE or planned.page_id in asked]
+    left = [moved.page_id for moved in job.asked_for(MOVES) if moved.page_id not in asked]
+    if left:
+        logger.info(f"{len(left)} pages are due only because of a section move: step 9 asks "
+                    f"them for fixes, not this step: {left}")
     batch = (use_batch and bool(PAGES_CONFIG["batch"]) and llm.supports_batch()
              and update_llm.supports_batch())
     writer = PageWriter(llm, corpus.plan, logger)
@@ -216,15 +228,15 @@ def run(
                     else job.update_call(asker, due))
             return call.system, call.user
 
-        return estimate_run(job, job.due(), prompt_of,
+        return estimate_run(job, due, prompt_of,
                             count_tokens or AnthropicTokenCounter(llm.model), batch=batch)
-    logger.info(f"Pages: {len(job.due())} to write or update, route: {route(batch)}")
-    texts = write_texts(job, writer, [due for due in job.due() if due.mode == WRITE],
+    logger.info(f"Pages: {len(due)} to write or ask for fixes, route: {route(batch)}")
+    texts = write_texts(job, writer, [planned for planned in due if planned.mode == WRITE],
                         batch=batch)
-    ask_updates(job, asker, [due for due in job.due() if due.mode == UPDATE], batch=batch)
-    inputs = [*corpus.sources.values(), *([moves_path] if moves_path.is_file() else [])]
+    ask_updates(job, asker, job.asked_for(CLAIMS), batch=batch)
     return store_pages(job, texts, artifact=artifact, previous=previous, effective=effective,
-                       inputs=inputs, rebuild=full_rebuild, fixes_path=fixes_path,
+                       inputs=list(corpus.sources.values()), rebuild=full_rebuild,
+                       fixes_path=fixes_path,
                        models={"write": llm.model, "update": update_llm.model}, batch=batch)
 
 

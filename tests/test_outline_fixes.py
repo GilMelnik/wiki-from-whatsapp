@@ -13,19 +13,19 @@ from page_engine.fixes.fixes_file import read_fixes
 from review_tool.tools.outline.highlights import ADDED, CHANGED, CLOSE, CONTEXT, OPEN, REMOVED
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import Setup
-from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, step_8
+from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, step_9_moves
 
 LATER = f"משפט על תורים, מאוחר יותר.[^{IDS[10]}]"
 
 
 @pytest.fixture()
 def setup(tmp_path: Path) -> Setup:
-    """The Outline over a workspace where «תשלומים» moved from costs to clinics, and step 8
+    """The Outline over a workspace where «תשלומים» moved from costs to clinics, and step 9
     proposed two fixes for clinics (they touch the same sentence: once one is accepted, the
     other no longer fits)."""
     setup = Setup(tmp_path)
     setup.ws.move(MOVE)
-    step_8(setup.ws, {"clinics": [edit_fix(TOR, SHORTER), edit_fix(TOR, LATER)]})
+    step_9_moves(setup.ws, {"clinics": [edit_fix(TOR, SHORTER), edit_fix(TOR, LATER)]})
     return setup
 
 

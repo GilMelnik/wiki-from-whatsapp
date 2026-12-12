@@ -231,8 +231,11 @@ def test_cut_assigns_the_claims_and_leaves_the_target_to_step_8(ws: SectionWorks
     assert ws.pages()["pages"]["clinics"]["body_md"] == body_of("clinics")
     estimate = ws.step_8(estimate=True)
     assert estimate["modes"] == {"keep": 2, "update": 2}
+    # the target is asked by step 8 about its new claims, the source by step 9 about the move
     assert [(row["page"], row["reasons"]) for row in estimate["estimate"]] == [
-        ("costs", ["moves"]), ("clinics", ["claims"])]
+        ("clinics", ["claims"])]
+    assert [(row["page"], row["reasons"])
+            for row in ws.step_9(estimate=True)["moves"]["estimate"]] == [("costs", ["moves"])]
 
 
 def test_a_contradicting_claim_on_a_third_page_is_refreshed(ws: SectionWorkspace) -> None:

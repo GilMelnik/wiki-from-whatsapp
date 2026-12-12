@@ -12,6 +12,10 @@ store the proposals and the pages, and estimate what asking would cost.
   ``texts``: the pages written in full) through ``page_engine.runs.run_guard.store_run``.
   Returns the run's counters with ``summary``, ``batch``, ``written``, ``backup`` and
   ``review_waiting`` (pages whose fixes wait for the owner: the update run stops for them).
+  ``only`` (step 9): the run stores the items and states of these pages and nothing else;
+  every other page, the pages that left the plan and the file's corpus-wide metadata stay as
+  the pages file has them (as a move or an accept stores a page), and ``review_waiting``
+  counts only the pages this run asked.
 - ``estimate_run(run, jobs, prompt_of, count_tokens, batch=)``: the input tokens of the call of
   every job of ``jobs`` (``prompt_of(job)`` gives its ``(system, user)``), the pages due by
   reason (claims changed, moves), those whose fixes wait for the owner and those code settles
@@ -33,8 +37,8 @@ from page_engine.fixes.fixes_file import proposed, read_fixes
 from page_engine.model.inputs import PAGES_CONFIG
 from page_engine.model.text import PageText
 from page_engine.runs.page_run import PageRun
-from page_engine.runs.planner import KEEP, SETTLE, Job
-from page_engine.runs.run_guard import store_run
+from page_engine.runs.planner import CLAIMS, KEEP, MOVES, SETTLE, Job
+from page_engine.runs.run_guard import store_run, with_current
 from step_4_entities.match_judge import CALL_ERRORS
 from utils.llm_client import CacheSegment, _flatten
 from utils.paths import Artifact
@@ -63,7 +67,7 @@ def estimate_run(run: PageRun, jobs: Sequence[Job],
     waiting = [job.page_id for job in run.jobs if proposed(run.fixes, job.page_id)]
     settled = [job.page_id for job in run.jobs if job.mode == SETTLE]
     run.logger.info(f"estimate: {len(rows)} calls, {total} input tokens; updates due for "
-                    f"claims {reasons['claims']}, for moves {reasons['moves']}; "
+                    f"claims {reasons[CLAIMS]}, for moves {reasons[MOVES]}; "
                     f"{len(waiting)} pages wait for the owner's decisions on their fixes; "
                     f"{len(settled)} pages code settles at the run with no call (free) {settled}; "
                     f"{sum(1 for job in run.jobs if job.mode == KEEP)} pages untouched; "
@@ -107,16 +111,21 @@ def _ask(run: PageRun, asker: FixAsker, job: Job) -> tuple[UpdateCall, list[Fix]
 def store_pages(run: PageRun, texts: Mapping[str, PageText], *, artifact: Artifact,
                 previous: Mapping[str, Any], effective: Mapping[str, Any],
                 inputs: Collection[Path], rebuild: bool, fixes_path: Path,
-                models: Mapping[str, str], batch: bool) -> dict[str, Any]:
+                models: Mapping[str, str], batch: bool,
+                only: Collection[str] | None = None) -> dict[str, Any]:
     """Store the run (see the module docstring). ``previous`` / ``effective``: the pages file
     and the effective pages the run started from; ``inputs``: the files compared with the
     pages file to find that nothing changed; ``rebuild``: replace the pages file (a full
-    rebuild); ``models``: the ``write`` and ``update`` stages' models."""
+    rebuild); ``models``: the ``write`` and ``update`` stages' models; ``only``: store these
+    pages only."""
     logger = run.logger
     asks = run.record_asks(models["update"])
     payload = run.payload(texts, run.corpus.sources, models, batch=batch)
-    result = {**payload["metadata"]["run"], "summary": payload["metadata"]["summary"],
-              "batch": batch, "backup": None}
+    counters = payload["metadata"]["run"]
+    result = {**counters, "summary": payload["metadata"]["summary"], "batch": batch,
+              "backup": None}
+    if only is not None:
+        payload = with_current(previous, only, payload)
     stored = store_run(
         artifact, payload, previous=previous, effective=effective, inputs=inputs,
         rebuild=rebuild, fixes_path=fixes_path,
@@ -126,13 +135,15 @@ def store_pages(run: PageRun, texts: Mapping[str, PageText], *, artifact: Artifa
             for pid in texts if pid not in changed},
         logger=logger)
     if stored.written:
-        logger.info(f"Pages written: {len(payload['pages'])} pages; run "
-                    f"{payload['metadata']['run']}; backup {stored.report.backup}")
+        logger.info(f"Pages written: {len(payload['pages'])} pages; run {counters}; "
+                    f"backup {stored.report.backup}")
     else:
         logger.info(f"Pages unchanged ({len(payload['pages'])} pages); nothing written")
     backup = stored.report.backup if stored.report else None
     fixes = read_fixes(fixes_path)
-    waiting = sum(1 for page_id in run.corpus.plan["pages"]
+    counted = (run.corpus.plan["pages"] if only is None
+               else [page_id for page_id in run.asks if page_id not in stored.changed])
+    waiting = sum(1 for page_id in counted
                   if proposed(fixes, page_id) and run.corpus.page_claims(page_id))
     return {**result, "written": stored.written, "backup": str(backup) if backup else None,
             "review_waiting": waiting}

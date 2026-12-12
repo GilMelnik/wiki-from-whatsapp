@@ -1,6 +1,7 @@
-"""Helpers of the page-fix tests (task 98): step 8 on a ``section_fixtures.SectionWorkspace``
-with a fake update stage that answers the fixes a test gives per page, and a few fixes and
-moves of the synthetic pages. Nothing here comes from real data."""
+"""Helpers of the page-fix tests (task 98): step 8 (pages whose claims changed) and step 9
+(pages a move touched, task 105) on a ``section_fixtures.SectionWorkspace`` with a fake update
+stage that answers the fixes a test gives per page, and a few fixes and moves of the synthetic
+pages. Nothing here comes from real data."""
 
 from __future__ import annotations
 
@@ -27,11 +28,9 @@ def edit_fix(old: str, new: str, kind: str = "pointer", **accounting: Any) -> di
 Answers = dict[str, list[dict[str, Any]]]
 
 
-def step_8(ws: SectionWorkspace, answers: Answers | None = None, *,
-           asked: list[str] | None = None, **kwargs: Any) -> tuple[dict[str, Any], FakeWriter]:
-    """Step 8 on the workspace; the update stage answers ``answers[page_id]`` (no fix for a
-    page not named); ``asked`` gets each update request's user text (also when the run
-    raises)."""
+def fake_update(answers: Answers | None, asked: list[str] | None) -> FakeWriter:
+    """An update stage that answers ``answers[page_id]`` (no fix for a page not named);
+    ``asked`` gets each request's user text."""
     answers = answers or {}
 
     def respond(system: Any, user: Any, task: str) -> dict[str, Any]:
@@ -39,7 +38,15 @@ def step_8(ws: SectionWorkspace, answers: Answers | None = None, *,
             asked.append(_flatten(user))
         return {"fixes": answers.get(page_id_in(user), [])}
 
-    update = FakeWriter("fake-update", respond=respond)
+    return FakeWriter("fake-update", respond=respond)
+
+
+def step_8(ws: SectionWorkspace, answers: Answers | None = None, *,
+           asked: list[str] | None = None, **kwargs: Any) -> tuple[dict[str, Any], FakeWriter]:
+    """Step 8 on the workspace; the update stage answers ``answers[page_id]`` (no fix for a
+    page not named); ``asked`` gets each update request's user text (also when the run
+    raises)."""
+    update = fake_update(answers, asked)
     write = FakeWriter()
     result = run(sources=ws.sources, plan_path=ws.plan_path,
                  assignments_path=resolve(ws.assignments_artifact), artifact=ws.artifact,
@@ -47,6 +54,15 @@ def step_8(ws: SectionWorkspace, answers: Answers | None = None, *,
                  fixes_path=ws.fixes_path, use_batch=False, count_tokens=lambda *a: 0, **kwargs)
     assert write.calls == []
     return result, update
+
+
+def step_9_moves(ws: SectionWorkspace, answers: Answers | None = None, *,
+                 asked: list[str] | None = None, **kwargs: Any
+                 ) -> tuple[dict[str, Any], FakeWriter]:
+    """Step 9 on the workspace (the moves embedded, then the placement check); the update
+    stage answers as in ``step_8``."""
+    update = fake_update(answers, asked)
+    return ws.step_9(update, **kwargs), update
 
 
 def claims_block(user: Any) -> str:
