@@ -14,7 +14,7 @@ The second ask of an answer that fails its checks is in ``step_8_write_pages.sec
 
 What every call shares (the rules, the catalogue, the page's brief and claims) is
 ``page_engine.model.rules``. The update call (fixes to a written page, never the page again)
-adds its own part to the same rules: ``step_8_write_pages.update_prompt``.
+adds its own part to the same rules: ``page_engine.fixes.update_prompt``.
 
 Layout for prompt caching: the system prompt (rules, identical for every page) is cached
 automatically; the link catalogue (identical for every page of a run) is the first user

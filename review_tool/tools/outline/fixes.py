@@ -13,8 +13,8 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
   code did to the page before its latest ask, stored at that run (the claims whose marks it
   took out, the withheld claims whose sentences it deleted, how many sentences, the claims
   whose last mark went with them); ``new_claims``: the new main claims of that ask (a claim
-  only rejected fixes tell is left off the page: the screen warns before a reject). A proposed fix is checked on the page as it is now (``fixes.checked``, after
-  what needs no model, ``fixes.base_page``): ``acceptable`` and, when not, ``problem`` (why);
+  only rejected fixes tell is left off the page: the screen warns before a reject). A proposed fix is checked on the page as it is now (``fix.checked``, after
+  what needs no model, ``fix.base_page``): ``acceptable`` and, when not, ``problem`` (why);
   a decided fix is neither. A proposed fix's edits where they stand on that page
   (``highlights.fix_passages``): ``passages`` (``[{where, parts: [{kind: changed | context,
   text}]}]``, in page order: the paragraphs an edit touches in full, with the nearest
@@ -33,13 +33,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from page_engine.model.names_in_text import link_text
-from page_engine.model.text import current_text
-from review_tool.tools.outline.highlights import fix_passages
-from review_tool.tools.outline.view import OutlineView
-from step_8_write_pages.fix_store import page_digest
-from step_8_write_pages.fixes import base_page, checked
-from step_8_write_pages.fixes_file import (
+from page_engine.fixes.fix import base_page, checked
+from page_engine.fixes.fixes_file import (
     ACCEPTED,
     PROPOSED,
     REJECTED,
@@ -47,6 +42,11 @@ from step_8_write_pages.fixes_file import (
     latest_ask,
     page_fixes,
 )
+from page_engine.model.names_in_text import link_text
+from page_engine.model.text import current_text
+from review_tool.tools.outline.highlights import fix_passages
+from review_tool.tools.outline.view import OutlineView
+from step_8_write_pages.fix_store import page_digest
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
 

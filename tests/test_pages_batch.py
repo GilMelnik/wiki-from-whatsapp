@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
+from page_engine.fixes.fixes_file import read_fixes
 from page_engine.model.inputs import PAGES_CONFIG, UPDATE_CONFIG, WRITE_CONFIG
 from review_tool.steps import SERVED_STEPS
 from step_8_write_pages import run as pages_run
-from step_8_write_pages.fixes_file import read_fixes
 from step_8_write_pages.prompts import WRITE_SCHEMA
 from step_8_write_pages.second_ask import EDITS_SCHEMA
 from tests.pages_fixtures import FakeWriter, PagesWorkspace, edits_answer

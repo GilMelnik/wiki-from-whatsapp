@@ -5,9 +5,9 @@ Every decision takes the cross-process locks of the files it may write (the page
 edited copy, the fixes file) and works on the files as they are then:
 
 - ``accept(page_id, fix_ids)`` applies the fixes in order to the EFFECTIVE page (the owner's
-  edited copy when there is one) after what needs no model (``fixes.base_page``: the marks of
+  edited copy when there is one) after what needs no model (``fix.base_page``: the marks of
   claims that are no longer the page's taken out). A fix that does not fit the page as it is
-  now or brings a new problem to step 8's checks (``fixes.checked``) is not applied; it stays
+  now or brings a new problem to step 8's checks (``fix.checked``) is not applied; it stays
   proposed and the answer says why. The page is stored as a move stores it
   (``PagesRun.fixed``: front matter built in code, the summary from the opening paragraph,
   ``language_edits`` kept so proofreading reads only the changed sentences) with a backup of
@@ -36,9 +36,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from page_engine.model.text import current_text
-from step_8_write_pages.fixes import PageParts, base_page, checked
-from step_8_write_pages.fixes_file import (
+from page_engine.fixes.fix import PageParts, base_page, checked
+from page_engine.fixes.fixes_file import (
     ACCEPTED,
     PROPOSED,
     REJECTED,
@@ -51,6 +50,7 @@ from step_8_write_pages.fixes_file import (
     read_fixes,
     write_fixes,
 )
+from page_engine.model.text import current_text
 from step_8_write_pages.jobs import Job
 from step_8_write_pages.run import PagesRun
 from step_8_write_pages.section_move import SectionMover, Wiki

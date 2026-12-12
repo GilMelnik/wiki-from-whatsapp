@@ -1,27 +1,23 @@
-"""The two model calls of step 8: write a page in full, or ask for FIXES to its current text.
+"""Step 8's model call: write a page in full (the update call, which asks for FIXES, is
+``page_engine.fixes.ask``).
 
-``PageWriter.write(context)`` returns a ``PageText``: the page's points and the claims left
-out (``page_engine.model.points``), the body with its ``[^g-…]`` marks and no footnote
-definitions (step 11 renders the references from the claims), the questions, ``related`` in
-the C9 form ``[{slug, relation}]`` and a ``report`` (calls, problems found, the second ask,
-repairs, points by kind, claims left out and why, statements, marks, uncited disputed claims).
-Each answer is checked (``page_engine.model.checks``); a failing answer gets ONE second ask
-that names the problems and asks only for the changes (``step_8_write_pages.second_ask``:
-edits to the body and, when they change, the points; the whole answer again only when the body
-was empty), then whatever is still wrong is repaired and recorded. A page leaving out more than
-``pages.max_left_out_share`` of its main claims is logged as a warning.
+``PageWriter.write(context)`` returns a ``PageText`` (``page_engine.model.text``): the page's
+points and the claims left out (``page_engine.model.points``), the body with its ``[^g-…]``
+marks and no footnote definitions (step 11 renders the references from the claims), the
+questions, ``related`` in the C9 form ``[{slug, relation}]`` and a ``report`` (calls, problems
+found, the second ask, repairs, points by kind, claims left out and why, statements, marks,
+uncited disputed claims). Each answer is checked (``page_engine.model.checks``); a failing
+answer gets ONE second ask that names the problems and asks only for the changes
+(``step_8_write_pages.second_ask``: edits to the body and, when they change, the points; the
+whole answer again only when the body was empty), then whatever is still wrong is repaired and
+recorded. A page leaving out more than ``pages.max_left_out_share`` of its main claims is logged
+as a warning.
 
-The update call (task 98) never returns the page: ``update_call`` prepares the request of an
-``update_prompt.UpdateRequest`` and ``fixes_of`` reads its answer as a list of fixes
-(``step_8_write_pages.fixes``), each a proposal the owner accepts or rejects
-(``step_8_write_pages.fixes_file``). There is no second ask for an update: what the model
-returns is checked, stored and shown; a claim the answer does not account for stays due.
-
-A call is prepared first (``write_call`` / ``update_call``) and then completed: one sync call
-after the other (``complete`` / ``ask_fixes``), or with every page's call in one batch per
-round (``step_8_write_pages.batch``). Both routes read an answer with the same methods
-(``checked``, ``retry_problems``, ``second_ask.second_ask``, ``finish_second``, ``finish``,
-``fixes_of``), so they send the same requests and treat the same answer the same way.
+A call is prepared first (``write_call``) and then completed: one sync call after the other
+(``complete``), or with every page's call in one batch per round
+(``step_8_write_pages.batch``). Both routes read an answer with the same methods (``checked``,
+``retry_problems``, ``second_ask.second_ask``, ``finish_second``, ``finish``), so they send the
+same requests and treat the same answer the same way.
 """
 
 from __future__ import annotations
@@ -31,18 +27,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from page_engine.fixes.update_prompt import ClaimDelta
 from page_engine.model.checks import AnswerRules, problems, repair, rules_for
 from page_engine.model.inputs import PAGES_CONFIG, PageContext
 from page_engine.model.text import PageText, text_report
-from step_8_write_pages.fixes import Fix, fix_from
 from step_8_write_pages.prompts import WRITE_SCHEMA, write_prompt
 from step_8_write_pages.second_ask import SecondAsk, second_ask
-from step_8_write_pages.update_prompt import (
-    UPDATE_SCHEMA,
-    ClaimDelta,
-    UpdateRequest,
-    update_prompt,
-)
 from utils.llm_client import CacheSegment, LLMClient
 
 
@@ -59,26 +49,12 @@ class PageCall:
     task: str
 
 
-@dataclass(frozen=True)
-class UpdateCall:
-    """One page's request for fixes (``update_prompt``) and what it was built from."""
-
-    llm: LLMClient
-    system: str
-    user: list[CacheSegment]
-    schema: dict[str, Any]
-    context: PageContext
-    task: str
-    request: UpdateRequest
-
-
 class PageWriter:
-    """Writes and updates pages with the ``write`` and ``update`` stage clients."""
+    """Writes pages with the ``write`` stage's client."""
 
-    def __init__(self, write_llm: LLMClient, update_llm: LLMClient, plan: Mapping[str, Any],
+    def __init__(self, write_llm: LLMClient, plan: Mapping[str, Any],
                  logger: logging.Logger) -> None:
         self.write_llm = write_llm
-        self.update_llm = update_llm
         self.plan = plan
         self.logger = logger
 
@@ -90,34 +66,9 @@ class PageWriter:
         return PageCall(self.write_llm, system, user, WRITE_SCHEMA, rules, context,
                         task=f"write:{context.page_id}")
 
-    def update_call(self, context: PageContext, request: UpdateRequest) -> UpdateCall:
-        """The call that asks for fixes to the page (stage ``update``)."""
-        system, user = update_prompt(context, request)
-        return UpdateCall(self.update_llm, system, user, UPDATE_SCHEMA, context,
-                          task=f"update:{context.page_id}", request=request)
-
     def write(self, context: PageContext) -> PageText:
         """The page in full from its claims (stage ``write``), by sync calls."""
         return self.complete(self.write_call(context))
-
-    def ask_fixes(self, call: UpdateCall) -> list[Fix]:
-        """The fixes of ``call`` by one sync call (a call error or an unusable answer
-        raises)."""
-        raw = call.llm.complete_json(call.system, call.user, task=call.task,
-                                     response_schema=call.schema)
-        return self.fixes_of(call, raw)
-
-    def fixes_of(self, call: UpdateCall, raw: Any) -> list[Fix]:
-        """The fixes of the answer ``raw`` (``ValueError`` when it has no list of fixes; a
-        fix that is not one is logged and left out)."""
-        if not isinstance(raw, dict) or not isinstance(raw.get("fixes"), list):
-            raise ValueError(f"{call.task}: the model's answer has no list of fixes: "
-                             f"{str(raw)[:200]}")
-        fixes = [fix_from(item) for item in raw["fixes"]]
-        if None in fixes:
-            self.logger.warning(f"{call.task}: {fixes.count(None)} of {len(fixes)} fixes are "
-                                "not fixes and are left out")
-        return [fix for fix in fixes if fix is not None]
 
     def complete(self, call: PageCall) -> PageText:
         """The page of ``call`` by sync calls: the answer, then ONE second ask naming its

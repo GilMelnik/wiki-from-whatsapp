@@ -3,7 +3,7 @@
 The system prompt's rules (``SYSTEM_RULES``: who reads the wiki, what a claim line says, the
 points first and the article from them, how to write) are the same for every call that writes
 or updates a page: the full write (``step_8_write_pages.prompts``) and the update call
-(``step_8_write_pages.update_prompt``) each add only what they return. The owner's rules for
+(``page_engine.fixes.update_prompt``) each add only what they return. The owner's rules for
 Hebrew text (``HEBREW_WRITING_RULES``, ``HEBREW_FIXED_SPELLINGS``) are also the language
 editor's (``step_10_proofread.proofreader``). The user segments every call starts with: the
 link catalogue (``catalogue_segment``, its own cache breakpoint), the page's brief and the
@@ -220,7 +220,7 @@ def _listing(described: Mapping[str, str]) -> str:
 
 
 # The rules every call of the writer starts with (the update call adds its own part,
-# ``step_8_write_pages.update_prompt``).
+# ``page_engine.fixes.update_prompt``).
 SYSTEM_RULES = _RULES.format(kinds=_listing(POINTS_CONFIG["kinds"]),
                              reasons=_listing(POINTS_CONFIG["left_out_reasons"]),
                              hebrew=HEBREW_WRITING_RULES, spellings=HEBREW_FIXED_SPELLINGS)

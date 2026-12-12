@@ -18,12 +18,12 @@ written under its lock::
 An ASK is one update request of one page: when, the model, why the page was due
 (``reasons``: ``claims`` and / or ``moves``), its claim delta, the moves it covered, the page
 state (``inputs.page_state``) the request was built from, what code did to the page before it
-(``fixes.base_page``, stored with the page at the run: the claims whose marks it took out, the
+(``fix.base_page``, stored with the page at the run: the claims whose marks it took out, the
 withheld claims whose sentences it deleted, how many sentences, and the page's claims whose
 last mark went with those sentences, asked about as new) and how many fixes it
 proposed, with a fingerprint of each (``keys``: an ask answered again from the cache proposes
 nothing new). ``covered``: the moves a page written in full no longer has to be asked about. A FIX keeps the model's fields
-(``step_8_write_pages.fixes``), a stable ``id`` (``<page_id>:<ask>.<n>``), its ``status``
+(``page_engine.fixes.fix``), a stable ``id`` (``<page_id>:<ask>.<n>``), its ``status``
 (``proposed``, ``accepted`` or ``rejected``), ``decided_at`` (``null`` until decided) and
 ``problem``: why it could not be accepted when it was proposed (``""``: it could; the Outline
 works it out again on the page as it is when it shows it). When a page is asked again its
@@ -41,12 +41,12 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from page_engine.fixes.fix import Fix, PageParts, named_claims
 from page_engine.model.checks import cited_ids
 from page_engine.model.inputs import PageContext
 from page_engine.model.points import EDITOR_REASON
 from page_engine.model.text import current_text
 from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.fixes import Fix, PageParts, named_claims
 from utils.json_io import read_json_if_present, write_json_file
 from utils.logging_setup import git_commit
 from utils.reconcile import fingerprint
@@ -211,7 +211,7 @@ def _state(stored: Mapping[str, Any], claims: Mapping[str, str], brief: str) -> 
 
 def code_state(stored: Mapping[str, Any], current: Mapping[str, Any],
                orphaned: Collection[str] = ()) -> dict[str, Any]:
-    """The stored state advanced by what code did to the page at a run (``fixes.base_page``):
+    """The stored state advanced by what code did to the page at a run (``fix.base_page``):
     the claims that are no longer the page's (their marks taken out, or the sentences of a
     withheld one deleted) leave it, and so do the page's claims whose last mark went with a
     deleted sentence (``orphaned``): they stay due as new claims until a fix tells them or

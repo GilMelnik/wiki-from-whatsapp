@@ -43,8 +43,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from page_engine.fixes.fixes_file import drop_for_move, read_fixes, write_fixes
 from page_engine.model.inputs import input_fingerprint
-from step_8_write_pages.fixes_file import drop_for_move, read_fixes, write_fixes
 from step_8_write_pages.run_guard import REFRESH_KEYS
 from step_8_write_pages.section_move import MovePlan, MoveRefused, MoveRequest, SectionMover, Wiki
 from utils.file_lock import file_locks

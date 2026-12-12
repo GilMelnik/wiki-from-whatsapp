@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from page_engine.fixes.fix import FixMisfit, edited_body
 from page_engine.model.paragraphs import blocks_in
 from page_engine.model.sections import (
     Place,
@@ -36,7 +37,6 @@ from review_tool.tools.outline.highlights import (
     plain,
     wrapped,
 )
-from step_8_write_pages.fixes import FixMisfit, edited_body
 from tests.pages_fixtures import IDS
 from tests.test_outline_paragraphs import PRICES, RUN, _move
 from tests.test_outline_tool import CHOICE, Setup, _move as _section_move

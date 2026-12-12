@@ -26,8 +26,8 @@ from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 
+from page_engine.fixes.fixes_file import read_fixes, record_run, write_fixes
 from page_engine.model.inputs import input_fingerprint
-from step_8_write_pages.fixes_file import read_fixes, record_run, write_fixes
 from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present
 from utils.paths import Artifact

@@ -1,8 +1,8 @@
 """A FIX: one self-contained change the update call proposes for a written page (task 98).
 
-The update call does not return the page: it returns fixes (``step_8_write_pages.
+The update call does not return the page: it returns fixes (``page_engine.fixes.
 update_prompt``), and nothing reaches a page until the owner accepts a fix
-(``step_8_write_pages.fixes_file``). A fix is ``{kind, why, edits, joins, points, left_out}``:
+(``page_engine.fixes.fixes_file``). A fix is ``{kind, why, edits, joins, points, left_out}``:
 
 - ``kind``: one of ``pages.fixes.kinds``; ``why``: one or two English sentences for the editor;
 - ``edits``: ``[{old, new}]`` on the body: each ``old`` is found exactly once in the body as it

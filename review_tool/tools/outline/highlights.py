@@ -19,7 +19,7 @@ that goes; ``UNLINKED``, in the arriving text, a wiki link to the target that be
 text (its visible text). The browser's reader (``web/src/tools/outline/markdown.js``) reads
 the same characters.
 
-A FIX the update call proposed (``step_8_write_pages.fixes``) is shown the same way
+A FIX the update call proposed (``page_engine.fixes.fix``) is shown the same way
 (``fix_passages``), on the page as it stands. Each edit's ``old`` becomes its ``new`` with what
 it takes out marked ``REMOVED`` and what it puts in marked ``ADDED`` (the text the two share at
 either end is left plain, so a sentence that changes shows only the words that change); where
@@ -37,7 +37,7 @@ block stands under on the page as it is, as plain text (``[]``: the opening, bef
 heading; a heading the fix rewords or deletes stands under itself; a heading it adds under
 those above its level, or, a new top section, the section it follows). Which edits are on the
 page and which touch the text of an earlier one is the very answer the fix is applied by
-(``page_engine.model.edits``: ``locate``, ``touching``, as ``fixes.edited_body``), so the
+(``page_engine.model.edits``: ``locate``, ``touching``, as ``fix.edited_body``), so the
 drawing and the applying never disagree: edits the fix applies whose whole lines overlap (one
 changes a line break on a line another edit changes) are drawn together, as one edit of those
 lines. An edit whose ``old`` is not on the page exactly once, that touches the text of an

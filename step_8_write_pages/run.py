@@ -34,7 +34,7 @@ short id), and
   ``update_prompt``, ``fixes``): they go to the fixes file (``fixes_file``, ``PAGE_FIXES_PATH``)
   as proposals, and no word of the model reaches the page until the owner accepts a fix in
   the review site (``fix_store``). What code does before the request IS stored at the run
-  (``fixes.base_page``: the marks of claims that left the page taken out, every sentence on a
+  (``fix.base_page``: the marks of claims that left the page taken out, every sentence on a
   withheld claim deleted, the points tidied), with the stored state advanced for exactly
   those claims (``fixes_file.code_state``); the fixes are proposals against that page. A page
   whose fixes wait and that nothing changed for is not asked again (``waiting``). A page whose
@@ -97,6 +97,18 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from page_engine.fixes.ask import FixAsker, UpdateCall, ask_batch
+from page_engine.fixes.fix import FIXES_CONFIG, Fix, PageParts, base_page, checked
+from page_engine.fixes.fixes_file import (
+    STATE_KEYS,
+    code_state,
+    finished_parts,
+    finished_state,
+    proposed,
+    read_fixes,
+    stored_parts,
+)
+from page_engine.fixes.update_prompt import update_request
 from page_engine.model.checks import problems, rules_for, strip_definitions
 from page_engine.model.front_matter import page_front_matter
 from page_engine.model.inputs import (
@@ -112,21 +124,10 @@ from step_4_entities.match_judge import CALL_ERRORS
 from step_5_same_complaint.claim_records import ClaimSources
 from step_5_same_complaint.withhold import WITHHOLD_CONFIG
 from step_8_write_pages.batch import BatchRounds
-from step_8_write_pages.fixes import FIXES_CONFIG, Fix, PageParts, base_page, checked
-from step_8_write_pages.fixes_file import (
-    STATE_KEYS,
-    code_state,
-    finished_parts,
-    finished_state,
-    proposed,
-    read_fixes,
-    stored_parts,
-)
 from step_8_write_pages.jobs import KEEP, SETTLE, WAITING, WRITE, Job, PagePlanner
 from step_8_write_pages.run_estimate import estimate_run, route
 from step_8_write_pages.run_guard import store_run
-from step_8_write_pages.update_prompt import update_request
-from step_8_write_pages.writer import PageCall, PageWriter, UpdateCall
+from step_8_write_pages.writer import PageCall, PageWriter
 from utils.json_io import read_json_if_present
 from utils.llm_client import LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
@@ -141,37 +142,43 @@ FIXES_MODE = FIXES_CONFIG["mode"]
 class PagesRun(PagePlanner):
     """One run of the step over the current inputs and the stored pages."""
 
-    def update_call(self, writer: PageWriter, job: Job) -> UpdateCall:
+    def update_call(self, asker: FixAsker, job: Job) -> UpdateCall:
         """The request for fixes of an ``update`` job (``update_prompt.update_request``)."""
         pages = {**self.old_pages, **self.effective}
         request = update_request(
             job.context, current_text(job.source), job.delta, job.touches,
             {pid: page.get("points") or [] for pid, page in pages.items()},
             {pid: page["title_he"] for pid, page in self.corpus.plan["pages"].items()})
-        return writer.update_call(job.context, request)
+        return asker.update_call(job.context, request)
 
-    def call(self, writer: PageWriter, job: Job) -> PageCall | UpdateCall:
-        return writer.write_call(job.context) if job.mode == WRITE else self.update_call(writer, job)
+    def call(self, writer: PageWriter, asker: FixAsker, job: Job) -> PageCall | UpdateCall:
+        return writer.write_call(job.context) if job.mode == WRITE else self.update_call(asker, job)
 
-    def write(self, writer: PageWriter, *, batch: bool) -> dict[str, PageText]:
+    def write(self, writer: PageWriter, asker: FixAsker, *, batch: bool) -> dict[str, PageText]:
         """Run the model calls of every ``write`` / ``update`` job, through the batch API or
         one sync call per page (a failed page is logged and keeps its old text, so the next run
         tries again). The pages written are returned; the fixes of each page asked go to
         ``asks``."""
         texts: dict[str, PageText] = {}
         if batch:
-            calls = {}
+            writes, updates = {}, {}
             for job in self.due():
                 try:
-                    calls[job.page_id] = self.call(writer, job)
+                    call = self.call(writer, asker, job)
                 except CALL_ERRORS as exc:
                     self.failed[job.page_id] = repr(exc)
-            texts, fixes, failed = BatchRounds(writer, self.logger).run(calls)
-            self.asks.update({page_id: (calls[page_id], found) for page_id, found in fixes.items()})
+                    continue
+                (writes if job.mode == WRITE else updates)[job.page_id] = call
+            texts, failed = BatchRounds(writer, self.logger).run(writes)
+            self.failed.update(failed)
+            fixes, failed = ask_batch(asker, updates)
+            self.asks.update({page_id: (updates[page_id], found)
+                              for page_id, found in fixes.items()})
             self.failed.update(failed)
         else:
             with ThreadPoolExecutor(max_workers=PAGES_CONFIG["concurrency"]) as pool:
-                futures = {job.page_id: pool.submit(self._sync, writer, job) for job in self.due()}
+                futures = {job.page_id: pool.submit(self._sync, writer, asker, job)
+                           for job in self.due()}
                 for page_id, future in futures.items():
                     try:
                         done = future.result()
@@ -186,11 +193,12 @@ class PagesRun(PagePlanner):
             self.logger.error(f"{page_id}: writing failed, old text kept: {why}")
         return texts
 
-    def _sync(self, writer: PageWriter, job: Job) -> PageText | tuple[UpdateCall, list[Fix]]:
+    def _sync(self, writer: PageWriter, asker: FixAsker, job: Job
+              ) -> PageText | tuple[UpdateCall, list[Fix]]:
         if job.mode == WRITE:
             return writer.complete(writer.write_call(job.context))
-        call = self.update_call(writer, job)
-        return call, writer.ask_fixes(call)
+        call = self.update_call(asker, job)
+        return call, asker.ask_fixes(call)
 
     # ----------------------------------------------------------------- payload
 
@@ -263,7 +271,7 @@ class PagesRun(PagePlanner):
 
     def record_asks(self, model: str) -> dict[str, tuple[dict[str, Any], list[Fix], list[str]]]:
         """Each asked page's ask record, fixes and why each cannot be accepted (``""``: it
-        can). What code did to the page before the request (``fixes.base_page``: marks of
+        can). What code did to the page before the request (``fix.base_page``: marks of
         claims that left it out, sentences on withheld claims deleted, points tidied) is stored
         with it now, its state advanced for exactly those claims (``fixes_file.code_state``), so
         the fixes are proposals against the stored page; a page whose answer holds no fix is
@@ -295,7 +303,7 @@ class PagesRun(PagePlanner):
         return asks
 
     def code_only(self, job: Job) -> tuple[dict[str, Any], dict[str, Any]] | None:
-        """A waiting page whose code changes (``fixes.base_page``) are not stored yet (a run
+        """A waiting page whose code changes (``fix.base_page``) are not stored yet (a run
         that died between the fixes file and the pages), or a page that only lost claims it
         never told (``settle``: they leave its ``left_out`` and points): stored now, as at an
         ask, with nothing in the fixes file."""
@@ -422,12 +430,13 @@ def run(
     job.plan()
     batch = (use_batch and bool(PAGES_CONFIG["batch"]) and llm.supports_batch()
              and update_llm.supports_batch())
-    writer = PageWriter(llm, update_llm, corpus.plan, logger)
+    writer = PageWriter(llm, corpus.plan, logger)
+    asker = FixAsker(update_llm, logger)
     if estimate:
-        return estimate_run(job, writer, count_tokens or AnthropicTokenCounter(llm.model),
+        return estimate_run(job, writer, asker, count_tokens or AnthropicTokenCounter(llm.model),
                             batch=batch)
     logger.info(f"Pages: {len(job.due())} to write or update, route: {route(batch)}")
-    texts = job.write(writer, batch=batch)
+    texts = job.write(writer, asker, batch=batch)
     asks = job.record_asks(update_llm.model)
     models = {"write": llm.model, "update": update_llm.model}
     payload = job.payload(texts, corpus.sources, models, batch=batch)

@@ -1,4 +1,4 @@
-"""A fix applied to a page and checked (``step_8_write_pages.fixes``), on synthetic pages."""
+"""A fix applied to a page and checked (``page_engine.fixes.fix``), on synthetic pages."""
 
 from __future__ import annotations
 
@@ -7,9 +7,7 @@ from typing import Any
 
 import pytest
 
-from page_engine.model.checks import new_problems
-from page_engine.model.inputs import Corpus, PageContext
-from step_8_write_pages.fixes import (
+from page_engine.fixes.fix import (
     FixMisfit,
     PageParts,
     accounted,
@@ -18,6 +16,8 @@ from step_8_write_pages.fixes import (
     edited_body,
     fix_from,
 )
+from page_engine.model.checks import new_problems
+from page_engine.model.inputs import Corpus, PageContext
 from tests.pages_fixtures import IDS, PagesWorkspace
 
 A, B, C = IDS[0], IDS[4], IDS[8]  # the main claims of the page agencies

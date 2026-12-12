@@ -8,7 +8,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
-from step_8_write_pages.fixes_file import proposed
+from page_engine.fixes.ask import FixAsker
+from page_engine.fixes.fixes_file import proposed
 from step_8_write_pages.jobs import KEEP, SETTLE
 from step_8_write_pages.writer import PageWriter
 from utils.llm_client import _flatten
@@ -23,12 +24,12 @@ def route(batch: bool) -> str:
     return "the batch API (half price)" if batch else "one sync call per page"
 
 
-def estimate_run(run: PagesRun, writer: PageWriter, count_tokens: TokenCounter, *,
-                 batch: bool) -> dict[str, Any]:
+def estimate_run(run: PagesRun, writer: PageWriter, asker: FixAsker,
+                 count_tokens: TokenCounter, *, batch: bool) -> dict[str, Any]:
     """Input tokens of every call this run would make and its route (no writing call)."""
     rows = []
     for job in run.due():
-        call = run.call(writer, job)
+        call = run.call(writer, asker, job)
         tokens = count_tokens(call.system, _flatten(call.user))
         rows.append({"page": job.page_id, "mode": job.mode, "reasons": job.reasons,
                      "claims": len(job.context.records), "input_tokens": tokens})

@@ -68,6 +68,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from page_engine.fixes.fixes_file import STATE_KEYS, carried_state, read_fixes
 from page_engine.model.checks import (
     SENTENCES,
     cited_ids,
@@ -97,7 +98,6 @@ from page_engine.model.sections import (
 from page_engine.model.text import current_text, text_report
 from step_5_same_complaint.claim_records import ClaimSources
 from step_5_same_complaint.withhold import REASON as WITHHELD
-from step_8_write_pages.fixes_file import STATE_KEYS, carried_state, read_fixes
 from step_8_write_pages.jobs import KEEP, Job
 from step_8_write_pages.run import PagesRun
 from utils.config import LLM_CONFIG

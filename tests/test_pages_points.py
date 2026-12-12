@@ -13,11 +13,11 @@ from typing import Any
 
 import pytest
 
+from page_engine.fixes.update_prompt import UPDATE_SCHEMA, UPDATE_SYSTEM
 from page_engine.model.checks import prose_words, problems, repair, rules_for, statements
 from page_engine.model.inputs import PAGES_CONFIG, Corpus, PageContext
 from page_engine.model.points import KINDS, REASONS, account, point_report, tidy
 from step_8_write_pages.prompts import WRITE_SCHEMA, WRITE_SYSTEM, write_prompt
-from step_8_write_pages.update_prompt import UPDATE_SCHEMA, UPDATE_SYSTEM
 from step_8_write_pages.writer import PageWriter
 from tests.claim_fixtures import claim_record
 from step_8_write_pages.second_ask import EDITS_SCHEMA
@@ -188,7 +188,7 @@ def test_the_retry_names_the_retold_point_and_the_reduction_is_kept(
     corpus, context = example
     answers = iter([_answer(LONG, POINTS), edits_answer((LONG[len(LEAD):], SHORT[len(LEAD):]))])
     llm = FakeWriter(respond=lambda system, user, task: next(answers))
-    text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
+    text = PageWriter(llm, corpus.plan, LOGGER).write(context)
     retry = _flatten(llm.calls[1]["user"]).split("broke these rules:")[1]
     assert "told in more than 3 statements" in retry and "להגיע סביב שבועות 36–37" in retry
     assert llm.calls[1]["schema"] is EDITS_SCHEMA  # only the changes are asked for
@@ -250,7 +250,7 @@ def test_left_out_claims_are_reported_and_a_large_share_is_warned_about(
     body = SHORT.replace(_m(8, 7, 1), _m(8))
     llm = FakeWriter(respond=lambda system, user, task: _answer(body, points, left))
     with caplog.at_level(logging.WARNING):
-        text = PageWriter(llm, FakeWriter(), corpus.plan, LOGGER).write(context)
+        text = PageWriter(llm, corpus.plan, LOGGER).write(context)
     assert text.report["final_problems"] == [] and text.left_out == left
     assert text.report["left_out_by_reason"] == {"repeats": 1, "trivial": 3}
     assert text.report["left_out_share"] == 0.444

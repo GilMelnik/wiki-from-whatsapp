@@ -16,7 +16,7 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
   page), to the editor (stage ``proofread``, ``step_10_proofread.proofreader``) with its
   proofread sentences frozen: an edit that touches one is dropped. So an update that added three
   sentences to a page pays for one call that may change only those three.
-- A page whose fixes wait for the owner (PROPOSED in the fixes file, ``step_8_write_pages.
+- A page whose fixes wait for the owner (PROPOSED in the fixes file, ``page_engine.fixes.
   fixes_file``) is not sent: a language edit would change the text those fixes were written
   against, and the owner could no longer accept them. It is logged and counted
   (``waiting_for_fixes``) and proofread on a pass after its fixes are decided.
@@ -54,11 +54,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from page_engine.fixes.fixes_file import proposed, read_fixes
 from page_engine.model.checks import strip_definitions
 from page_engine.model.front_matter import lead_summary, page_entities
 from page_engine.model.inputs import Corpus, PageContext
 from step_5_same_complaint.claim_records import ClaimSources
-from step_8_write_pages.fixes_file import proposed, read_fixes
 from step_9_review.inputs import effective_pages
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
