@@ -19,9 +19,10 @@ to a page (``FixMisfit`` when it does not fit: an ``old`` not found exactly once
 the same text, a ``joins`` whose ``to`` is in no point). ``checked`` runs step 8's own checks
 (``checks.problems``, with the sentences of the body before as kept text) before and after:
 a problem that was not there before is NEW (``checks.new_problems``: a problem of the same
-kind whose list only shrank is not new), and so is a main claim whose last mark the fix takes out without accounting for
-it (a mention claim cannot be accounted for on this page, so its last mark may go). A fix that
-does not fit or brings a new problem cannot be accepted. A fix is all or nothing.
+kind whose list only shrank is not new), and so is a main claim whose last mark the fix takes
+out without accounting for it (a mention claim cannot be accounted for on this page, so its
+last mark may go). A fix that does not fit or brings a new problem cannot be accepted. A fix
+is all or nothing.
 """
 
 from __future__ import annotations

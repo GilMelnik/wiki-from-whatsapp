@@ -333,8 +333,8 @@ def _drawn_span(body: str, place: Located) -> tuple[int, int]:
 
 
 def _marked_span(body: str, first: int, last: int, found: Sequence[Located]) -> str:
-    """``body[first:last]`` turned into itself with the edits ``found`` in it made, marked
-    (``_marked_edit``)."""
+    """The change from ``body[first:last]`` to that text with the edits ``found`` (located in
+    ``body``, all inside it) made, marked (``_marked_edit``)."""
     old = body[first:last]
     new = spliced(old, [Located(place.start - first, place.end - first, place.new)
                         for place in found])

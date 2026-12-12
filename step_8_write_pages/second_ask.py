@@ -7,11 +7,11 @@ prefix of the first request is read again. What it asks for depends on the probl
 - By edits (``EDITS_SCHEMA``, the usual case): the model returns only what changes:
   ``body_edits`` (``{old, new}`` replacements in the previous body), ``points_changed`` and,
   when it is true, the complete new ``points`` and ``left_out``. ``questions`` and
-  ``related`` stay as they were. ``SecondAsk.patched`` applies the edits in order: an
-  ``old`` that occurs exactly once in the body as it stands is replaced (one after another,
-  ``step_8_write_pages.edits.RunningBody``), any other is skipped and counted. A second answer that is not that shape, or one whose
-  edits were all skipped and whose points did not change, is unusable: the first answer is
-  kept (and repaired, like any answer that is still wrong).
+  ``related`` stay as they were. ``SecondAsk.patched`` applies the edits in order, one after
+  another (``step_8_write_pages.edits.RunningBody``): an ``old`` that occurs exactly once in
+  the body as it stands is replaced, any other is skipped and counted. A second answer that
+  is not that shape, or one whose edits were all skipped and whose points did not change, is
+  unusable: the first answer is kept (and repaired, like any answer that is still wrong).
 - Whole (``retry_prompt``, the request's own schema): only when the first body is empty, as
   there is nothing to edit; the model returns the whole answer again.
 
