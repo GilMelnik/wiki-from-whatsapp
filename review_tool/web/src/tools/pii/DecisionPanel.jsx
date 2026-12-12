@@ -1,18 +1,9 @@
-import { Bidi, Kbd, Ltr, Panel, PanelState } from "@shell";
+import { ActionButton, Bidi, Kbd, Ltr, Panel, PanelState } from "@shell";
 import { MARK, restoreLabel, typeLabel } from "./review.js";
 
 // The side column: the decision on the selected claim, with only the actions that fit it. To
 // decide: which removed values to show again (none marked = all), then "hide" (the removal
 // stays) or "show" (the values go back into the claim). Decided: undo. "Undo the previous decision" stays offered after moving on.
-
-function ActionButton({ label, keyName, primary = false, disabled, onClick }) {
-  return (
-    <button type="button" className={`btn btn-block justify-between ${primary ? "btn-primary" : ""}`} disabled={disabled} onClick={onClick}>
-      <span>{label}</span>
-      <Kbd>{keyName}</Kbd>
-    </button>
-  );
-}
 
 function RedactionChoices({ claim, chosen, onToggle, disabled }) {
   return (
