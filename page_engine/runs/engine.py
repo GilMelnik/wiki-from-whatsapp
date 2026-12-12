@@ -37,7 +37,7 @@ from page_engine.fixes.fixes_file import proposed, read_fixes
 from page_engine.model.inputs import PAGES_CONFIG
 from page_engine.model.text import PageText
 from page_engine.runs.page_run import PageRun
-from page_engine.runs.planner import CLAIMS, KEEP, MOVES, SETTLE, Job
+from page_engine.runs.planner import CLAIMS, KEEP, MOVES, SETTLE, UPDATE, Job
 from page_engine.runs.run_guard import store_run, with_current
 from step_4_entities.match_judge import CALL_ERRORS
 from utils.llm_client import CacheSegment, _flatten
@@ -53,7 +53,9 @@ def route(batch: bool) -> str:
 def estimate_run(run: PageRun, jobs: Sequence[Job],
                  prompt_of: Callable[[Job], tuple[str, list[CacheSegment]]],
                  count_tokens: TokenCounter, *, batch: bool) -> dict[str, Any]:
-    """Input tokens of the call of every job of ``jobs`` and the run's route (no call)."""
+    """Input tokens of the call of every job of ``jobs`` and the run's route (no call). The log
+    line also names the pages that are due for fixes but are not among ``jobs``: another
+    step asks them (step 8 asks for changed claims, step 9 for moves)."""
     rows = []
     for job in jobs:
         system, user = prompt_of(job)
@@ -66,8 +68,11 @@ def estimate_run(run: PageRun, jobs: Sequence[Job],
     reasons = Counter(reason for row in rows for reason in row["reasons"])
     waiting = [job.page_id for job in run.jobs if proposed(run.fixes, job.page_id)]
     settled = [job.page_id for job in run.jobs if job.mode == SETTLE]
+    asked = {job.page_id for job in jobs}
+    left = [job.page_id for job in run.jobs if job.mode == UPDATE and job.page_id not in asked]
+    others = f"{len(left)} pages are due for fixes another step asks for {left}; " if left else ""
     run.logger.info(f"estimate: {len(rows)} calls, {total} input tokens; updates due for "
-                    f"claims {reasons[CLAIMS]}, for moves {reasons[MOVES]}; "
+                    f"claims {reasons[CLAIMS]}, for moves {reasons[MOVES]}; {others}"
                     f"{len(waiting)} pages wait for the owner's decisions on their fixes; "
                     f"{len(settled)} pages code settles at the run with no call (free) {settled}; "
                     f"{sum(1 for job in run.jobs if job.mode == KEEP)} pages untouched; "

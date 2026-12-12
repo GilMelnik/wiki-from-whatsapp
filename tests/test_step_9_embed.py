@@ -256,8 +256,8 @@ def counted_run(ws: SectionWorkspace, **kwargs: Any) -> dict[str, Any]:
                       fixes_path=ws.fixes_path, estimate=True, **kwargs)
 
 
-def test_step_8_loses_exactly_the_moves_only_rows_and_step_9_has_them(ws: SectionWorkspace
-                                                                     ) -> None:
+def test_step_8_loses_exactly_the_moves_only_rows_and_step_9_has_them(
+        ws: SectionWorkspace, caplog: pytest.LogCaptureFixture) -> None:
     ws.move(MOVE)
     place_claim(ws, 11, "agencies")
     run = planned(ws)
@@ -270,7 +270,9 @@ def test_step_8_loses_exactly_the_moves_only_rows_and_step_9_has_them(ws: Sectio
     # step 8's estimate before task 105: every page it wrote or asked
     before = estimate_run(run, [job for job in run.jobs if job.mode in (WRITE, UPDATE)],
                           prompt_of, CharTokenCounter(), batch=False)["estimate"]
-    step_8_rows = counted_run(ws)["estimate"]
+    with caplog.at_level(logging.INFO):
+        step_8_rows = counted_run(ws)["estimate"]
+    assert "2 pages are due for fixes another step asks for ['costs', 'clinics']" in caplog.text
     moves = place(ws.root, ws.artifact, ws.plan_path, files=ws.page_files(),
                   update_llm=FakeWriter("fake-update"), count_update_tokens=CharTokenCounter(),
                   estimate=True)["moves"]
