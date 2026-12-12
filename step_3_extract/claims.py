@@ -198,16 +198,12 @@ class ThreadClaims:
         ids = {self.refs[n - 1] for n in numbers if 1 <= n <= len(self.refs)}
         return ids & self.new_ids if only_new else ids
 
-    def absorb(
-        self, data: Any, existing: list[dict[str, Any]], *, require_evidence: bool = True
-    ) -> list[dict[str, Any]]:
+    def absorb(self, data: Any, existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Apply one model answer: ``existing`` (records, never re-texted) gain the evidence
         the answer gives them, new claims are appended. Returns records whose derived fields
         are still to be computed by ``finalize``. Raises ``OutputError`` on a malformed answer.
 
-        A new claim without supporting messages is dropped (counted in ``ungrounded``) unless
-        ``require_evidence`` is off, which only the v1 migration uses for claims the old model
-        did not cite.
+        A new claim without supporting messages is dropped (counted in ``ungrounded``).
         """
 
         update = bool(existing)
@@ -229,7 +225,7 @@ class ThreadClaims:
             opposing = self._ids(raw["opposing"], only_new=False) - supporting
             if (
                 not text
-                or (require_evidence and not supporting)
+                or not supporting
                 or (update and not supporting & self.new_ids)
             ):
                 self.ungrounded += 1
