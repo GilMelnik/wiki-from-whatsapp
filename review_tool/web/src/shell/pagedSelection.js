@@ -3,10 +3,10 @@ import { useEffect, useRef } from "react";
 // Keeping the selection and the page of a server-paged list in step.
 //
 //   const [offset, setOffset] = useState(0);
-//   const list = useResource(() => api.get("/items", { offset, limit: PAGE_SIZE }), [offset], ...);
+//   const list = useResource(() => api.get("/claims", { offset, limit: PAGE_SIZE }), [offset], ...);
 //   const detail = useResource(...);                 // answers `queue: {position, ...}`
 //   const goToPage = usePagedSelection({
-//     list, getKey: (item) => item.id, selectedKey, onSelect: setSelectedKey,
+//     list, getKey: (item) => item.claim_id, selectedKey, onSelect: setSelectedKey,
 //     position: detail.data?.queue.position, lost: detail.error?.status === 404,  // (see below)
 //     offset, setOffset, pageSize: PAGE_SIZE,
 //   });

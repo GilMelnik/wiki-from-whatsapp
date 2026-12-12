@@ -17,8 +17,8 @@ from typing import Any
 
 from step_6_plan.model import find_node, iter_nodes
 from step_8_write_pages.checks import cited_ids, prose_words, strip_definitions
+from step_8_write_pages.jobs import Job
 from step_8_write_pages.paragraphs import own_blocks, own_end
-from step_8_write_pages.run import Job
 from step_8_write_pages.section_move import Wiki
 from step_8_write_pages.sections import (
     Section,
