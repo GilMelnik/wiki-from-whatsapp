@@ -21,6 +21,9 @@ never change once assigned. An id merged away (``merged_from``) or deleted
 (``metadata.retired_ids``) is retired: no live item may take it again, so an old link or
 assignment can never silently point at something new.
 
+A Hebrew title or a description that holds Hebrew never opens with a word in Latin letters
+(``step_6_plan.hebrew_first``: a title that is only a Latin name is fine).
+
 Depth counts levels from the top (a top-level node has depth 1); every page sits at a depth
 between ``plan.min_depth`` and ``plan.max_depth``. ``plan.max_pages`` is a safety net on the
 page count, not a target: the planning prompt sizes pages by ``plan.page_claims`` and does not
@@ -35,6 +38,7 @@ from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
+from step_6_plan.hebrew_first import fails
 from utils.config import section
 
 PLAN_CONFIG = section("plan")
@@ -195,6 +199,22 @@ def _id_errors(plan: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _hebrew_first_errors(plan: dict[str, Any]) -> list[str]:
+    """The Hebrew titles and descriptions of categories, pages and labels that hold Hebrew and
+    open with a word in Latin letters (``step_6_plan.hebrew_first``)."""
+
+    items = [(f"category {node['id']!r}", node) for node, _ in iter_nodes(plan["tree"])
+             if node["id"] not in plan["pages"]]
+    items += [(f"page {page_id!r}", page) for page_id, page in plan["pages"].items()]
+    items += [(f"label {label_id!r}", label) for label_id, label in plan["labels"].items()]
+    fields = {"title_he": "the Hebrew title opens with a word in Latin letters; put a Hebrew "
+                          "word before it (a title that is only a name in Latin letters is fine)",
+              "description": "the description opens with a word in Latin letters; put a Hebrew "
+                             "word before it"}
+    return [f"{where}: {message}" for where, item in items for key, message in fields.items()
+            if isinstance(item.get(key), str) and fails(item[key])]
+
+
 def validation_errors(plan: Any) -> list[str]:
     """Every rule ``plan`` breaks (empty list = a valid C7 plan)."""
 
@@ -222,7 +242,7 @@ def validation_errors(plan: Any) -> list[str]:
         return errors
     if len(plan["pages"]) > PLAN_CONFIG["max_pages"]:
         errors.append(f"{len(plan['pages'])} pages; at most {PLAN_CONFIG['max_pages']} (plan.max_pages, the safety ceiling)")
-    return errors + _id_errors(plan) + _tree_errors(plan)
+    return errors + _id_errors(plan) + _tree_errors(plan) + _hebrew_first_errors(plan)
 
 
 def check_plan(plan: Any) -> dict[str, Any]:
