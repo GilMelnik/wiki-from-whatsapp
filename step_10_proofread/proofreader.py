@@ -20,8 +20,9 @@ hold; an edit that fails one is dropped and counted under its reason (the keys o
   every such sentence is still a sentence afterwards.
 
 Then the page must still pass the checks that accepted it (``checks.problems`` with the same
-rules): a problem the edits brought in sends the body back to what it was, the applied edits
-counted as ``reverted`` and the problems listed.
+rules): a problem the edits brought in (``fixes.new_problems``: a problem whose list only shrank
+is not new) sends the body back to what it was, the applied edits counted as ``reverted`` and
+the problems listed.
 
 A page's ``language_edits`` record describes its last pass: ``{model, applied: [{old, new,
 kind, why}], dropped: {reason: count}, sentences}`` (+ ``reverted: [problem]``), where
@@ -52,6 +53,7 @@ from step_8_write_pages.checks import (
     sentence_spans,
     sentences,
 )
+from step_8_write_pages.fixes import new_problems
 from step_8_write_pages.inputs import PageContext
 from step_8_write_pages.prompts import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
 from step_8_write_pages.second_ask import find_once
@@ -277,9 +279,8 @@ class Proofreader:
         record = {"model": model, "applied": edited.applied, "dropped": dict(edited.dropped),
                   SENTENCES: sentence_fingerprints(edited.body)}
         if edited.applied:
-            before = problems(job.answer, job.rules)
-            new = [problem for problem in problems({**job.answer, "body": edited.body}, job.rules)
-                   if problem not in before]
+            new = new_problems(problems(job.answer, job.rules),
+                               problems({**job.answer, "body": edited.body}, job.rules))
             if new:
                 self.logger.warning(f"proofread:{job.page_id}: the edits broke a check the page "
                                     f"passed; the body stays as it was: {new}")
