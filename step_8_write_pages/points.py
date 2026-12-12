@@ -106,7 +106,6 @@ class Tidied:
 
     points: list[Point]
     left_out: list[LeftOut]
-    emptied: list[Point]        # points that had claims and lost them all
     dropped: list[str]          # ids taken out (not main claims, or listed again)
 
 
@@ -116,15 +115,13 @@ def tidy(points: Sequence[Point], left_out: Sequence[LeftOut],
     ``left_out``); a point left without claims is dropped. Used to repair an answer and to
     carry stored points into an update (claims that left the page leave their point)."""
     mains, seen = set(main_ids), set()
-    kept, emptied, dropped = [], [], []
+    kept, dropped = [], []
     for point in points:
         claims = [sid for sid in dict.fromkeys(point["claims"]) if sid in mains and sid not in seen]
         dropped += [sid for sid in point["claims"] if sid not in claims]
         seen.update(claims)
         if claims:
             kept.append({**point, "claims": claims})
-        elif point["claims"]:
-            emptied.append(point)
     left = []
     for entry in left_out:
         if entry["claim"] in mains and entry["claim"] not in seen:
@@ -132,7 +129,7 @@ def tidy(points: Sequence[Point], left_out: Sequence[LeftOut],
             left.append(dict(entry))
         else:
             dropped.append(entry["claim"])
-    return Tidied(kept, left, emptied, dropped)
+    return Tidied(kept, left, dropped)
 
 
 def citing(point: Point, statements: Sequence[Statement]) -> list[Statement]:

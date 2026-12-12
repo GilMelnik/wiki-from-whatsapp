@@ -62,8 +62,8 @@ export function useTools() {
 
 /**
  * Live artifact status from GET /api/artifacts: `{artifacts, byKey, loading, error, refresh}`.
- * Each artifact: {key, title, step, upstream, has_edited_slot, exists, mtime, edited_exists,
- * edited_mtime, stale_because}.
+ * Each artifact: {key, title, step, upstream, exists, mtime, edited_exists, edited_mtime,
+ * stale_because}.
  */
 export function useArtifactStatus() {
   const { data, loading, error } = useSyncExternalStore(

@@ -267,7 +267,8 @@ def test_repair_keeps_only_main_claims_each_once(example: tuple[Corpus, PageCont
     assert fixed["points"][1:] == POINTS[1:] and fixed["left_out"] == []
     assert any("g-deadbeef" in r and IDS[9] in r for r in repairs)
     tidied = tidy(POINTS, [], [IDS[n] for n in range(1, 9)])
-    assert tidied.emptied == [POINTS[3]] and len(tidied.points) == 3
+    assert len(tidied.points) == 3 and POINTS[3]["statement"] not in [
+        point["statement"] for point in tidied.points]  # it lost all its claims
 
 
 # ------------------------------------------------------------------ disputes
