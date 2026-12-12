@@ -1,4 +1,4 @@
-import { Bidi, countText, formatCount, claimCount, stanceOf, titleOf } from "@shell";
+import { Bidi, claimCount, countText, formatCount, Section, stanceOf, titleOf } from "@shell";
 import { percent } from "./plan.js";
 
 // What a page's scope is judged by, next to the scope editor: the page's exact size against
@@ -6,15 +6,6 @@ import { percent } from "./plan.js";
 // first), the claims the classifier found closest to it that it did not put there, the
 // example claims the planning model gave, and (folded) the planning run's coverage numbers.
 // From GET /pages/{id}. The size flag itself is one of the page's warnings, above the scope.
-
-function Section({ title, children }) {
-  return (
-    <section>
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 function Where({ row, overview }) {
   const pages = row.pages ?? [];

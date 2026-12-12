@@ -62,23 +62,22 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from step_8_write_pages.paragraphs import checked_heading
 from step_8_write_pages.section_move import MoveRequest
 from step_8_write_pages.sections import PLACES
-from utils.file_lock import file_lock
-from utils.json_io import read_json_file, read_json_if_present, write_json_file
+from utils.grouped_file import GroupBase, GroupedFile, Raw, repeated
+from utils.json_io import write_json_file
 from utils.reconcile import backup_file
 
 logger = logging.getLogger(__name__)
 
 MOVED, DISMISSED = "moved", "dismissed"
-LEAD = "The suggested section moves cannot be read:"
 # An item by page id, unit heading, unit parent and its paragraph's block ids (None: the unit).
 Key = tuple[str, str, str | None, tuple[str, ...] | None]
 
@@ -143,16 +142,8 @@ class Item(BaseModel):
         return item_key(self.model_dump())
 
 
-class Group(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: str = Field(min_length=1)
-    title: str
-    why: str
+class Group(GroupBase):
     items: list[Item] = Field(min_length=1)
-
-
-def _repeated(values: Sequence[Any]) -> list[Any]:
-    return [value for value in dict.fromkeys(values) if values.count(value) > 1]
 
 
 class Suggestions(BaseModel):
@@ -162,10 +153,10 @@ class Suggestions(BaseModel):
     @model_validator(mode="after")
     def _once(self) -> Suggestions:
         found = [f"the group id {group_id} is used more than once"
-                 for group_id in _repeated([group.id for group in self.groups])]
+                 for group_id in repeated([group.id for group in self.groups])]
         items = [item for group in self.groups for item in group.items]
         found += [f"the section «{heading}» of {page_id} is listed more than once"
-                  for page_id, heading, _, _ in _repeated([item.key for item in items])]
+                  for page_id, heading, _, _ in repeated([item.key for item in items])]
         whole = {item.key[:3] for item in items if item.blocks is None}
         parted = {item.key[:3] for item in items if item.blocks is not None}
         found += [f"the section «{heading}» of {page_id} has a whole-section item and paragraph "
@@ -173,7 +164,7 @@ class Suggestions(BaseModel):
                   for page_id, heading, parent in dict.fromkeys(item.key[:3] for item in items)
                   if (page_id, heading, parent) in whole & parted]
         found += [f"the paragraph block {block} of «{heading}» on {page_id} is in more than one item"
-                  for page_id, heading, _, block in _repeated(
+                  for page_id, heading, _, block in repeated(
                       [(*item.key[:3], block) for item in items for block in item.blocks or ()])]
         if found:
             raise ValueError("; ".join(found))
@@ -184,51 +175,27 @@ class SuggestionsError(ValueError):
     """The file cannot be read as suggested section moves; ``args[0]`` says why."""
 
 
-def _error_text(error: dict[str, Any]) -> str:
-    where = ", ".join(str(part) for part in error["loc"]) or "the file"
-    if error["type"] == "value_error":
-        return str(error["ctx"]["error"])
-    return f"{where}: {error['msg']}"
-
-
-def _checked(data: Any) -> Suggestions:
-    """``data`` as the file's model (``SuggestionsError`` saying why it is not one)."""
-    try:
-        return Suggestions.model_validate(data)
-    except ValidationError as exc:
-        details = "; ".join(_error_text(error) for error in exc.errors())
-        raise SuggestionsError(f"{LEAD} {details}.") from exc
-
-
-class SuggestionsFile:
+class SuggestionsFile(GroupedFile):
     """The file on disk; read fresh on every call (it is small)."""
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-
-    def groups(self) -> list[Group]:
-        try:
-            data = read_json_if_present(self.path)
-        except ValueError as exc:
-            raise SuggestionsError(f"{LEAD} {exc}") from exc
-        return [] if data is None else _checked(data).groups
+    MODEL = Suggestions
+    ITEMS = "items"
+    LEAD = "The suggested section moves cannot be read:"
+    ERROR = SuggestionsError
 
     def rewrite(self, edit: Callable[[dict[str, Any]], dict[str, Any]]) -> Path | None:
         """Under the file's lock: read the file (none: no groups; ``SuggestionsError`` when it
         cannot be read), let ``edit`` make the new content from a copy of it, check that, and
         write it after a backup when it differs. Returns the backup (``None``: nothing written,
         or there was no file to back up)."""
-        with file_lock(self.path):
-            try:
-                data = read_json_if_present(self.path)
-            except ValueError as exc:
-                raise SuggestionsError(f"{LEAD} {exc}") from exc
+        with self.lock(self.path):
+            data = self.read()
             data = {"groups": []} if data is None else data
-            _checked(data)
+            self.checked(data)
             new = edit(copy.deepcopy(data))
             if new == data:
                 return None
-            _checked(new)
+            self.checked(new)
             backup = backup_file(self.path)
             write_json_file(new, self.path)
         return backup
@@ -237,32 +204,17 @@ class SuggestionsFile:
         return next((item for group in self.groups() for item in group.items if item.key == key),
                     None)
 
-    def _change(self, matches: Callable[[dict[str, Any]], bool],
-                change: Callable[[dict[str, Any]], bool]) -> int:
-        """Apply ``change`` to every item ``matches`` picks, under the file's lock, and write
-        the file (after a backup) when it says it changed something; returns how many it
-        changed."""
-        with file_lock(self.path):
-            data = read_json_file(self.path)
-            changed = sum(bool(change(item)) for group in data["groups"]
-                          for item in group["items"] if matches(item))
-            if not changed:
-                return 0
-            backup_file(self.path)
-            write_json_file(data, self.path)
-        return changed
-
     def set_status(self, key: Key, status: str | None) -> None:
         """Write (or remove, ``status`` ``None``) one item's ``status`` (dismissed); the
         caller has checked that the item exists."""
 
-        def change(item: dict[str, Any]) -> bool:
+        def change(item: Raw) -> bool:
             _cleared(item)
             if status is not None:
                 item["status"] = status
             return True
 
-        self._change(lambda item: item_key(item) == key, change)
+        self.change(lambda group, item: item_key(item) == key, change)
         logger.info(f"Suggested move of {_described(key)}: {status or 'restored'}; "
                     f"saved {self.path}")
 
@@ -273,13 +225,13 @@ class SuggestionsFile:
             return 0
         keys: list[Key] = []
 
-        def change(item: dict[str, Any]) -> bool:
+        def change(item: Raw) -> bool:
             item.update({"status": MOVED, "moved_to": request.target, "moved_by": move_id})
             keys.append(item_key(item))
             return True
 
-        done = self._change(lambda item: "status" not in item
-                            and carried(item_key(item), request), change)
+        done = self.change(lambda group, item: "status" not in item
+                           and carried(item_key(item), request), change)
         for key in keys:
             logger.info(f"Suggested move of {_described(key)}: moved to {request.target} by "
                         f"move {move_id}")
@@ -292,18 +244,18 @@ class SuggestionsFile:
         if not self.groups():  # no file (or SuggestionsError: it cannot be read)
             return 0
 
-        def matches(item: dict[str, Any]) -> bool:
+        def matches(group: Raw, item: Raw) -> bool:
             if item.get("status") != MOVED:
                 return False
             if "moved_by" in item:
                 return item["moved_by"] == move_id
             return item_key(item) == key and item.get("moved_to") == moved_to
 
-        def change(item: dict[str, Any]) -> bool:
+        def change(item: Raw) -> bool:
             _cleared(item)
             return True
 
-        done = self._change(matches, change)
+        done = self.change(matches, change)
         if done:
             logger.info(f"Suggested moves set waiting again (move {move_id} was undone): {done}")
         return done

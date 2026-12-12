@@ -8,8 +8,7 @@ Inputs:
   ``step_3_extract.corrections``): steps 5 to 11 never see them. A claim's canonical entities are recomputed from the entity
   members with ``step_4_entities.records.claim_entity_index`` (never the stored
   ``claim_entities``), so a hand edit on the Entities page shows at once;
-- step 3's private audit (who backed or disputed each claim); only counts leave it;
-- the contradictions the owner accepted by hand (``MANUAL_CONTRADICTIONS_PATH``, optional).
+- step 3's private audit (who backed or disputed each claim); only counts leave it.
 
 There is no output file on purpose: a derived copy could keep a detail the owner already removed
 on the Privacy page, or entity ids the owner already merged.
@@ -30,7 +29,7 @@ A record holds exactly ``RECORD_KEYS``:
 - ``participant_count``: the distinct people who wrote in the claim's conversation (the audit's
   ``participants``), ``None`` when the audit record predates that field.
 - ``contradicts``: the short ids of the records this one disputes: step 3's ``counters`` made
-  mutual, plus the manual pairs, sorted, only between records that exist, never itself.
+  mutual, sorted, only between records that exist, never itself.
 """
 
 from __future__ import annotations
@@ -43,10 +42,9 @@ from typing import Any
 from step_3_extract.corrections import DROPPED
 from step_3_extract.short_ids import file_short_ids
 from step_4_entities.records import claim_entity_index
-from utils.json_io import read_json_file, read_json_if_present
+from utils.json_io import read_json_file
 from utils.paths import (
     AUDIT_PATH,
-    MANUAL_CONTRADICTIONS_PATH,
     SAME_COMPLAINT_PATH,
     SAME_COMPLAINT_VETOES_PATH,
     resolve_claims_path,
@@ -77,20 +75,18 @@ class ClaimSources:
     claims: Path | None = None
     entities: Path | None = None
     audit: Path = AUDIT_PATH
-    contradictions: Path = MANUAL_CONTRADICTIONS_PATH
     same_complaint: Path = SAME_COMPLAINT_PATH
     same_complaint_vetoes: Path = SAME_COMPLAINT_VETOES_PATH
 
     def files(self) -> dict[str, Path]:
-        """The files a load would read now, by role (``claims``, ``entities``, ``audit``,
-        ``contradictions``), only those that exist: for a step's "an input is newer than my
-        output" check and its metadata."""
+        """The files a load would read now, by role (``claims``, ``entities``, ``audit``),
+        only those that exist: for a step's "an input is newer than my output" check and its
+        metadata."""
 
         files = {
             "claims": self.claims or resolve_claims_path(),
             "entities": self.entities or resolve_entities_path(),
             "audit": self.audit,
-            "contradictions": self.contradictions,
         }
         return {role: path for role, path in files.items() if path.is_file()}
 
@@ -178,28 +174,11 @@ def counter_links(claims: Mapping[str, Mapping[str, Any]]) -> dict[str, set[str]
     return links
 
 
-def load_manual_pairs(path: Path = MANUAL_CONTRADICTIONS_PATH) -> list[tuple[str, str]]:
-    """The owner's contradiction pairs (short ids), ``[]`` when the file does not exist yet."""
-
-    payload = read_json_if_present(path)
-    if payload is None:
-        return []
-    pairs = payload.get("pairs") if isinstance(payload, dict) else None
-    if not isinstance(pairs, list) or not all(
-        isinstance(p, list) and len(p) == 2 and all(isinstance(s, str) for s in p) for p in pairs
-    ):
-        raise ValueError(
-            f"{path} is not the manual contradictions file: expected "
-            '{"pairs": [["<short_id>", "<short_id>"], ...], "metadata": {...}}'
-        )
-    return [(a, b) for a, b in pairs]
-
-
 def load_claim_records(sources: ClaimSources = ClaimSources()) -> list[Record]:
     """One new record per claim, in the order of the claims file (see the module docstring).
 
-    A missing entities file means no claim has an entity, a missing manual pairs file means no
-    manual pair; a missing audit is an error (the people counts come from it).
+    A missing entities file means no claim has an entity; a missing audit is an error (the
+    people counts come from it).
     """
 
     entities_path = sources.entities or resolve_entities_path()
@@ -221,10 +200,6 @@ def load_claim_records(sources: ClaimSources = ClaimSources()) -> list[Record]:
     names = {e["entity_id"]: e.get("canonical_name") or e["entity_id"] for e in entity_list}
     links = counter_links(claims)
     contradicts = {short[c]: {short[o] for o in others} for c, others in links.items()}
-    for a, b in load_manual_pairs(sources.contradictions):
-        if a in contradicts and b in contradicts and a != b:
-            contradicts[a].add(b)
-            contradicts[b].add(a)
     records = []
     for claim_id, claim in claims.items():
         record = audit.get(claim_id) or {}

@@ -100,19 +100,19 @@ class EntityTagsView:
     """The two endpoints' work over one store handle (``tool.PlanTool`` routes them; a refused
     decision raises ``PlanConflict``)."""
 
-    def __init__(self, graph: ArtifactGraph, *, audit_path: Path, contradictions_path: Path,
-                 decisions_path: Path, lock_timeout: float | None = None) -> None:
+    def __init__(self, graph: ArtifactGraph, *, audit_path: Path, decisions_path: Path,
+                 lock_timeout: float | None = None) -> None:
         plan, pages, assignments = (graph.node(key) for key in ("plan", "pages", "assignments"))
         claims, entities = graph.node("claims"), graph.node("entities")
 
         def factory() -> EntityTagStore:
-            sources = ClaimSources(claims.effective, entities.effective, audit_path, contradictions_path)
+            sources = ClaimSources(claims.effective, entities.effective, audit_path)
             return EntityTagStore(TagInputs(sources, plan.effective, pages.effective, assignments.effective,
                                             decisions_path))
 
         self._handle: StoreHandle[EntityTagStore] = StoreHandle(
             factory,
-            (*graph.files(*READS), audit_path, contradictions_path, decisions_path),
+            (*graph.files(*READS), audit_path, decisions_path),
             lock_paths=(decisions_path,),
             lock_timeout=lock_timeout,
         )

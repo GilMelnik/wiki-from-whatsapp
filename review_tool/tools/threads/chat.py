@@ -14,12 +14,12 @@ of the same time) and answers what a reviewer needs to judge a split:
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
 from step_1_threads_split.message import quote_key
+from utils.threads_io import read_export
 
 Message = dict[str, Any]
 
@@ -28,7 +28,7 @@ def export_rank(export_path: Path) -> dict[str, int]:
     """WhatsApp id → place in the chat export (empty when there is no export file)."""
     if not export_path.is_file():
         return {}
-    entries = json.loads(export_path.read_text(encoding="utf-8"))
+    entries = read_export(export_path)
     return {str(entry["id"]): rank for rank, entry in enumerate(entries)}
 
 

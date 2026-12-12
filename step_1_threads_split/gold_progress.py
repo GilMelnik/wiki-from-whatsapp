@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from step_1_threads_split.gold import Window
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.timestamps import local_now
 
 
@@ -31,7 +31,7 @@ class GoldProgress:
         if not self.path.is_file():
             return []
         try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
+            payload = read_json_file(self.path)
             entries = payload["windows"]
             for entry in entries:
                 Window.from_dict(entry)

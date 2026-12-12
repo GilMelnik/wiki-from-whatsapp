@@ -49,7 +49,6 @@ Output: ``wiki_plan.json`` == ``wiki_plan_edited.json`` after a planning run (C7
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -76,7 +75,7 @@ from step_6_plan.prompt import (
     revision_request,
 )
 from utils.config import LLM_CONFIG
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.llm_client import BatchRequest, Classifier, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
@@ -264,7 +263,7 @@ def run(
     """Plan the wiki if there is no plan yet (or on ``rebuild``); otherwise only check it.
 
     ``sources``: the files the claim records are joined from (default: the effective claims
-    and entities, the audit and the manual contradictions), with the same-complaint answers
+    and entities and the audit), with the same-complaint answers
     and marks that decide what is withheld. ``llm``, ``classifier`` and ``count_tokens``
     default to the configured stages. Returns ``written``, ``model_calls``, ``page_count``,
     ``label_count``, ``plan_path`` and, after a planning run, ``input_tokens``, ``coverage``
@@ -281,7 +280,7 @@ def run(
     current = resolve(artifact)
     would_call = rebuild or not current.is_file()
     if not would_call and not estimate:
-        plan = json.loads(current.read_text(encoding="utf-8"))
+        plan = read_json_file(current)
         errors = validation_errors(plan)
         if errors:
             raise PlanError([f"{current} is not a valid C7 plan; fix it in the plan review "

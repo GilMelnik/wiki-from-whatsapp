@@ -17,7 +17,7 @@ from typing import Any, Protocol, Sequence, runtime_checkable
 
 from step_4_entities.normalize import _is_hebrew, normalize_token
 from utils.config import ENTITIES_CONFIG
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.paths import ENTITY_ANALYSIS_PATH
 
 Word = dict[str, Any]
@@ -194,7 +194,7 @@ def read_analysis_cache(
     if not cache.is_file():
         return {}, {}
     try:
-        data = json.loads(cache.read_text(encoding="utf-8"))
+        data = read_json_file(cache)
     except (json.JSONDecodeError, OSError):
         return {}, {}
     if model is not None and data.get("metadata", {}).get("model") != model:

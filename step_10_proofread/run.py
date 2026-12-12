@@ -59,7 +59,7 @@ from step_8_write_pages.checks import strip_definitions
 from step_8_write_pages.fixes_file import proposed, read_fixes
 from step_8_write_pages.front_matter import lead_summary, page_entities
 from step_8_write_pages.inputs import Corpus, PageContext
-from step_9_review.inputs import batch_available, effective_pages
+from step_9_review.inputs import effective_pages
 from step_10_proofread.proofreader import (
     PROOFREAD_CONFIG,
     Proofread,
@@ -73,9 +73,10 @@ from utils.config import LLM_CONFIG
 from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present, write_json_file
 from utils.llm_client import LLMClient
+from utils.llm_client.ask import batch_route
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.paths import PAGE_FIXES_PATH, PROOFREAD_RECORD, STEP_10, WIKI_PAGES, Artifact
-from utils.reconcile import backup_file, guarded_write
+from utils.reconcile import backup_file, guarded_write, not_older
 from utils.timestamps import utc_now_z
 
 MOVED = "the page changed while the editor read it; it is sent again on the next pass"
@@ -193,11 +194,6 @@ class ProofreadPass:
                 write_json_file(payload, artifact.edited)
         return saved, moved, backup
 
-    def current(self, record_path: Path) -> bool:
-        """The record is not older than anything the pass reads."""
-        newest = max(path.stat().st_mtime_ns for path in self.sources if path.is_file())
-        return record_path.is_file() and record_path.stat().st_mtime_ns >= newest
-
 
 def _page_rows(due: Sequence[DuePage], outcomes: Mapping[str, Proofread],
                moved: Collection[str]) -> dict[str, dict[str, Any]]:
@@ -233,8 +229,8 @@ def run(
     """Proofread every page holding text that was never proofread; see the module docstring.
 
     Inputs default to the effective pages, plan and assignments; ``sources``: the files the
-    claim records are joined from (default: the effective claims and entities, the audit and
-    the manual contradictions). ``estimate``: no call,
+    claim records are joined from (default: the effective claims and entities and the audit).
+    ``estimate``: no call,
     nothing written; returns ``estimate`` (``page``, ``chars`` of the prompt, ``new_sentences``)
     and ``calls``. ``fixes_path``: the fixes file (a page with fixes PROPOSED there is left
     alone). ``only``: page ids (an unknown one raises ``ValueError``). ``use_batch=False``
@@ -251,7 +247,7 @@ def run(
     corpus = Corpus.load(sources, plan_path, assignments_path)
     job = ProofreadPass(corpus, pages_artifact, only, logger, read_fixes(fixes_path))
     stage = PROOFREAD_CONFIG["stage"]
-    batch = use_batch and (llm.supports_batch() if llm is not None else batch_available(stage))
+    batch = batch_route(use_batch, llm, stage)
     result: dict[str, Any] = {"enabled": True, "pages_due": len(job.unproofread),
                               "waiting_for_fixes": job.waiting, "calls": len(job.due),
                               "batch": batch}
@@ -264,7 +260,7 @@ def run(
         logger.info(f"Proofreading estimate: {len(rows)} calls, {sum(r['chars'] for r in rows)} "
                     f"prompt characters{' at the batch price' if batch else ''}")
         return {**result, "estimate": rows, "written": False}
-    if not job.due and job.current(record_path):
+    if not job.due and not_older(record_path, [p for p in job.sources if p.is_file()]):
         logger.info("Nothing to proofread and the record is current; no call, nothing written")
         return {**result, "proofread": 0, "failed": [], "language_edits": 0,
                 "left": job.unproofread, "written": False, "backup": None}

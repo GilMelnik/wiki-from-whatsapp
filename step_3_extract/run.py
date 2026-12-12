@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import json
 import logging
 from collections.abc import Collection
 from pathlib import Path
@@ -57,8 +56,9 @@ from step_3_extract.claims import (
 from step_3_extract.prompt import EXTRACT_CONFIG, EXTRACT_SYSTEM, FRESH_SCHEMA, UPDATE_SCHEMA
 from step_3_extract.scrub import scrub_claims
 from step_3_extract.tagged import load_table, provider_names
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.llm_client import BatchRequest, LLMClient
+from utils.llm_client.ask import ask_json
 from utils.logging_setup import setup_step_logging
 from utils.paths import (
     AUDIT_PATH,
@@ -82,8 +82,7 @@ def load_audit(path: Path) -> dict[str, dict[str, Any]]:
 
     if not path.is_file():
         return {}
-    with path.open(encoding="utf-8") as f:
-        return {record["claim_id"]: record for record in json.load(f).get("audit", [])}
+    return {record["claim_id"]: record for record in read_json_file(path).get("audit", [])}
 
 
 def write_audit(path: Path, records: list[dict[str, Any]]) -> None:
@@ -193,30 +192,12 @@ class Extractor:
         prompts = {
             job.thread_id: job.prompt(self.prev_claims.get(job.thread_id, [])) for job in jobs
         }
-        if self.use_batch:
-            self.logger.info(f"Extract: {len(jobs)} threads via the batch API")
-            return self.llm.complete_batch_json(
-                [
-                    BatchRequest(
-                        request_id=tid,
-                        system=EXTRACT_SYSTEM,
-                        user=prompts[tid],
-                        task="extract",
-                        response_schema=schemas[tid],
-                    )
-                    for tid in prompts
-                ]
-            )
-        answers: dict[str, Any] = {}
-        for tid, prompt in prompts.items():
-            try:
-                answers[tid] = self.llm.complete_json(
-                    EXTRACT_SYSTEM, prompt, task="extract", response_schema=schemas[tid]
-                )
-            # Provider errors have no common base class; one thread must not stop the run.
-            except Exception as exc:  # noqa: BLE001
-                self.logger.warning(f"Extract: model call failed for {tid}: {exc!r}")
-        return answers
+        requests = [
+            BatchRequest(request_id=tid, system=EXTRACT_SYSTEM, user=prompts[tid], task="extract",
+                         response_schema=schemas[tid])
+            for tid in prompts
+        ]
+        return ask_json(self.llm, requests, batch=self.use_batch, logger=self.logger)
 
     def estimate(self, jobs: list[ThreadClaims], count_tokens: TokenCounter) -> dict[str, Any]:
         """The calls ``ask`` would make and their input tokens; no call is made."""
@@ -302,8 +283,7 @@ def run(
         t["thread_id"]: t
         for t in load_threads(threads_path or resolve_threads_path())["threads"]
     }
-    with Path(classified_path or resolve_classified_path()).open(encoding="utf-8") as f:
-        knowledge = knowledge_thread_ids(json.load(f))
+    knowledge = knowledge_thread_ids(read_json_file(Path(classified_path or resolve_classified_path())))
     unknown = [tid for tid in knowledge if tid not in threads]
     if unknown:
         logger.warning(

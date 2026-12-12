@@ -1,4 +1,4 @@
-import { Bidi, Consequences, formatDateTime, formatCount, Ltr, Panel, PanelState, useResource } from "@shell";
+import { Bidi, Consequences, formatCount, formatDateTime, Ltr, Panel, PanelState, Section, useResource } from "@shell";
 import { api } from "./api.js";
 import { CardSection, DiffText } from "./ChangeSetCards.jsx";
 import { ChangeSetMenu } from "./ChangeSetMenu.jsx";
@@ -35,15 +35,6 @@ export function OrderBadge({ item, short = false }) {
     <span className={`badge ${badge.className} shrink-0`} title={badge.title}>
       {badge.text(item, short)}
     </span>
-  );
-}
-
-function Section({ title, children }) {
-  return (
-    <section>
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
   );
 }
 

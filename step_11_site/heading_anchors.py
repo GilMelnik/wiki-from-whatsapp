@@ -50,6 +50,7 @@ from typing import Any
 from utils.config import section
 from utils.json_io import read_json_if_present
 from utils.logging_setup import git_commit
+from utils.markdown import FENCE_OPEN_UNINDENTED, heading_scan
 from utils.okf import parse_page
 from utils.paths import STEP_11, step_path
 from utils.reconcile import guarded_write
@@ -59,8 +60,6 @@ ANCHORS_CONFIG = section("site")["heading_links"]["anchors"]
 HEADING_ANCHORS_PATH = step_path(STEP_11, ANCHORS_CONFIG["file"])
 LEVELS = frozenset(ANCHORS_CONFIG["levels"])
 ANCHOR = re.compile(ANCHORS_CONFIG["pattern"])
-_HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
-_FENCE = re.compile(r"^(?:```|~~~)")
 
 
 class MissingAnchor(RuntimeError):
@@ -131,15 +130,7 @@ def _scan(lines: Sequence[str]) -> Iterator[tuple[int, Heading]]:
     """``(line, heading)`` for every anchored heading: an ATX heading at the start of a line,
     outside fenced code, of a level in ``LEVELS``."""
     above: dict[int, str] = {}
-    fenced = False
-    for number, line in enumerate(lines):
-        if _FENCE.match(line):
-            fenced = not fenced
-            continue
-        match = None if fenced else _HEADING.match(line)
-        if match is None:
-            continue
-        level, text = len(match.group(1)), match.group(2)
+    for number, level, text in heading_scan(lines, FENCE_OPEN_UNINDENTED):
         parent = next((above[rank] for rank in range(level - 1, 0, -1) if rank in above), None)
         above = {rank: title for rank, title in above.items() if rank < level} | {level: text}
         if level in LEVELS:

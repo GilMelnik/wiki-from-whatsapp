@@ -29,7 +29,6 @@ asks to move it away or to ``--rebuild``.
 from __future__ import annotations
 
 import argparse
-import json
 import random
 import time
 from collections.abc import Sequence
@@ -43,9 +42,11 @@ from step_1_threads_split.message import message_record
 from step_1_threads_split.splitter import EmbedFn, SplitParams, ThreadSplitter, thread_record
 from utils.config import section
 from utils.embedder import embed_texts
+from utils.json_io import read_json_file
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.paths import CHAT_ANDROID_PATH, STEP_1, THREADS, Artifact
 from utils.reconcile import diff_inputs, fingerprint, guarded_write
+from utils.threads_io import read_export
 from utils.timestamps import local_now
 
 THREADS_CONFIG = section("threads")
@@ -55,9 +56,7 @@ EMBEDDING_CONFIG = section("embedding")
 def load_export_messages(export_path: Path) -> list[dict[str, Any]]:
     """The C1 records of every export message with content, in export order (time, then the
     export's own order for messages of the same time: the sort is stable)."""
-    if not export_path.is_file():
-        raise FileNotFoundError(f"chat export not found: {export_path}")
-    entries = json.loads(export_path.read_text(encoding="utf-8"))
+    entries = read_export(export_path)
     records = [record for record in map(message_record, entries) if record is not None]
     return sorted(records, key=lambda record: record["datetime"])
 
@@ -66,7 +65,7 @@ def _read_threads(path: Path) -> dict[str, Any]:
     """A C1 threads file written by this step, ``{}`` when absent; raises on any other file."""
     if not path.is_file():
         return {}
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = read_json_file(path)
     found = payload.get("metadata", {}).get("format")
     if found != THREADS_CONFIG["format"]:
         raise ValueError(

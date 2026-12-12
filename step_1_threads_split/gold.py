@@ -26,10 +26,8 @@ corrected conversations (``gold_conversations``); ``freeze_gold --add`` keeps th
 from __future__ import annotations
 
 import bisect
-import json
 import logging
 import random
-import shutil
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -37,10 +35,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
+from utils.reconcile import backup_file
 from utils.timestamps import local_now
 
 logger = logging.getLogger(__name__)
+
+# A backup of the gold file is named to the microsecond (``utils.reconcile.backup_file``).
+GOLD_BACKUP_STAMP = "%Y%m%d_%H%M%S_%f"
 
 
 @dataclass(frozen=True, order=True)
@@ -152,7 +154,7 @@ def load_gold(gold_path: Path) -> dict[str, Any]:
             f"gold file {gold_path} not found; tag the gold windows, then run "
             "`python -m step_1_threads_split.evaluate --freeze-gold`"
         )
-    gold = json.loads(gold_path.read_text(encoding="utf-8"))
+    gold = read_json_file(gold_path)
     WindowSet(Window.from_dict(window) for window in gold["windows"])
     listed = [wa_id for window in gold["windows"] for wa_id in window["message_ids"]]
     if len(listed) != len(set(listed)) or set(listed) != set(gold["messages"]):
@@ -248,11 +250,8 @@ def freeze_gold(
         # The owner's conversations (gold_conversations) do not depend on the windows.
         gold["conversations"] = existing["conversations"]
         gold["metadata"]["conversations"] = existing["metadata"]["conversations"]
-    if gold_path.exists():
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        backup_path = backup_dir / f"{gold_path.stem}_{stamp}{gold_path.suffix}"
-        shutil.copy2(gold_path, backup_path)
+    backup_path = backup_file(gold_path, backup_dir, GOLD_BACKUP_STAMP)
+    if backup_path is not None:
         logger.info(f"previous gold file copied to {backup_path}")
     write_json_file(gold, gold_path)
     logger.info(

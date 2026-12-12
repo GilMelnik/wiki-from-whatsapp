@@ -20,7 +20,6 @@ default filter).
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +27,8 @@ from typing import Any
 
 from utils.config import section
 from utils.export_dates import parse_android_datetime
-from utils.threads_io import person_key
+from utils.json_io import read_json_file
+from utils.threads_io import person_key, read_export
 
 TAGGED_CONFIG = section("extract")["tagged_members"]
 MIN_TAGGERS = int(TAGGED_CONFIG["min_taggers"])
@@ -39,7 +39,7 @@ def load_table(path: Path) -> dict[str, dict[str, Any]]:
 
     if not path.is_file():
         return {}
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = read_json_file(path)
     members = payload.get("members") if isinstance(payload, dict) else None
     if not isinstance(members, dict):
         raise ValueError(
@@ -104,7 +104,7 @@ def waiting_members(export_path: Path, table_path: Path, min_taggers: int = MIN_
 
     if not export_path.is_file():
         return 0
-    entries = json.loads(export_path.read_text(encoding="utf-8"))
+    entries = read_export(export_path)
     decided = load_table(table_path)
     return sum(
         1

@@ -2,8 +2,8 @@
 
 A ``TokenCounter`` takes ``(system, user)`` and returns the input tokens. Steps 3, 6 and 8
 check their prompts with ``AnthropicTokenCounter`` before a call, and step 9's estimate counts
-with it; the update's estimates and step 3's split experiment count by characters with
-``CharTokenCounter``, which needs no endpoint.
+with it; the update's estimates count by characters with ``CharTokenCounter``, which needs
+no endpoint.
 """
 
 from __future__ import annotations

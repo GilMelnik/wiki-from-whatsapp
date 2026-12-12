@@ -65,7 +65,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import json
 import logging
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -89,7 +88,7 @@ from step_7_assign.rules import (
     plan_snapshot,
     redecide,
 )
-from utils.json_io import read_json_if_present
+from utils.json_io import read_json_file, read_json_if_present
 from utils.llm_client import Classifier, LLMClient
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import usd
@@ -101,7 +100,7 @@ from utils.paths import (
     resolve,
     resolve_claims_path,
 )
-from utils.reconcile import diff_inputs, fingerprint, guarded_write
+from utils.reconcile import diff_inputs, fingerprint, guarded_write, unchanged
 from utils.timestamps import utc_now
 
 COMPARED = ("assignments", "proposals")
@@ -338,19 +337,6 @@ class AssignmentRun:
         }
 
 
-def _unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], original: Path,
-               inputs: Sequence[Path]) -> bool:
-    """Nothing to write: same content as before, and the output is not older than its inputs
-    (the review tool's stale notice is mtime-based, so an edit that changes no assignment
-    still gets a fresh file)."""
-
-    old_meta = before.get("metadata") or {}
-    newest_input = max(path.stat().st_mtime_ns for path in inputs)
-    return (original.is_file() and original.stat().st_mtime_ns >= newest_input
-            and all(payload[key] == before.get(key) for key in COMPARED)
-            and all(payload["metadata"][key] == old_meta.get(key) for key in COMPARED_METADATA))
-
-
 def run(
     *,
     sources: ClaimSources = ClaimSources(),
@@ -367,7 +353,7 @@ def run(
     """Assign the claims to the plan's pages and labels; see the module docstring.
 
     ``sources``: the files the claim records are joined from (default: the effective claims
-    and entities, the audit and the manual contradictions); ``plan_path`` defaults to the
+    and entities and the audit); ``plan_path`` defaults to the
     effective (edited) plan. ``only``: (re)assign exactly these claims (short ids; asked in
     full, cached answers are free) and leave every other record and the stored plan snapshot
     as they are. ``rebuild``: ask every automatic claim again (manual records and proposals
@@ -389,7 +375,7 @@ def run(
     source = sources.claims or resolve_claims_path()
     plan_source = plan_path or resolve(PLAN)
     claims = load_claim_records(sources)
-    plan = json.loads(plan_source.read_text(encoding="utf-8"))
+    plan = read_json_file(plan_source)
     errors = validation_errors(plan)
     if errors:
         raise PlanError([f"{plan_source} is not a valid C7 plan; fix it in the plan tool", *errors])
@@ -410,8 +396,9 @@ def run(
     job.propose(llm, ask=proposals)
     payload = job.payload(source, plan_source, classifier)
     result = {**job.stats, "summary": payload["metadata"]["summary"], "backup": None}
-    if not rebuild and _unchanged(payload, before, artifact.original,
-                                  (*sources.files().values(), plan_source)):
+    if not rebuild and unchanged(payload, before, artifact.original,
+                                 (*sources.files().values(), plan_source), COMPARED,
+                                 COMPARED_METADATA):
         logger.info(f"Assignments unchanged ({len(job.records)} claims); nothing written")
         return {**result, "written": False}
     backup = guarded_write(artifact.edited, payload, backup=True)

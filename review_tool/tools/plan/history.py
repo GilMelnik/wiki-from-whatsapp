@@ -7,7 +7,8 @@ is offered only while BOTH files are still exactly what the change left: a re-pl
 assignment run or an outside edit of either makes the history void, so an undo never
 overwrites work done outside the tool.
 
-The history is owned by the tool, not the store, so it survives the store's reloads.
+The history is ``review_tool.history.SessionHistory``, owned by the tool, not the store, so it
+survives the store's reloads.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from review_tool.history import SessionHistory
 from step_6_plan.model import PLAN_CONFIG
 
 Record = dict[str, Any]
@@ -42,26 +44,9 @@ class UndoEntry:
     change_set: str | None = None
 
 
-class PlanHistory:
-    """The changes of this session, newest last (at most ``plan.review.undo_depth``)."""
+class PlanHistory(SessionHistory[UndoEntry]):
+    """The changes of this session, newest last (at most ``plan.review.undo_depth``); ``latest``
+    takes ``(plan, assignments fingerprint)`` (``None`` without an assignments file)."""
 
     def __init__(self, depth: int = PLAN_CONFIG["review"]["undo_depth"]) -> None:
-        self.depth = depth
-        self._entries: list[UndoEntry] = []
-
-    def record(self, entry: UndoEntry) -> None:
-        self._entries = [*self._entries, entry][-self.depth:]
-
-    def latest(self, plan: dict[str, Any], assignments: str | None) -> UndoEntry | None:
-        """The newest change, if the plan and the assignments (their fingerprint, ``None``
-        without a file) are still exactly what it left; otherwise the history no longer
-        applies and is forgotten."""
-
-        if self._entries:
-            newest = self._entries[-1]
-            if newest.plan_after != plan or newest.assignments_after != assignments:
-                self._entries = []
-        return self._entries[-1] if self._entries else None
-
-    def pop(self) -> None:
-        self._entries.pop()
+        super().__init__(depth, after=lambda entry: (entry.plan_after, entry.assignments_after))

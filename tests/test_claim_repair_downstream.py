@@ -118,8 +118,7 @@ def test_step_3_conversation_cut_anew_keeps_the_marks_only_for_the_same_wording(
 
 def test_claim_records_leave_a_dropped_claim_out_and_keep_every_short_id(tmp_path: Path) -> None:
     corpus = repaired_corpus(tmp_path)
-    sources = {"entities": tmp_path / "no_entities.json", "audit": corpus.audit,
-               "contradictions": tmp_path / "no_pairs.json"}
+    sources = {"entities": tmp_path / "no_entities.json", "audit": corpus.audit}
     before = {r["claim_id"]: r for r in load_claim_records(
         ClaimSources(claims=corpus.artifact.original, **sources))}
     after = {r["claim_id"]: r for r in load_claim_records(
@@ -136,8 +135,7 @@ def test_a_dropped_claim_keeps_its_short_id_and_takes_none_from_another(tmp_path
     write_json_file({"audit": []}, tmp_path / "audit.json")
     records = load_claim_records(ClaimSources(claims=tmp_path / "claims.json",
                                               entities=tmp_path / "none.json",
-                                              audit=tmp_path / "audit.json",
-                                              contradictions=tmp_path / "none.json"))
+                                              audit=tmp_path / "audit.json"))
     assert [(r["claim_id"], r["short_id"]) for r in records] == [
         ("b", allocate_short_id("b", ())), ("c", allocate_short_id("c", ()))]
 

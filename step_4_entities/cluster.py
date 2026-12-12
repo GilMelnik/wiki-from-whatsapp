@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from collections.abc import Callable, Collection
 from pathlib import Path
@@ -15,6 +14,7 @@ from step_4_entities.mentions import Word
 from step_4_entities.normalize import normalize_name
 from step_4_entities.pair_index import EntityPairIndex
 from step_4_entities.records import new_entity
+from utils.json_io import read_json_file
 
 
 def load_seed_index(seed_path: Path) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
@@ -22,7 +22,7 @@ def load_seed_index(seed_path: Path) -> tuple[dict[str, str], dict[str, dict[str
 
     if not seed_path.is_file():
         return {}, {}
-    data = json.loads(seed_path.read_text(encoding="utf-8"))
+    data = read_json_file(seed_path)
     entries = (data.get("entities") or []) if isinstance(data, dict) else (data or [])
     norm_to_seed: dict[str, str] = {}
     seed_by_id: dict[str, dict[str, Any]] = {}

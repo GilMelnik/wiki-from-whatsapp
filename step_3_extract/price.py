@@ -4,7 +4,7 @@ The conversations are priced at the input price, the instructions every call rep
 (``update.estimate.extract_instruction_tokens``) are read from the prompt cache at
 ``cache_read_price_factor`` of it, and the claims written grow with the conversations read:
 output is ``extract_output_ratio`` times the conversations' tokens; ``batch_discount`` with
-the batch API. The update's estimate and step 3's split experiment price with it.
+the batch API. The update's estimate prices with it.
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ def extract_price(
 
     cached = calls * int(ESTIMATE_CONFIG["extract_instruction_tokens"])
     output = math.ceil(conversation_tokens * ESTIMATE_CONFIG["extract_output_ratio"])
-    cost = usd(model, prompt_tokens + cached * ESTIMATE_CONFIG["cache_read_price_factor"], output)
-    if batch:
-        cost *= ESTIMATE_CONFIG["batch_discount"]
+    cost = usd(model, prompt_tokens + cached * ESTIMATE_CONFIG["cache_read_price_factor"], output,
+               batch=batch)
     return ExtractPrice(cached, output, cost)

@@ -21,6 +21,7 @@ from review_tool.fs import stamp
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.status.update_status import UpdateStatus
+from utils.json_io import read_json_file
 
 MetadataSummary = dict[str, Any] | None
 
@@ -34,8 +35,7 @@ def _load_metadata_summary(node: ArtifactNode) -> MetadataSummary:
     effective = node.effective
     if not effective.is_file():
         return None
-    with effective.open(encoding="utf-8") as f:
-        document = json.load(f)
+    document = read_json_file(effective)
     metadata = document.get("metadata") if isinstance(document, dict) else None
     if not isinstance(metadata, dict):
         return None

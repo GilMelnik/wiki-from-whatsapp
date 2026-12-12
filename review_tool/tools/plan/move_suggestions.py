@@ -59,14 +59,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from review_tool.locks import artifact_lock
 from review_tool.tools.plan.assignments import MANUAL, AssignmentsConflict
 from review_tool.tools.plan.history import PlanHistory
 from review_tool.tools.plan.store import ItemNotFound, PlanConflict, PlanStore
 from review_tool.tools.plan.views import redirect_map
 from step_5_same_complaint.claim_records import ClaimSources
-from utils.json_io import read_json_file, read_json_if_present, write_json_file
+from utils.grouped_file import GroupBase, GroupedFile, Raw, repeated
 from utils.logging_setup import setup_step_logging
 from utils.paths import (
     ASSIGNMENTS,
@@ -76,7 +77,6 @@ from utils.paths import (
     PLAN_MOVE_SUGGESTIONS_PATH,
     STEP_7,
 )
-from utils.reconcile import backup_file
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,6 @@ STATES = (WAITING, MOVED, PLACED, DISMISSED, UNUSABLE)
 # Why a move that is already decided cannot be dismissed, by what it is now.
 DECIDED = {DISMISSED: "was already dismissed", MOVED: "was already moved",
            PLACED: "is of a claim you already placed by hand"}
-LEAD = "The suggested moves cannot be read:"
 
 
 class Move(BaseModel):
@@ -96,16 +95,8 @@ class Move(BaseModel):
     status: Literal["dismissed"] | None = None
 
 
-class Group(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: str = Field(min_length=1)
-    title: str
-    why: str
+class Group(GroupBase):
     moves: list[Move] = Field(min_length=1)
-
-
-def _repeated(values: Sequence[str]) -> list[str]:
-    return [value for value in dict.fromkeys(values) if values.count(value) > 1]
 
 
 class Suggestions(BaseModel):
@@ -115,9 +106,9 @@ class Suggestions(BaseModel):
     @model_validator(mode="after")
     def _once(self) -> Suggestions:
         problems = [f"the group id {group_id} is used more than once"
-                    for group_id in _repeated([group.id for group in self.groups])]
+                    for group_id in repeated([group.id for group in self.groups])]
         problems += [f"the claim {claim} is listed more than once"
-                     for claim in _repeated([move.claim for group in self.groups for move in group.moves])]
+                     for claim in repeated([move.claim for group in self.groups for move in group.moves])]
         if problems:
             raise ValueError("; ".join(problems))
         return self
@@ -150,41 +141,31 @@ def _error_text(error: dict[str, Any]) -> str:
     return f"{_place(loc)}: {error['msg']}"
 
 
-class MoveSuggestionsFile:
-    """The file on disk; read fresh on every call (it is small and written by hand)."""
+class MoveSuggestionsFile(GroupedFile):
+    """The file on disk; read fresh on every call (it is small and written by hand). Its
+    lock is re-entrant: the Plan tool writes it inside the plan store's locks, which hold it
+    already."""
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-
-    def groups(self) -> list[Group]:
-        """Every group in file order (``[]`` without a file; ``MoveSuggestionsError`` when the
-        file does not read as suggested moves)."""
-
-        try:
-            data = read_json_if_present(self.path)
-        except ValueError as exc:
-            raise MoveSuggestionsError(f"{LEAD} {exc}") from exc
-        if data is None:
-            return []
-        try:
-            return Suggestions.model_validate(data).groups
-        except ValidationError as exc:
-            details = "; ".join(_error_text(error) for error in exc.errors())
-            raise MoveSuggestionsError(f"{LEAD} {details}.") from exc
+    MODEL = Suggestions
+    ITEMS = "moves"
+    LEAD = "The suggested moves cannot be read:"
+    ERROR = MoveSuggestionsError
+    error_text = staticmethod(_error_text)
+    lock = staticmethod(artifact_lock)
 
     def set_dismissed(self, group_id: str, claim: str, dismissed: bool) -> None:
         """Write (or remove) one move's ``status``, after backing the file up; nothing else
-        changes. The caller has read the file as suggested moves and holds the lock."""
+        changes. The caller has read the file as suggested moves."""
 
-        data = read_json_file(self.path)
-        group = next(raw for raw in data["groups"] if raw["id"] == group_id)
-        move = next(raw for raw in group["moves"] if raw["claim"] == claim)
-        if dismissed:
-            move["status"] = DISMISSED
-        else:
-            move.pop("status", None)
-        backup_file(self.path)
-        write_json_file(data, self.path)
+        def change(move: Raw) -> bool:
+            if dismissed:
+                move["status"] = DISMISSED
+            else:
+                move.pop("status", None)
+            return True
+
+        self.change(lambda group, move: group["id"] == group_id and move["claim"] == claim,
+                    change)
         logger.info(f"Suggested move {group_id} {claim}: {'dismissed' if dismissed else 'restored'}; "
                     f"saved {self.path}")
 

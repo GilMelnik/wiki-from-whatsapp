@@ -20,6 +20,7 @@ from typing import Any
 from step_11_site.agent_pages import disclaimer_line
 from step_11_site.content import Site
 from utils.config import section
+from utils.json_io import read_json_file
 from utils.timestamps import utc_now_z
 from utils.wiki_links import find_wiki_links
 
@@ -83,7 +84,7 @@ def index_text(site: Site, previous_path: Path) -> str:
     index = build_index(site, utc_now_z())
     if previous_path.is_file():
         try:
-            previous = json.loads(previous_path.read_text(encoding="utf-8"))
+            previous = read_json_file(previous_path)
         except json.JSONDecodeError:
             previous = None
         if isinstance(previous, dict) and {**previous, GENERATED_AT: None} == {**index, GENERATED_AT: None}:

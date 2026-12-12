@@ -1,4 +1,4 @@
-import { Bidi, countText, formatDateTime, Ltr, MessageRow, Panel, PanelState, ToolLink } from "@shell";
+import { Bidi, countText, formatDateTime, Ltr, MessageRow, Panel, PanelState, Section, ToolLink } from "@shell";
 import { firstTagIn, STATUS_LABELS, statsText, tagIn, tagSpan, tagText, THREADS_TOOL } from "./tagged.js";
 
 // Main column: who the tagged member is to the chat (their tags, how often and by how many
@@ -8,15 +8,6 @@ import { firstTagIn, STATUS_LABELS, statsText, tagIn, tagSpan, tagText, THREADS_
 // and the conversations that hold them. A link opens the conversation in the Conversations
 // page, in a new tab, at the tagging message (ringed there for a few seconds). Only a message
 // whose own text holds the tag is listed: a reply to the member, or to a tagging message, is not.
-
-function Section({ title, children }) {
-  return (
-    <section className="space-y-2">
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 function ConversationLink({ threadId, messageId, children }) {
   const params = messageId ? { thread: threadId, message: messageId } : { thread: threadId };
@@ -114,16 +105,16 @@ export function MemberDetail({ detail, selectedId, onPick }) {
                 The chat writes this member's tag in {member.tags.length} ways: {member.tags.map((tag) => `@${tag}`).join(", ")}.
               </p>
             )}
-            <Section title="Suggested names">
+            <Section spaced title="Suggested names">
               <Suggestions suggestions={member.suggestions} onPick={onPick} />
             </Section>
-            <Section title={`The tagging messages (${member.messages.length})`}>
+            <Section spaced title={`The tagging messages (${member.messages.length})`}>
               <p className="text-xs text-slate-500">
                 Only messages whose own text holds the tag (marked in yellow). The grey line above a message is the message it replies to; a reply by itself is never counted as a tag.
               </p>
               <Messages member={member} />
             </Section>
-            <Section title={`Tagged in ${countText(member.threads.length, "conversation")}`}>
+            <Section spaced title={`Tagged in ${countText(member.threads.length, "conversation")}`}>
               <Conversations threads={member.threads} messages={member.messages} />
             </Section>
           </div>

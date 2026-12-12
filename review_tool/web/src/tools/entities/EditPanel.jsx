@@ -1,21 +1,11 @@
 import { useEffect, useState } from "react";
-import { Kbd, Panel, PanelState } from "@shell";
+import { ActionButton, Kbd, Panel, PanelState } from "@shell";
 import { ContactsForm } from "./Contacts.jsx";
 
 // The side column: the decisions on the selected entity, only those that fit it, each with
 // its key (accept, or back to suggested; merge into another entity; split a grouping of
 // several names; delete), then its canonical name and the contacts
 // edited by hand. Every change is saved at once.
-
-function ActionButton({ label, keyName, primary = false, danger = false, disabled, onClick }) {
-  const tone = primary ? "btn-primary" : danger ? "text-rose-700" : "";
-  return (
-    <button type="button" className={`btn btn-block justify-between ${tone}`} disabled={disabled} onClick={onClick}>
-      <span>{label}</span>
-      {keyName && <Kbd>{keyName}</Kbd>}
-    </button>
-  );
-}
 
 function NameForm({ entity, saving, nameRef, onRename }) {
   const [name, setName] = useState(entity.canonical_name);

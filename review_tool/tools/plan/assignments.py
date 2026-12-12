@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from review_tool.tools.plan.history import AssignmentsBefore, Record
 from step_6_plan.operation_requests import quote
 from step_7_assign.rules import PlanChanges, follow, redecide, redirects
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.reconcile import backup_file, fingerprint
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,7 @@ class AssignmentsFile:
             self.fingerprint: str | None = None
             return
         try:
-            data = json.loads(self.source.read_text(encoding="utf-8"))
+            data = read_json_file(self.source)
             _check_shape(data)
             self.data = {"proposals": [], "metadata": {}, **data}
         except (json.JSONDecodeError, TypeError, AttributeError) as exc:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any
@@ -10,6 +9,7 @@ from typing import Any
 from step_3_extract.corrections import DROPPED
 from step_4_entities.mentions import MentionIndex, Word
 from step_4_entities.records import member_record
+from utils.json_io import read_json_file
 from utils.paths import ORIGINAL_CLAIMS_PATH, resolve_claims_path
 
 
@@ -27,14 +27,12 @@ def load_claims_for_entities(
     """
 
     resolved = Path(claims_path) if claims_path is not None else resolve_claims_path()
-    with resolved.open(encoding="utf-8") as f:
-        claims = [c for c in json.load(f)["claims"] if not c.get(DROPPED)]
+    claims = [c for c in read_json_file(resolved)["claims"] if not c.get(DROPPED)]
     original_by_id: dict[str, dict[str, Any]] | None = None
     if resolved.resolve() != original_path.resolve() and original_path.is_file():
-        with original_path.open(encoding="utf-8") as f:
-            original_by_id = {
-                c["claim_id"]: c for c in json.load(f).get("claims") or []
-            }
+        original_by_id = {
+            c["claim_id"]: c for c in read_json_file(original_path).get("claims") or []
+        }
     return claims, resolved, original_by_id
 
 

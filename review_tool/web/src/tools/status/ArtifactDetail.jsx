@@ -1,4 +1,4 @@
-import { countText, JobLog, Panel, PanelState, ToolLink, useTools } from "@shell";
+import { countText, JobLog, Panel, PanelState, Section, ToolLink, useTools } from "@shell";
 import { Files } from "./Files.jsx";
 import { NextAction } from "./NextAction.jsx";
 
@@ -6,15 +6,6 @@ import { NextAction } from "./NextAction.jsx";
 // review it in, what it is made from and what uses it (inputs that changed are marked), its
 // step's last run, and folded away its files and metadata. For the written pages: how many
 // claims the withholding rule keeps off every page.
-
-function Section({ title, children }) {
-  return (
-    <section>
-      <h3 className="section-title">{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 function Chips({ keys, byKey, changed = [], onSelect, emptyText }) {
   if (keys.length === 0) return <p className="text-slate-500">{emptyText}</p>;

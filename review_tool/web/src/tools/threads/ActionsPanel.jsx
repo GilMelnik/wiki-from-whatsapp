@@ -1,4 +1,4 @@
-import { Bidi, countText, formatSpan, Kbd, Ltr, Panel, ThreadTag } from "@shell";
+import { ActionButton, Bidi, countText, formatSpan, Kbd, Ltr, Panel, ThreadTag } from "@shell";
 import { KnowledgeControl } from "./KnowledgeControl.jsx";
 
 // The side column: what can be done with the selected messages (move them to a conversation
@@ -6,15 +6,6 @@ import { KnowledgeControl } from "./KnowledgeControl.jsx";
 // opened conversation (merge it with another; does it carry knowledge, the owner's label), plus
 // undo. Only what fits the selection is shown, each with its key. While step 1 or step 2 runs
 // every button is off and the panel says why.
-
-function ActionButton({ label, keyName, disabled, title, primary = false, onClick, children }) {
-  return (
-    <button type="button" className={`btn btn-block justify-between text-start ${primary ? "btn-primary" : ""}`} disabled={disabled} title={title} onClick={onClick}>
-      <span className="flex min-w-0 items-center gap-1.5">{children ?? label}</span>
-      {keyName && <Kbd>{keyName}</Kbd>}
-    </button>
-  );
-}
 
 function Targets({ targets, colors, disabled, onMove }) {
   return (

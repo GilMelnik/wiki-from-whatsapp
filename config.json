@@ -233,25 +233,7 @@
       "date_years": [1900, 2100],
       "currency_marks": ["$", "₪", "€", "ש\"ח", "ש״ח", "שקל", "שקלים", "דולר", "דולרים", "יורו", "אירו", "USD", "NIS", "ILS", "EUR"]
     },
-    "tagged_members": {"min_taggers": 3},
-    "split_experiment": {
-      "variants": {
-        "A": "new split",
-        "B": "owner's conversations",
-        "C": "old split",
-        "D": "new split + background",
-        "E": "new split, packed",
-        "F": "new split, long conversations in parts"
-      },
-      "context_messages": 8,
-      "pack_max_chars": 12000,
-      "match_min_overlap": 0.5,
-      "max_usd": 2.0,
-      "output_dir": "split_experiment",
-      "dry_run_dir": "dry_run",
-      "dry_run_claim_every": 4,
-      "page_file": "split_experiment.html"
-    }
+    "tagged_members": {"min_taggers": 3}
   },
   "repair": {
     "stage": "repair",
@@ -386,10 +368,6 @@
         "off_scope": "about another page's subject and adds nothing here",
         "local": "useful only in one place in one town (a branch, a shop, a venue or an activity there)"
       }
-    },
-    "consolidation_check": {
-      "pages": ["flights-and-travel", "surrogate-matching-and-contract", "destinations-and-legality"],
-      "report_file": "consolidation_check.html"
     },
     "max_entities": 30,
     "sections": {
@@ -851,7 +829,6 @@
       "chars_per_token": 3.0,
       "hebrew_chars_per_token": 1.56,
       "batch_discount": 0.5,
-      "cache_write_price_factor": 1.25,
       "cache_read_price_factor": 0.1,
       "extract_chars_per_token": 1.39,
       "extract_instruction_tokens": 2170,

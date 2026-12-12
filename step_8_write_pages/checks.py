@@ -50,6 +50,7 @@ from step_8_write_pages.points import (
     tidy,
     told_cap,
 )
+from utils.markdown import LIST_MARKER
 from utils.wiki_links import WikiLink, find_wiki_links, replace_wiki_links
 
 _PREFIX = re.escape(SHORT_ID_PREFIX)
@@ -67,7 +68,7 @@ _PLACEHOLDER = "\x00{}\x00"
 # or up to the end of its line.
 _SENTENCE = re.compile(r"(?:[^.!?\n]|[.!?](?=\d))+(?:[.!?]+(?:\[\^[^\]\s]+\])*)?")
 # A markdown list item: a bullet (-, *, +) or a number (1. or 1)) and a space, at a line's start.
-_LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+_LIST_ITEM = re.compile(rf"^[ \t]*{LIST_MARKER}\S")
 _ITEMS = re.compile(r", |; ")
 _QUOTED = 80  # characters of a statement quoted in a problem
 # The key of a page's ``language_edits`` record (``step_10_proofread.proofreader``) that holds

@@ -21,7 +21,7 @@ import json
 import logging
 import operator
 import shutil
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, fields
 from datetime import datetime
@@ -45,6 +45,15 @@ def fingerprint(value: Any) -> str:
     """Return a sha1 of ``value`` as canonical JSON: stable across runs and dict key order."""
     canonical = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha1(canonical.encode("utf-8")).hexdigest()
+
+
+def file_sha1(path: Path) -> str:
+    """The sha1 of the file's bytes (read in chunks: a chat export can be large)."""
+    digest = hashlib.sha1()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -198,6 +207,26 @@ def load_previous(artifact: Artifact) -> dict[str, Any]:
     return _read_object(artifact.original) or {}
 
 
+def not_older(path: Path, inputs: Iterable[Path]) -> bool:
+    """``path`` exists and was written no earlier than the newest of ``inputs`` (by mtime; every
+    input must exist and there must be at least one)."""
+    newest = max(source.stat().st_mtime_ns for source in inputs)
+    return path.is_file() and path.stat().st_mtime_ns >= newest
+
+
+def unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], path: Path,
+              inputs: Iterable[Path], keys: Collection[str],
+              metadata_keys: Collection[str]) -> bool:
+    """Nothing to write: ``payload`` holds what ``before`` (the stored ``path``) holds under
+    ``keys`` and under ``metadata_keys`` of its ``metadata``, and ``path`` is ``not_older`` than
+    ``inputs`` (the review tool's stale notice is mtime-based, so an edit that changes nothing
+    still gets a fresh file)."""
+    old_meta = before.get("metadata") or {}
+    return (not_older(path, inputs)
+            and all(payload[key] == before.get(key) for key in keys)
+            and all(payload["metadata"][key] == old_meta.get(key) for key in metadata_keys))
+
+
 def write_reconciled(
     artifact: Artifact,
     payload: dict[str, Any],
@@ -288,20 +317,23 @@ def guarded_write(
     return backup_path
 
 
-def backup_file(path: Path) -> Path | None:
-    """Copy ``path`` into ``BACKUPS_DIR`` as ``<stem>_<YYYYmmdd_HHMMSS><suffix>``.
+def backup_file(path: Path, folder: Path | None = None, stamp_format: str = BACKUP_STAMP
+                ) -> Path | None:
+    """Copy ``path`` into ``folder`` (default ``BACKUPS_DIR``) as ``<stem>_<stamp><suffix>``
+    (the time now, by ``stamp_format``: ``YYYYmmdd_HHMMSS`` by default).
 
-    Never overwrites an earlier backup: a second copy within the same second gets a ``_<n>``
+    Never overwrites an earlier backup: a second copy with the same stamp gets a ``_<n>``
     suffix. Returns the copy's path, or ``None`` if ``path`` does not exist.
     """
     if not path.is_file():
         return None
-    BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime(BACKUP_STAMP)
-    target = BACKUPS_DIR / f"{path.stem}_{stamp}{path.suffix}"
+    folder = folder or BACKUPS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime(stamp_format)
+    target = folder / f"{path.stem}_{stamp}{path.suffix}"
     attempt = 1
     while target.exists():
-        target = BACKUPS_DIR / f"{path.stem}_{stamp}_{attempt}{path.suffix}"
+        target = folder / f"{path.stem}_{stamp}_{attempt}{path.suffix}"
         attempt += 1
     shutil.copy2(path, target)
     return target

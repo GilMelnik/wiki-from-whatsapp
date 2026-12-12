@@ -25,6 +25,16 @@ def read_json_if_present(path: Path) -> Any | None:
         raise ValueError(f"{path} is not valid JSON: {exc}") from exc
 
 
+def read_input(path: Path, needed_by: str, what: str) -> Any:
+    """The JSON value of an input ``needed_by`` (a step) cannot run without:
+    ``FileNotFoundError`` saying so when there is no file, ``ValueError`` naming the file when
+    it is not valid JSON."""
+    if not path.is_file():
+        raise FileNotFoundError(f"{needed_by} needs the {what} at {path}; run the earlier steps "
+                                "first")
+    return read_json_if_present(path)
+
+
 def write_json_file(payload: dict[str, Any], output_path: Path) -> None:
     """Write ``payload`` to ``output_path`` atomically (temp file + replace).
 

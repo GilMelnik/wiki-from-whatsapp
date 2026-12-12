@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bidi, Panel, PanelState, useResource, useToast } from "@shell";
+import { Bidi, Panel, PanelState, Section, useResource, useToast } from "@shell";
 import { api } from "./api.js";
 import { ParagraphFields, PlaceField, TargetPicker } from "./MoveControls.jsx";
 import { acceptKey, AS_PARAGRAPH, headingHasText, moveBody, newProblems, optionOf, paragraphBody, paragraphRun, placeOptions, storeBody } from "./outline.js";
@@ -24,15 +24,6 @@ function useSettled(value, wait) {
     return () => clearTimeout(timer);
   }, [value, wait]);
   return settled;
-}
-
-function Section({ title, children }) {
-  return (
-    <section className="space-y-2">
-      <h3 className="section-title mb-0">{title}</h3>
-      {children}
-    </section>
-  );
 }
 
 /** What the move is (the panel's first part). */
@@ -162,7 +153,7 @@ export function MovePanel({ source, suggestion = null, group = null, startBlock 
           <div className="max-w-4xl space-y-6 p-4 text-sm">
             <WhatItIs source={source} page={page} suggestion={suggestion} group={group} paragraph={paragraph} />
             {lost && <p className="note note-warning">The paragraph chosen is no longer in this section (a move changed it): choose it again on the page.</p>}
-            <Section title="Where it goes">
+            <Section spaced flush title="Where it goes">
               {paragraph && (
                 <ParagraphFields heading={heading} onHeading={setHeading} run={shownRun} total={data.paragraphs.length} onRun={setRun} fixed={Boolean(suggestion?.blocks)} />
               )}
@@ -178,10 +169,10 @@ export function MovePanel({ source, suggestion = null, group = null, startBlock 
               />
               {target && <PlaceField target={target} options={options} option={option} onPlace={setPlaceValue} />}
             </Section>
-            <Section title={`The ${kind} where it stands`}>
+            <Section spaced flush title={`The ${kind} where it stands`}>
               <WhereItStands unit={data} run={shownRun} sections={page?.sections ?? []} titles={titles} marks={marks} />
             </Section>
-            <Section title="What the move does">
+            <Section spaced flush title="What the move does">
               {!body && <p className="text-slate-500">Choose a target page{paragraph ? " and type a heading" : ""}: the preview of both pages shows here.</p>}
               {body && (
                 <PanelState loading={preview.loading || typing} error={preview.error} hasData={Boolean(plan) && !typing} loadingText="Working out the move…" onRetry={preview.reload}>

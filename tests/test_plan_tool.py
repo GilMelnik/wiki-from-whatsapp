@@ -77,7 +77,6 @@ class PlanSetup:
     def new_client(self) -> TestClient:
         """A fresh tool (new store handle, empty history) on the same files, as after a restart."""
         tool = PlanTool(self.graph, coverage_path=self.coverage, audit_path=self.sources.audit,
-                        contradictions_path=self.sources.contradictions,
                         decisions_path=self.root / "entity_tag_decisions.json",
                         lock_timeout=SHORT_LOCK_TIMEOUT)
         app = build_app(self.root, specs=(tool.spec,), graph=self.graph)

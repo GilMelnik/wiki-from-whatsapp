@@ -8,10 +8,11 @@ sentiment too.
 
 from __future__ import annotations
 
-import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
+
+from utils.json_io import read_json_file
 
 ReactionSentiment = Literal["positive", "neutral", "negative"]
 _SENTIMENT_PATH = Path(__file__).with_name("reaction_sentiment.json")
@@ -19,8 +20,7 @@ _SENTIMENT_PATH = Path(__file__).with_name("reaction_sentiment.json")
 
 @lru_cache(maxsize=1)
 def _load_reaction_sentiment() -> dict[str, str]:
-    with _SENTIMENT_PATH.open(encoding="utf-8") as f:
-        return json.load(f)
+    return read_json_file(_SENTIMENT_PATH)
 
 
 def reaction_sentiment(emoji: str) -> ReactionSentiment:

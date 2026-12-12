@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from utils.json_io import write_json_file
+from utils.json_io import read_input, write_json_file
+from utils.threads_io import read_export
 
 
 def test_round_trip_creates_parents_and_leaves_no_temp(tmp_path: Path) -> None:
@@ -58,3 +59,25 @@ def test_concurrent_threads_writing_same_path_do_not_collide(tmp_path: Path) -> 
     final = json.loads(target.read_text(encoding="utf-8"))
     assert final["i"] == writes_per_thread - 1
     assert [p.name for p in tmp_path.iterdir()] == ["x.json"]
+
+
+def test_read_input_says_which_step_needs_a_missing_file_and_names_a_bad_one(tmp_path: Path) -> None:
+    target = tmp_path / "plan.json"
+    with pytest.raises(FileNotFoundError, match="^step 8 needs the plan \\(step 6\\) at "):
+        read_input(target, "step 8", "plan (step 6)")
+    target.write_text("{oops", encoding="utf-8")
+    with pytest.raises(ValueError, match="plan.json is not valid JSON"):
+        read_input(target, "step 11", "plan (step 6)")
+    write_json_file({"pages": {}}, target)
+    assert read_input(target, "step 11", "plan (step 6)") == {"pages": {}}
+
+
+def test_read_export_reads_any_json_and_names_a_missing_export(tmp_path: Path) -> None:
+    target = tmp_path / "chat.json"
+    with pytest.raises(FileNotFoundError, match="^chat export not found: "):
+        read_export(target)
+    target.write_text('{"not": "a list"}', encoding="utf-8")
+    assert read_export(target) == {"not": "a list"}  # what a caller does with it is its own
+    target.write_text("[oops", encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        read_export(target)

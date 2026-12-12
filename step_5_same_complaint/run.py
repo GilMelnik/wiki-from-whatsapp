@@ -56,7 +56,7 @@ from utils.json_io import write_json_file
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
-from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
+from utils.model_prices import stage_model, usd
 from utils.paths import STEP_5
 from utils.timestamps import utc_now
 
@@ -179,11 +179,10 @@ def estimate_calls(llm: LLMClient, requests: Sequence[BatchRequest], *, batch: b
     tokens = math.ceil(sum(len(str(r.system)) + len(str(r.user)) for r in uncached)
                        / ESTIMATE["chars_per_token"])
     model = stage_model(CONFIG["stage"])
-    discount = ESTIMATE_CONFIG["batch_discount"] if batch else 1.0
     outputs = [len(uncached) * ESTIMATE["output_tokens_per_call"][end] for end in ("low", "high")]
     return {"calls": len(uncached), "cached": len(requests) - len(uncached),
             "input_tokens": tokens, "output_tokens": outputs,
-            "usd": [round(usd(model, tokens, out) * discount, 4) for out in outputs],
+            "usd": [round(usd(model, tokens, out, batch=batch), 4) for out in outputs],
             "model": model, "batch": batch}
 
 

@@ -78,7 +78,7 @@ from pathlib import Path
 from typing import Any
 
 from step_8_write_pages.checks import cited_ids, strip_definitions
-from step_9_review.inputs import batch_available, effective_pages, effective_plan
+from step_9_review.inputs import effective_pages, effective_plan
 from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput
 from step_9_review.prompt import SCHEMA, SYSTEM, checked
 from step_9_review.suggest import write_suggestions
@@ -86,7 +86,7 @@ from step_9_review.suggestions_file import SuggestionsFile
 from utils.config import LLM_CONFIG
 from utils.json_io import read_json_if_present
 from utils.llm_client import BatchRequest, LLMClient
-from utils.llm_client.ask import ask_json
+from utils.llm_client.ask import ask_json, batch_route
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
 from utils.paths import (
@@ -98,7 +98,7 @@ from utils.paths import (
     Artifact,
     resolve,
 )
-from utils.reconcile import guarded_write
+from utils.reconcile import guarded_write, not_older
 from utils.timestamps import utc_now_z
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
@@ -111,8 +111,7 @@ def placement_usd(calls: int, input_tokens: int, batch: bool) -> float:
     """The rough price of ``calls`` requests of ``input_tokens`` in all: output at the typical
     figure per request (``update.estimate.output_tokens_per_call.placement``)."""
     output = calls * ESTIMATE_CONFIG["output_tokens_per_call"]["placement"]
-    cost = usd(stage_model(STAGE), input_tokens, output)
-    return cost * ESTIMATE_CONFIG["batch_discount"] if batch else cost
+    return usd(stage_model(STAGE), input_tokens, output, batch=batch)
 
 
 def request_id(index: int) -> str:
@@ -195,12 +194,6 @@ def write_record(path: Path, *, claims_seen: Collection[str], findings: Sequence
     return guarded_write(path, payload, backup=True)
 
 
-def _current(path: Path, sources: Sequence[Path]) -> bool:
-    """The record exists and is not older than anything the run read."""
-    newest = max(source.stat().st_mtime_ns for source in sources)
-    return path.is_file() and path.stat().st_mtime_ns >= newest
-
-
 class Writer:
     """Writes a run's record and its suggestions in the safe order (see the module docstring)."""
 
@@ -280,7 +273,7 @@ def run(
     job = PlacementRun(PlacementInput(plan, pages.get("pages") or {}), record, rebuild=rebuild,
                        pinned=pinned)
     model = llm.model if llm is not None else stage_model(STAGE)
-    batch = use_batch and (llm.supports_batch() if llm is not None else batch_available(STAGE))
+    batch = batch_route(use_batch, llm, STAGE)
     result: dict[str, Any] = {"pages_due": len(job.due), "calls": len(job.requests),
                               "batch": batch, "model": model}
     logger.info(f"{len(job.due)} of {len(job.wiki.page_ids)} written pages cite a claim the check "
@@ -297,7 +290,7 @@ def run(
     writer = Writer(path, suggestions_path, pages_artifact, sources, model, logger)
     caught_up = writer.earlier(record)
     if not job.requests:
-        if _current(path, list(sources.values())):
+        if not_older(path, sources.values()):
             logger.info("No page is due and the record is current; no call")
             return {**result, "findings": 0, "usable": 0, "failed": [],
                     "written": bool(caught_up), "backup": None}

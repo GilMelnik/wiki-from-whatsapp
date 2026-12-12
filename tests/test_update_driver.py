@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-import pipeline
 from review_tool.steps import SERVED_STEPS, Step
 from review_tool.toolset import TOOL_SPECS
 from tests.update_support import PAID_STEPS, World, message, newer_chat, old_chat
@@ -336,20 +335,6 @@ def test_missing_messages_are_kept_unless_dropped(world: World) -> None:
     assert [m["id"] for m in kept][:5] == ["m0", "m1", "m2", "m3", "m4"] and len(kept) == 31
     assert world.state()["processed_message_count"] == 31
 
-
-
-def test_the_pipeline_walks_the_same_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    called: list[tuple[str, dict]] = []
-
-    def fake_run_function(step: Step) -> object:
-        return lambda **options: called.append((step.key, options)) or {"written": False}
-
-    monkeypatch.setattr(Step, "run_function", fake_run_function)
-    pipeline.run(use_batch=True)
-    # every step but the proofreading, which waits for the owner's moves in the Outline tool
-    assert [key for key, _ in called] == [step.key for step in SERVED_STEPS.steps
-                                          if step.key != STEP_10]
-    assert dict(called)[STEP_3] == {"use_batch": True} and dict(called)[STEP_4] == {}
 
 
 def test_a_failing_estimate_is_recorded_like_a_failing_step(world: World) -> None:

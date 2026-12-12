@@ -10,14 +10,13 @@ Usage: ``python -m utils.split_chat_export [--export PATH] [--force]``
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
 from utils.export_dates import parse_android_datetime
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.logging_setup import setup_step_logging
 from utils.paths import CHAT_ANDROID_PATH, INPUT_CONFIG, SHARED, UPDATES_DIR
 
@@ -34,7 +33,7 @@ def split_export(
     """
     if output_path.exists() and not force:
         raise FileExistsError(f"{output_path} already exists; pass force=True (--force) to overwrite")
-    messages: list[dict[str, Any]] = json.loads(export_path.read_text(encoding="utf-8"))
+    messages: list[dict[str, Any]] = read_json_file(export_path)
     if not isinstance(messages, list):
         raise ValueError(f"{export_path} must contain a JSON list of messages, got {type(messages).__name__}")
     kept = [m for m in messages if parse_android_datetime(m["date"], m["time"]) < cutoff]

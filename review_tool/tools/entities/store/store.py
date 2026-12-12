@@ -15,7 +15,6 @@ listed on load, so every edit works on explicit claim lists.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +30,7 @@ from step_4_entities.records import (
     entity_counts,
     highest_entity_number,
 )
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.timestamps import local_now
 
 EDITOR = "entity_reviewer"
@@ -50,7 +49,7 @@ class EntityStore(ViewsMixin, ContextMixin, EditsMixin, MembersMixin):
         self.source = entities_edited if entities_edited.is_file() else entities_original
         if not self.source.is_file():
             raise FileNotFoundError(f"{entities_original} does not exist: run step 4 first")
-        self.payload: dict[str, Any] = json.loads(self.source.read_text(encoding="utf-8"))
+        self.payload: dict[str, Any] = read_json_file(self.source)
         self.payload.setdefault("entities", [])
         claims_path = claims_edited if claims_edited.is_file() else claims_original
         self.claims = ClaimLookup(claims_path, claims_original, analysis_path)

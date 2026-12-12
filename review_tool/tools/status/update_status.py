@@ -30,6 +30,7 @@ from typing import Any
 from review_tool.artifacts import ArtifactGraph
 from review_tool.steps import Step
 from update_run.state import COMMAND, PAID, REVIEW, UpdateState
+from utils.json_io import read_json_file
 from utils.step_lease import StepLease
 
 
@@ -145,7 +146,7 @@ class UpdateStatus:
         if not report.is_file():
             return None
         try:
-            events = json.loads(report.read_text(encoding="utf-8")).get("events") or []
+            events = read_json_file(report).get("events") or []
         except json.JSONDecodeError:
             return None
         found = [e for e in events if e.get("kind") == "estimate" and e.get("step") == stopped["step"]]

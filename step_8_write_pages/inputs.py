@@ -1,8 +1,8 @@
 """What step 8 reads, and what one page's text depends on.
 
 The step reads the claim records (C6, ``step_5_same_complaint.claim_records.load_claim_records``: one
-record per claim, joined on read from the effective claims and entities, step 3's private
-audit and the owner's contradiction pairs), the plan (C7) and the assignment of claims to
+record per claim, joined on read from the effective claims and entities and step 3's private
+audit), the plan (C7) and the assignment of claims to
 pages (C8), each in its effective (edited-if-present) form, and every entity's names
 (``load_entity_names``: canonical name and aliases, for the front matter's ``entities``).
 Only the record fields listed in ``record`` reach the model: never a claim or thread id
@@ -34,7 +34,6 @@ targets; front matter is rebuilt in code).
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -46,7 +45,7 @@ from step_6_plan.model import find_node, validation_errors, PlanError
 from step_5_same_complaint.release import withheld_ids
 from step_5_same_complaint.withhold import REASON as WITHHELD
 from utils.config import section
-from utils.json_io import read_json_file
+from utils.json_io import read_input, read_json_file
 from utils.paths import ASSIGNMENTS, PLAN, resolve, resolve_entities_path
 from utils.reconcile import fingerprint
 
@@ -69,15 +68,6 @@ def last_backed(by_month: Mapping[str, Mapping[str, int]]) -> tuple[str, int] | 
         return None
     month = max(months)
     return month, by_month[month]["supporters"]
-
-
-def _read(path: Path, what: str) -> dict[str, Any]:
-    if not path.is_file():
-        raise FileNotFoundError(f"step 8 needs the {what} at {path}; run the earlier steps first")
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{path} is not valid JSON: {exc}") from exc
 
 
 def entity_names(entities: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -129,8 +119,8 @@ class Corpus:
     """The C6 claim records (by short id), the effective C7 plan and C8 assignments of one
     run, the claims withheld from the wiki now, the names of every entity (``entity_names``:
     canonical name and aliases, ``load_entity_names``), and the files they were
-    read from (by role: ``claims``, ``entities``, ``audit``, ``contradictions`` when it exists,
-    ``plan``, ``assignments``)."""
+    read from (by role: ``claims``, ``entities``, ``audit``, ``plan``,
+    ``assignments``)."""
 
     claims: dict[str, Record]
     plan: dict[str, Any]
@@ -147,11 +137,11 @@ class Corpus:
         plan_path = plan_path or resolve(PLAN)
         assignments_path = assignments_path or resolve(ASSIGNMENTS)
         claims = load_claim_records(sources)
-        plan = _read(plan_path, "plan (step 6)")
+        plan = read_input(plan_path, "step 8", "plan (step 6)")
         errors = validation_errors(plan)
         if errors:
             raise PlanError([f"{plan_path} is not a valid C7 plan; fix it in the plan tool", *errors])
-        assignments = _read(assignments_path, "assignments (step 7)")["assignments"]
+        assignments = read_input(assignments_path, "step 8", "assignments (step 7)")["assignments"]
         files = {**sources.files(), "plan": plan_path, "assignments": assignments_path}
         corpus = cls({claim["short_id"]: claim for claim in claims}, plan, assignments, files,
                      withheld=withheld_ids(claims, sources),

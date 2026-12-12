@@ -38,6 +38,7 @@ from step_1_threads_split.gold_conversations import (
     pooled_bcubed,
 )
 from utils.config import section
+from utils.json_io import read_json_file
 
 MEASURE_CONFIG = section("threads")["measure"]
 Rows = list[tuple[float, float, int]]
@@ -66,7 +67,7 @@ def true_order(messages: Sequence[dict[str, Any]], times_path: Path) -> tuple[li
     Messages the file does not cover keep their export place after the covered ones of
     their minute.
     """
-    times = json.loads(times_path.read_text(encoding="utf-8"))["messages"]
+    times = read_json_file(times_path)["messages"]
     position = {m["id"]: index for index, m in enumerate(messages)}
 
     def key(message: dict[str, Any]) -> tuple[str, int, int]:
