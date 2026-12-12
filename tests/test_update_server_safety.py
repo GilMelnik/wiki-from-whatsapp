@@ -72,6 +72,26 @@ def test_server_refuses_jobs_and_saves_while_the_update_runs_a_step(tmp_path: Pa
     assert runner.running_jobs() == [] and client.post("/api/writer/claims").status_code == 200
 
 
+def test_the_update_s_step_blocks_saves_to_what_its_registry_row_also_rewrites(tmp_path: Path
+                                                                               ) -> None:
+    """Task 105: the lease names the step; its registry row says it also rewrites the claims
+    (as step 9, run by the update, rewrites the pages): a save to them is refused."""
+    lease = StepLease(tmp_path / "running.json")
+    steps = StepRegistry((StepSpec("threads", "Threads step", "tests.fake_step",
+                                   also_writes=("claims",)),), build_graph(tmp_path))
+    runner = JobRunner(steps, new_bus(), cwd=PROJECT_ROOT, data_dir=tmp_path,
+                       settings=JOB_SETTINGS, lease=lease)
+    client = TestClient(build_app(tmp_path, specs=(_writer(),), jobs=runner), base_url=BASE_URL)
+    with lease.hold():
+        with lease.running("step_1", "threads", "Threads step"):
+            blocked = client.post("/api/writer/claims")
+            assert blocked.status_code == 423
+            assert "Threads step and rewriting “Claims”" in blocked.json()["detail"]
+        assert client.post("/api/writer/claims").status_code == 200  # between steps
+        with lease.running("step_unknown", "threads", "Some step"):  # not in the registry
+            assert client.post("/api/writer/claims").status_code == 200
+
+
 class FakeFinder:
     """Stands in for ``PortFinder``: a server on ``port`` (or none) answering ``answers``."""
 
