@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from review_tool.events import EventBus
 from review_tool.jobs import JOB_SETTINGS, JobRunner
-from review_tool.steps import StepRegistry, StepSpec
+from review_tool.steps import Step, StepRegistry, StepSpec
 from review_tool.tools.threads.gold_windows import GoldWindows
 from review_tool.tools.threads.tool import ThreadsTool
 from step_1_threads_split.gold import Window
@@ -74,7 +74,7 @@ class BusyRunner(JobRunner):
 
     def running_jobs(self) -> list[Any]:
         spec = StepSpec(self.produces, RUNNING_STEPS[self.produces], "tests.fake_step")
-        return [SimpleNamespace(step=SimpleNamespace(spec=spec))]
+        return [SimpleNamespace(step=Step(self.produces, spec, ()))]
 
 
 class ThreadsSetup:

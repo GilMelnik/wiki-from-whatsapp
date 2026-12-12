@@ -225,32 +225,36 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
             "assignments", "Claims assigned to pages", ASSIGNMENTS, STEP_7,
             ("claims", "entities", "plan"),
         ),
-        # The owner's section moves (hand-made in the Outline tool, no step): step 8 asks the
-        # pages a move touched for fixes, so a move makes the pages stale.
+        # The owner's section moves (hand-made in the Outline tool, no step): step 9 asks the
+        # pages a move touched for fixes, so a move makes step 9's record stale (not the pages).
         ArtifactNode("section_moves", "Section moves", SECTION_MOVES_PATH),
         ArtifactNode.from_pair(
             "pages", "Wiki pages", WIKI_PAGES, STEP_8,
-            ("claims", "entities", "plan", "assignments", "same_complaint", "withheld_vetoes",
-             "section_moves"),
+            ("claims", "entities", "plan", "assignments", "same_complaint", "withheld_vetoes"),
         ),
         # The placement check's record: the sections and paragraphs on the wrong page (a human
-        # gate: the owner moves them, or not, in the Outline tool).
+        # gate: the owner moves them, or not, in the Outline tool). Step 9 first asks the pages
+        # the owner's moves touched for fixes (it rewrites the pages and the fixes file too:
+        # ``review_tool.steps.StepSpec.also_writes``), then writes its record.
         ArtifactNode(
-            "placement", "Placement check", PLACEMENT_PATH, step=STEP_9, upstream=("plan", "pages")
+            "placement", "Placement check", PLACEMENT_PATH, step=STEP_9,
+            upstream=("plan", "pages", "section_moves"),
         ),
         # The suggested section moves the Outline tool shows: written by hand, and step 9's
         # own groups by step 9 (no step produces the file; the update stops at the Outline
         # tool when step 9 changed it: ``review_tool.steps.StepSpec.review_artifact``).
         ArtifactNode("section_suggestions", "Suggested section moves", SECTION_SUGGESTIONS_PATH),
-        # The fixes step 8's update call proposed for written pages and the owner's decisions
-        # (no step produces the file alone; the update stops at the Outline tool when step 8
-        # changed it: ``review_tool.steps.StepSpec.review_artifact``).
+        # The fixes the update call proposed for written pages (step 8: pages whose claims
+        # changed; step 9: pages a move touched) and the owner's decisions (no step produces
+        # the file alone; the update stops at the Outline tool while step 8's or step 9's fixes
+        # wait: ``review_tool.steps.StepSpec``).
         ArtifactNode("page_fixes", "Proposed page fixes", PAGE_FIXES_PATH),
         # The Hebrew language edit after the owner's moves: it rewrites the pages' edited
-        # file; its record stands for the pass (stale when a page changed since).
+        # file; its record stands for the pass (stale when a page changed since, or when step
+        # 9 ran again: after the owner's moves the update runs step 9 again before it).
         ArtifactNode(
             "proofread", "Proofreading", PROOFREAD_RECORD, step=STEP_10,
-            upstream=("claims", "entities", "plan", "assignments", "pages"),
+            upstream=("claims", "entities", "plan", "assignments", "pages", "placement"),
         ),
         # The owner's covered / make-a-tag decisions on the Plan page (hand-made, no step).
         ArtifactNode("entity_tag_decisions", "Entity tag decisions", ENTITY_TAG_DECISIONS_PATH),

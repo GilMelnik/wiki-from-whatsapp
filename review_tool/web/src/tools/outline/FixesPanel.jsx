@@ -5,7 +5,7 @@ import { Legend } from "./ChangedPage.jsx";
 import { accountingLines, codeLines, confirmText, CONTEXT, decisionBody, decisionText, fixAfterDecision, fixDrawing, fixLegendCounts, kindLabel, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
 import { Markdown } from "./Markdown.jsx";
 
-// The main panel of the Fixes view: the fixes step 8's update call proposed for one page, in
+// The main panel of the Fixes view: the fixes the update call proposed for one page, in
 // order. Each fix: its kind as a short chip, its status, the model's reason in English, and
 // its edits IN PLACE on the page as it stands: each passage under a line saying which section
 // and sub-section it stands in, the paragraphs the fix changes in full with a line at their

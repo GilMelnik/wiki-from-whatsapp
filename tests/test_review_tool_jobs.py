@@ -16,7 +16,7 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from review_tool.artifacts import GRAPH, ArtifactGraph
+from review_tool.artifacts import GRAPH, ArtifactGraph, ArtifactNode
 from review_tool.events import EventBus
 from review_tool.jobs import (
     CANCELLED,
@@ -33,6 +33,7 @@ from review_tool.jobs import (
 )
 from review_tool.registry import ToolSpec
 from review_tool.steps import SERVED_STEPS, StepRegistry, StepSpec
+from review_tool.toolset import TOOL_SPECS
 from review_tool.watcher import ArtifactWatcher
 from tests.review_tool_support import BASE_URL, build_app, build_graph, running_server, write_file
 from utils.config import PROJECT_ROOT
@@ -133,6 +134,53 @@ def test_served_registry_matches_the_graph_and_every_step_can_run() -> None:
     assert steps["step_3_extract"].spec.paid
     assert steps["step_2_classify"].command()[1:] == ["-m", "step_2_classify.run"]
     assert steps["step_2_classify"].command(rebuild=True)[-1] == "--rebuild"
+
+
+def test_step_9_rewrites_the_pages_and_the_fixes_as_step_8_does() -> None:
+    """Task 105: step 9 embeds the owner's moves in the pages: while it runs, the Outline's
+    saves (moves, accepts, rejects, undos) and a start of step 8 are refused, as while step 8
+    runs."""
+    step_8, step_9 = SERVED_STEPS.step("step_8_write_pages"), SERVED_STEPS.step("step_9_review")
+    assert step_9.spec.title == "Step 9 · Find and move misplaced sections"
+    assert step_9.writes == ("placement", "pages", "page_fixes")
+    outline = next(spec for spec in TOOL_SPECS if spec.name == "outline")
+    assert set(step_8.writes) & set(outline.writes) <= set(step_9.writes) & set(outline.writes)
+    assert set(step_8.writes) <= set(step_9.writes)
+    assert (step_8.spec.stop_on_change, step_9.spec.stop_on_change) == (False, True)
+
+
+def also_writes_graph(root: Path) -> ArtifactGraph:
+    """Two steps that read the export only: step 1 produces the threads and also rewrites the
+    claims, which step 3 produces."""
+    export = ArtifactNode("export", "Export", root / "export.json")
+    threads = ArtifactNode("threads", "Threads", root / "threads.json", None, "step_1",
+                           ("export",))
+    claims = ArtifactNode("claims", "Claims", root / "claims.json", root / "claims_edited.json",
+                          "step_3", ("export",))
+    return ArtifactGraph([export, threads, claims])
+
+
+def test_a_step_that_also_rewrites_an_artifact_blocks_its_saves_and_its_producer(
+        tmp_path: Path, bus: RecordingBus, fake_step: Callable[..., None]) -> None:
+    graph = also_writes_graph(tmp_path)
+    registry = StepRegistry((StepSpec("threads", "Threads step", FAKE_STEP,
+                                      also_writes=("claims",)),
+                             StepSpec("claims", "Claims step", FAKE_STEP)), graph)
+    runner = JobRunner(registry, bus, cwd=PROJECT_ROOT, data_dir=tmp_path, settings=JOB_SETTINGS)
+    client = TestClient(build_app(tmp_path, specs=(writer_spec(),), graph=graph, bus=bus,
+                                  jobs=runner), base_url=BASE_URL)
+    assert client.get("/api/steps").json()[0]["writes"] == ["threads", "claims"]
+    fake_step(target=tmp_path / "threads.json", hold=60)
+    job = runner.run_step("step_1")
+    assert job["writes"] == ["threads", "claims"]
+    with pytest.raises(JobRefused) as refused:
+        runner.run_step("step_3")
+    assert refused.value.status == 409 and "Threads step is already running" in refused.value.detail
+    blocked = client.post("/api/writer/claims")
+    assert blocked.status_code == 423
+    assert "Threads step is running and rewriting “Claims”" in blocked.json()["detail"]
+    runner.shutdown()
+    assert client.post("/api/writer/claims").json() == {"ok": "written"}
 
 
 def test_registry_rejects_rows_it_cannot_run(graph: ArtifactGraph) -> None:
@@ -336,6 +384,7 @@ def test_http_api_and_write_guard(
         "key": "step_3",
         "title": "Claims step",
         "produces": "claims",
+        "writes": ["claims"],
         "paid": True,
         "review_tool": "writer",
         "review_before": None,

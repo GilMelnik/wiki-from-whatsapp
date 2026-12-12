@@ -18,7 +18,7 @@ from step_9_review.outline import PLACEMENT_CONFIG
 from step_9_review.prompt import SCHEMA, SYSTEM
 from step_9_review.run import placement_usd
 from step_10_proofread.run import run as proofread_run
-from tests.pages_fixtures import IDS, FakeProofreader
+from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter
 from tests.placement_support import FakePlacer, finding, place
 from tests.section_fixtures import SectionWorkspace, request
 from utils.json_io import read_json_file, write_json_file
@@ -35,7 +35,11 @@ def ws(tmp_path: Path) -> SectionWorkspace:
 
 
 def check(ws: SectionWorkspace, llm: FakePlacer | None = None, **kwargs: Any) -> dict[str, Any]:
-    return place(ws.root, ws.artifact, ws.plan_path, llm, **kwargs)
+    """Step 9 on the workspace; the owner's moves are embedded with an update stage that
+    proposes no fix."""
+    return place(ws.root, ws.artifact, ws.plan_path, llm, files=ws.page_files(),
+                 update_llm=FakeWriter("fake-update"), count_update_tokens=lambda *args: 0,
+                 **kwargs)
 
 
 def record(ws: SectionWorkspace) -> dict[str, Any]:
@@ -100,9 +104,12 @@ def test_a_moved_section_makes_no_page_due(ws: SectionWorkspace) -> None:
     before = record(ws)
     ws.move(request("clinics", "תורים", "hospital", Place(LAST)))
     placer = FakePlacer()
-    assert check(ws, placer, estimate=True)["calls"] == 0
+    estimate = check(ws, placer, estimate=True)
+    assert estimate["calls"] == 0
+    assert [row["page"] for row in estimate["moves"]["estimate"]] == ["clinics", "hospital"]
     result = check(ws, placer)
     assert placer.requests == [] and result["calls"] == 0
+    assert result["moves"]["asked"] == 2  # the move is embedded: both pages asked for fixes
     # the pages are newer than the record: it is written again, its content as it was
     assert result["written"] is True
     after = record(ws)

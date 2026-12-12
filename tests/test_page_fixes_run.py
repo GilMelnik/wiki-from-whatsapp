@@ -1,4 +1,5 @@
-"""Step 8 asks a page for fixes, the owner decides them (task 98), on synthetic pages.
+"""Step 8 asks a page whose claims changed for fixes, step 9 a page a move touched (task 105),
+and the owner decides them (task 98), on synthetic pages.
 
 ``SectionWorkspace``: four written pages (agencies, costs, clinics, hospital) of
 ``section_fixtures.BODIES``; claim ``i`` is ``IDS[i]``. The update stage is a fake that answers
@@ -28,6 +29,7 @@ from tests.fixes_support import (
     edit_fix,
     place_claim,
     step_8,
+    step_9_moves,
 )
 from tests.pages_fixtures import IDS, FakeWriter
 from tests.section_fixtures import SectionWorkspace, request
@@ -42,12 +44,13 @@ def ws(tmp_path: Path) -> SectionWorkspace:
 
 @pytest.fixture()
 def moved(ws: SectionWorkspace) -> SectionWorkspace:
-    """The section «תשלומים» moved from costs to clinics, and step 8 asked both pages: clinics
+    """The section «תשלומים» moved from costs to clinics, and step 9 asked both pages: clinics
     got one fix, costs none."""
     ws.move(MOVE)
-    result, update = step_8(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+    result, update = step_9_moves(ws, {"clinics": [edit_fix(TOR, SHORTER)]})
     assert sorted(update.tasks()) == ["update:clinics", "update:costs"]
-    assert result["asked"] == 2 and result["fixes"] == 1
+    assert result["moves"]["asked"] == 2 and result["moves"]["fixes"] == 1
+    assert result["review_waiting"] == 1
     return ws
 
 
@@ -72,15 +75,15 @@ def test_a_page_a_move_touched_is_asked_once(moved: SectionWorkspace) -> None:
     assert [fix["status"] for fix in clinics["fixes"]] == [PROPOSED]
     assert clinics["fixes"][0]["problem"] == "" and clinics["fixes"][0]["id"] == "clinics:1.1"
     assert TOR in moved.pages()["pages"]["clinics"]["body_md"]  # nothing written unaccepted
-    result, update = step_8(moved)
-    assert update.calls == []
+    assert step_9_moves(moved)[1].calls == [] and step_8(moved)[1].calls == []
     estimate, _ = step_8(moved, estimate=True)
     assert estimate["estimate"] == [] and estimate["waiting"] == 1
+    assert moved.step_9(estimate=True)["moves"]["estimate"] == []
 
 
 def test_the_request_tells_what_arrived_and_what_left(ws: SectionWorkspace) -> None:
     ws.move(MOVE)
-    _, update = step_8(ws)
+    _, update = step_9_moves(ws)
     users = {call["task"]: _flatten(call["user"]) for call in update.calls}
     arrived = next(line for line in users["update:clinics"].splitlines()
                    if line.startswith("arrived:"))
@@ -95,7 +98,7 @@ def test_a_move_is_not_refused_on_a_page_with_moves_or_fixes_waiting(ws: Section
                                                                        ) -> None:
     ws.move(MOVE)  # costs and clinics now have a move to be asked about
     ws.move(request("clinics", "תורים", "hospital", Place("last")))
-    step_8(ws, {"hospital": [edit_fix(f"משפט על לידה.[^{IDS[7]}]", "משפט על הלידה.")]})
+    step_9_moves(ws, {"hospital": [edit_fix(f"משפט על לידה.[^{IDS[7]}]", "משפט על הלידה.")]})
     ws.move(request("hospital", "לידה", "agencies", Place("last")))  # hospital: a fix waits
 
 
@@ -113,13 +116,15 @@ def test_a_page_with_claims_asked_and_fixes_waiting_can_take_a_move(ws: SectionW
     step_8(ws, {"agencies": [told]})
     assert step_8(ws, estimate=True)[0]["modes"]["waiting"] == 1
     ws.move(request("agencies", "סיכום", "costs", Place("last")))
-    # due for the move only (its claims were asked about): it stays movable for the next move
-    estimate, _ = step_8(ws, estimate=True)
+    # due for the move only (its claims were asked about): it stays movable for the next move,
+    # and step 9 asks it, not step 8
+    assert step_8(ws, estimate=True)[0]["estimate"] == []
+    estimate = ws.step_9(estimate=True)["moves"]
     agencies = next(row for row in estimate["estimate"] if row["page"] == "agencies")
     assert agencies["reasons"] == ["moves"]
     ws.move(request("hospital", "לידה", "agencies", Place("last")))
     # the new claim is not written into the page yet: the next request asks about it again
-    _, update = step_8(ws)
+    _, update = step_9_moves(ws)
     user = next(_flatten(c["user"]) for c in update.calls if c["task"] == "update:agencies")
     assert f"new: {IDS[11]}" in user
 
@@ -175,14 +180,14 @@ def test_a_rejected_new_claim_is_left_out_by_the_editor(ws: SectionWorkspace) ->
 def test_accepting_all_reports_the_fix_that_does_not_fit(ws: SectionWorkspace) -> None:
     ws.move(MOVE)
     twice: Callable[[], dict[str, Any]] = lambda: edit_fix(TOR, SHORTER)  # noqa: E731
-    step_8(ws, {"clinics": [twice(), twice()]})
+    step_9_moves(ws, {"clinics": [twice(), twice()]})
     answer = FixStore(ws.mover()).accept("clinics")
     assert answer["accepted"] == ["clinics:1.1"] and list(answer["refused"]) == ["clinics:1.2"]
     fixes = read_fixes(ws.fixes_path)["pages"]["clinics"]["fixes"]
     assert [fix["status"] for fix in fixes] == [ACCEPTED, PROPOSED] and not answer["finished"]
     assert read_json_file(ws.artifact.original)["metadata"]["pages"]["clinics"]["mode"] == "fixes"
-    # the page still waits for the owner: step 8 neither asks it nor writes it
-    assert step_8(ws)[1].calls == []
+    # the page still waits for the owner: neither step asks it, step 8 does not write it
+    assert step_8(ws)[1].calls == [] and step_9_moves(ws)[1].calls == []
 
 
 def test_a_page_written_in_full_drops_its_waiting_fixes(moved: SectionWorkspace) -> None:
@@ -270,7 +275,9 @@ def test_a_page_that_lost_untold_claims_and_has_a_move_due_is_asked(untold: Sect
                                                                      ) -> None:
     untold.move(request("agencies", "סיכום", "hospital", Place("last")))  # agencies is movable
     _, update = step_8(untold)
-    assert sorted(update.tasks()) == ["update:agencies", "update:costs", "update:hospital"]
+    # agencies is due for its lost claim and the move: the first step to run asks both
+    assert sorted(update.tasks()) == ["update:agencies", "update:costs"]
+    assert step_9_moves(untold)[1].tasks() == ["update:hospital"]
     assert UNTOLD not in untold.pages()["pages"]["agencies"]["left_out"]
     estimate, _ = step_8(untold, estimate=True)
     assert [row["page"] for row in estimate["estimate"]] == ["costs"]
@@ -287,7 +294,8 @@ def test_a_settled_page_can_take_a_move_and_is_then_asked_about_it(untold: Secti
 def test_a_settled_page_keeps_its_waiting_fixes(ws: SectionWorkspace) -> None:
     leave_out_on_agencies(ws)
     ws.move(request("hospital", "לידה", "agencies", Place("last")))
-    step_8(ws, {"agencies": [edit_fix(f"משפט על לידה.[^{IDS[7]}]", f"משפט על הלידה.[^{IDS[7]}]")]})
+    step_9_moves(ws, {"agencies": [edit_fix(f"משפט על לידה.[^{IDS[7]}]",
+                                            f"משפט על הלידה.[^{IDS[7]}]")]})
     place_claim(ws, 11, "costs")
     result, update = step_8(ws)
     assert update.tasks() == ["update:costs"] and result["settled"] == 1

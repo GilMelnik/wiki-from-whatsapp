@@ -40,13 +40,17 @@ export function indexSteps(steps) {
   };
 }
 
-/** From jobs (newest first): the newest job per step and the running job per produced artifact. */
+/**
+ * From jobs (newest first): the newest job per step and the running job per artifact it
+ * rewrites (`writes`: what it produces, and for step 9 the pages and the fixes file too).
+ */
 export function indexJobs(jobs) {
   const latestByStep = {};
   const runningByArtifact = {};
   for (const job of jobs) {
     latestByStep[job.step] ??= job;
-    if (job.state === RUNNING) runningByArtifact[job.produces] ??= job;
+    if (job.state !== RUNNING) continue;
+    for (const key of job.writes ?? [job.produces]) runningByArtifact[key] ??= job;
   }
   return { latestByStep, runningByArtifact };
 }

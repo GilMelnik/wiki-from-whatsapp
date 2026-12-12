@@ -254,7 +254,7 @@ def test_the_stop_after_step_8_names_the_outline_tool_and_the_fixes(world: World
 
 
 def test_a_step_8_run_that_proposes_no_fix_does_not_stop(world: World) -> None:
-    world.shows_nothing_new = {STEP_8}  # the pages changed, the fixes did not
+    world.review_waiting = {STEP_8: 0}  # the pages changed, no fix waits
     stops = run_to_the_end(world, world.export(newer_chat()), pay=PAID_STEPS)
     assert STEP_8 not in stops and STEP_9 in stops
 
@@ -282,15 +282,42 @@ def test_a_step_9_run_that_writes_no_suggestion_does_not_stop(world: World) -> N
     assert world.calls == UPDATE_ORDER
 
 
-def test_after_moves_at_the_outline_only_proofreading_and_the_site_run(world: World) -> None:
+def test_after_moves_at_the_outline_step_9_runs_again_not_step_8(world: World) -> None:
+    """Task 105: after the owner's moves, the update runs step 9 again (it asks the pages the
+    moves touched for fixes), stops while those fixes wait, and after the accepts runs step 9
+    once more (nothing to ask: no stop) and goes on to proofreading."""
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
-    # A move writes the assignments' edited file, then the pages (``SectionStore``).
+    # A move writes the assignments' edited file, then the pages, then the moves log
+    # (``SectionStore``).
     world.write_json(world.node("assignments").edited, {"items": ["moved"], "metadata": {}})
     world.write_json(world.node("pages").original, {"items": ["moved"], "metadata": {}})
+    world.write_json(world.node("section_moves").original, {"moves": [{"id": 1}]})
     world.calls.clear()
+    world.shows_nothing_new = {STEP_9}  # no new suggested move: its fixes stop it
+    world.review_waiting[STEP_9] = 1
+    outcome = world.run(pay=PAID_STEPS)
+    assert outcome.status == STOPPED and world.calls == [STEP_9]
+    stopped = world.state()["update"]["stopped"]
+    assert (stopped["step"], stopped["kind"]) == (STEP_9, "review")
+    assert UPDATE_CONFIG["review_hints"]["section_suggestions"] in outcome.message
+    # the owner accepts the fixes in the Outline: the pages and the fixes file change
+    world.write_json(world.node("pages").original, {"items": ["accepted"], "metadata": {}})
+    world.write_json(world.node("page_fixes").original, {"items": ["accepted"], "metadata": {}})
+    world.review_waiting[STEP_9] = 0
     assert run_to_the_end(world, pay=PAID_STEPS) == []
-    # step 9 is not asked again (no new claim); proofreading reads the moved text
-    assert world.calls == [STEP_10, STEP_11]
+    assert world.calls == [STEP_9, STEP_9, STEP_10, STEP_11]  # never step 8
+
+
+def test_without_moves_the_pages_changing_runs_step_9_again_with_no_stop(world: World) -> None:
+    """A change of the pages alone (an accept of step 8's fixes, a hand edit) makes step 9's
+    record older than the pages: it runs again (no call when no page cites an unseen claim)
+    before proofreading, and its unchanged suggestions do not stop the update."""
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
+    world.write_json(world.node("pages").original, {"items": ["edited"], "metadata": {}})
+    world.calls.clear()
+    world.shows_nothing_new = {STEP_9}
+    assert run_to_the_end(world, pay=PAID_STEPS) == []
+    assert world.calls == [STEP_9, STEP_10, STEP_11]
 
 
 def test_after_a_plan_edit_7_and_8_run_again_before_the_site(world: World) -> None:
@@ -299,9 +326,9 @@ def test_after_a_plan_edit_7_and_8_run_again_before_the_site(world: World) -> No
     world.write_json(world.node("plan").edited, {"pages": {"new": {}}, "tree": [], "labels": {}})
     world.calls.clear()
     stops = run_to_the_end(world, pay=PAID_STEPS)
-    # step 9 is not asked again; proofreading reads the pages step 8 rewrote
-    assert world.calls == [STEP_7, STEP_8, STEP_10, STEP_11]
-    assert stops == [STEP_7, STEP_8]  # proposals to look at, then fixes
+    # step 9 checks the pages step 8 rewrote; proofreading reads them after it
+    assert world.calls == [STEP_7, STEP_8, STEP_9, STEP_10, STEP_11]
+    assert stops == [STEP_7, STEP_8, STEP_9]  # proposals, then fixes, then suggested moves
 
 
 def test_a_second_identical_export_is_a_no_op(world: World) -> None:

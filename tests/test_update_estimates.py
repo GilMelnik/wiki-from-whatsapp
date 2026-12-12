@@ -88,7 +88,10 @@ def _results() -> dict[str, dict[str, Any]]:
                  "input_tokens": 1_000_000, "batch": False,
                  "modes": {"write": 1, "update": 1, "keep": 4}},
         STEP_9: {"calls": 2, "pages_due": 20, "input_tokens": 200_000, "batch": True,
-                 "usd": placement_usd(2, 200_000, True)},
+                 "usd": placement_usd(2, 200_000, True),
+                 "moves": {"estimate": [{"page": "c", "mode": "update", "reasons": ["moves"],
+                                         "input_tokens": 100_000}],
+                           "input_tokens": 100_000, "batch": True, "waiting": 0}},
         STEP_10: {"calls": 2, "batch": True, "estimate": [
             {"page": "a", "chars": 15_600, "new_sentences": 3},
             {"page": "b", "chars": 15_601, "new_sentences": 1}]},
@@ -101,8 +104,9 @@ def _results() -> dict[str, dict[str, Any]]:
     # a page written in full (the write stage) and one updated (the update stage), both on
     # Opus 5.5
     (STEP_8, 2, (500_000 * 4 + 13000 * 20 + 500_000 * 8 + 6000 * 40) / 1e6),
-    # two placement requests (Fable 5.2, batch), 6,000 output tokens each
-    (STEP_9, 2, (200_000 * 8 + 6000 * 2 * 40) / 1e6 * 0.5),
+    # two placement requests (Fable 5.2, batch), 6,000 output tokens each, and one page asked
+    # for fixes about moves at the update stage's price (Opus 5.5, batch), as step 8 prices it
+    (STEP_9, 3, (200_000 * 8 + 6000 * 2 * 40) / 1e6 * 0.5 + (100_000 * 8 + 6000 * 40) / 1e6 * 0.5),
     # two proofreading calls (Fable, batch): 10,000 and 10,001 input tokens at the Hebrew
     # 1.56 characters per token, 23,000 output tokens each
     (STEP_10, 2, ((10_000 + 10_001) * 8 + 2 * 23000 * 40) / 1e6 * 0.5),
@@ -124,6 +128,9 @@ def test_estimates_are_priced_from_config(key: str, calls: int, usd: float) -> N
     if key == STEP_9:
         assert seen["count_tokens"].chars_per_token == 1.56
         assert "20 pages" in estimate.what
+        assert "; 1 pages asked for fixes about moves (100000 input tokens)" in estimate.what
+        # the moves' requests are counted as step 8 counts its own
+        assert seen["count_update_tokens"].chars_per_token == ESTIMATE_CONFIG["chars_per_token"]
 
 
 def test_step_8_on_the_batch_route_is_priced_at_the_batch_discount() -> None:

@@ -268,7 +268,7 @@ def carried_state(stored: Mapping[str, Any], before: Mapping[str, Any],
 def record_run(fixes: dict[str, Any],
                asks: Mapping[str, tuple[Mapping[str, Any], Sequence[Fix], Sequence[str]]],
                rewritten: Mapping[str, Collection[int]]) -> bool:
-    """Put a step-8 run's asks (``{page_id: (ask, fixes, problems)}``, ``record_ask``) into the
+    """Put a run's asks (``{page_id: (ask, fixes, problems)}``, ``record_ask``) into the
     fixes file's payload ``fixes``; a page written in full (``rewritten``: the moves made
     before its new text) drops its waiting fixes and no longer has to be asked about those
     moves. Returns whether anything changed (the caller writes the file)."""

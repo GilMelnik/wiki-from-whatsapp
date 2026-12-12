@@ -89,8 +89,9 @@ class World:
         self.unchanged: set[str] = set()
         # steps whose run leaves what their review tool shows as it was (``review_artifact``)
         self.shows_nothing_new: set[str] = set()
-        # what a step's result says about its review, by step (step 8: pages whose fixes wait)
-        self.review_waiting: dict[str, int] = {}
+        # what a step's result says about its review, by step (steps 8 and 9: pages whose
+        # fixes wait); step 8 always says it, and stops only for it
+        self.review_waiting: dict[str, int] = {STEP_8: 1}
         self.failing: set[str] = set()
         self.paid_calls = 2
         self.busy: str | None = None

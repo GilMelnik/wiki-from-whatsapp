@@ -2,18 +2,20 @@
 
 Routes (mounted under ``/api`` by ``review_tool.app``):
 
-- ``GET  /steps``             the step registry: ``[{key, title, produces, paid, review_tool,
-                              review_before, command, rebuild_command}]``
+- ``GET  /steps``             the step registry: ``[{key, title, produces, writes, paid,
+                              review_tool, review_before, command, rebuild_command}]``
 - ``GET  /jobs``              every kept job, newest first (``Job.summary``)
 - ``POST /jobs``              ``{step, rebuild: false}`` -> 202 with the new job's summary;
                               404 unknown step, 409 not incremental-safe or already running
 - ``GET  /jobs/{id}``         summary plus ``log`` (the kept tail) and ``log_start``
 - ``POST /jobs/{id}/cancel``  stop a running job; 409 when it already finished
 
-``WriteGuard``: while a job runs, every non-GET request to a tool that writes the artifact
-the job produces is answered 423 with a readable ``detail``, so a tool never races the step.
-The same holds for the step the update driver runs in its own process (``utils.step_lease``).
-Tools need no code for this; their ``ToolSpec.writes`` decides.
+``WriteGuard``: while a job runs, every non-GET request to a tool that writes an artifact the
+job rewrites (``Step.writes``: what it produces, and for step 9 the pages and the fixes file
+too) is answered 423 with a readable ``detail``, so a tool never races the step. The same
+holds for the step the update driver runs in its own process (``utils.step_lease``; its
+registry row says what it rewrites). Tools need no code for this; their ``ToolSpec.writes``
+decides.
 """
 
 from __future__ import annotations
@@ -101,18 +103,20 @@ class WriteGuard:
         if not writes:
             return None
         for job in self._runner.running_jobs():
-            produced = job.step.spec.produces
-            if produced in writes:
+            rewritten = next((key for key in job.step.writes if key in writes), None)
+            if rewritten is not None:
                 return (
                     f"{job.step.spec.title} is running and rewriting "
-                    f"“{self._graph.node(produced).title}”. Changes cannot be saved until it "
+                    f"“{self._graph.node(rewritten).title}”. Changes cannot be saved until it "
                     "finishes; try again after it."
                 )
         outside = self._runner.outside_step() or {}
-        if outside.get("produces") in writes:
+        rewritten = next((key for key in self._runner.outside_writes(outside) if key in writes),
+                         None)
+        if rewritten is not None:
             return (
                 f"The update (update_run) is running {outside.get('title')} and rewriting "
-                f"“{self._graph.node(outside['produces']).title}”. Changes cannot be saved until "
+                f"“{self._graph.node(rewritten).title}”. Changes cannot be saved until "
                 "that step finishes; try again after it."
             )
         return None

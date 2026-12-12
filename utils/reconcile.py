@@ -220,9 +220,10 @@ def unchanged(payload: Mapping[str, Any], before: Mapping[str, Any], path: Path,
     """Nothing to write: ``payload`` holds what ``before`` (the stored ``path``) holds under
     ``keys`` and under ``metadata_keys`` of its ``metadata``, and ``path`` is ``not_older`` than
     ``inputs`` (the review tool's stale notice is mtime-based, so an edit that changes nothing
-    still gets a fresh file)."""
+    still gets a fresh file). No ``inputs``: ``path`` exists and the content alone decides."""
     old_meta = before.get("metadata") or {}
-    return (not_older(path, inputs)
+    inputs = list(inputs)
+    return ((not_older(path, inputs) if inputs else path.is_file())
             and all(payload[key] == before.get(key) for key in keys)
             and all(payload["metadata"][key] == old_meta.get(key) for key in metadata_keys))
 

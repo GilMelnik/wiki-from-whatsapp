@@ -8,8 +8,11 @@ job runner cannot see them. While the driver runs it holds an exclusive ``flock`
 
 (``step`` / ``produces`` are ``null`` between two steps). The server reads it with
 ``current()``: its job runner refuses to start any step while the lease is held, and its write
-guard answers 423 to a tool that writes the artifact the driver's step produces -- the same
-rule it applies to its own jobs. The kernel releases the lock when the driver exits, even on a
+guard answers 423 to a tool that writes an artifact the driver's step rewrites -- the same
+rule it applies to its own jobs. What a step rewrites is its registry row's
+(``review_tool.steps.Step.writes``, found by ``step``: what it produces, and for step 9 the
+pages and the fixes file too); ``produces`` is the fallback for a step the server does not
+know. The kernel releases the lock when the driver exits, even on a
 crash, so a stale file never blocks anything.
 """
 

@@ -224,20 +224,22 @@ def test_proofreading_makes_no_page_due_for_the_placement_check(ws: WrittenWorks
 
 
 def test_the_new_order_check_move_then_proofread(tmp_path: Path) -> None:
-    """Step 8 writes, step 9 checks, the owner moves, step 10 proofreads: the editor reads the
-    moved text on the page it reached, and neither the move nor the proofreading makes the
-    placement check due."""
+    """Step 8 writes, step 9 checks, the owner moves, step 9 runs again (it asks the pages the
+    move touched for fixes; here none), step 10 proofreads: the editor reads the moved text on
+    the page it reached, and neither the move nor the proofreading makes the placement check
+    due."""
     ws = SectionWorkspace(tmp_path)
-    placement(ws)
+    ws.step_9()
     ws.move(request("clinics", "תורים", "hospital", Place(LAST)))
-    assert placement(ws, estimate=True)["calls"] == 0
+    assert ws.step_9(estimate=True)["calls"] == 0
+    assert sorted(ws.step_9()["update_calls"]) == ["update:clinics", "update:hospital"]
     fake = FakeProofreader(lambda page_id, body: [edit("משפט על תורים", "משפט על התורים")]
                            if page_id == "hospital" else [])
     proofread(ws, fake)
     assert fake.batches == [PAGES]
     assert "משפט על התורים" in ws.pages(edited=True)["pages"]["hospital"]["body_md"]
     assert "תורים" not in ws.pages(edited=True)["pages"]["clinics"]["body_md"]
-    assert placement(ws, estimate=True)["calls"] == 0
+    assert ws.step_9(estimate=True)["calls"] == 0
 
 
 def test_the_estimate_prices_proofreading_as_its_own_step(ws: WrittenWorkspace) -> None:

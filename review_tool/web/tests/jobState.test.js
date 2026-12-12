@@ -84,6 +84,13 @@ test("jobs index: newest job per step, running job per artifact", () => {
   assert.deepEqual(Object.keys(runningByArtifact), ["classified"]);
 });
 
+test("jobs index: a running step blocks every artifact it rewrites", () => {
+  const jobs = [{ id: "s9", step: "step_9", produces: "placement", writes: ["placement", "pages", "page_fixes"], state: RUNNING }];
+  const { runningByArtifact } = indexJobs(jobs);
+  assert.deepEqual(Object.keys(runningByArtifact), ["placement", "pages", "page_fixes"]);
+  assert.equal(runningByArtifact.pages.id, "s9");
+});
+
 test("progress lines append, overlap is skipped, a gap asks for a refetch, the limit holds", () => {
   const log = { start: 0, lines: ["a", "b"], limit: 3 };
   assert.deepEqual(appendProgress(log, { from: 2, lines: ["c"] }).lines, ["a", "b", "c"]);

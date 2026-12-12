@@ -1,5 +1,6 @@
-"""What happens to each planned page in a run of step 8 (``PagePlanner``; the run itself is
-``page_engine.runs.page_run.PageRun``), and what the mover and the fix store find a page due for.
+"""What happens to each planned page in a run of step 8 or step 9 (``PagePlanner``; the run
+itself is ``page_engine.runs.page_run.PageRun``), and what the mover and the fix store find a
+page due for.
 
 A page is WRITTEN in full when it has no text yet, its writer changed, ``--rebuild`` asks for
 it, or more than ``pages.update.rewrite_changed_share`` of its claims changed. Otherwise it is
@@ -9,6 +10,11 @@ stored, or when a section move touched it and it has not been asked about that m
 fixes file, ``fixes_file``) and that nothing changed for since it was asked is WAITING: no call
 until something changes again. A page asked again covers again what the asks whose fixes it
 drops covered (their moves; their claims stay due in its delta). Every other page is KEPT.
+
+Each step asks the update pages for its own reason (``asked_for``): step 8 those whose CLAIMS
+changed, step 9 those a MOVE touched. A page due for both is in both lists and is asked once,
+about everything due, by whichever step runs first; the other step then finds it waiting (its
+claims asked) or no move due for it.
 
 A page that only LOST CLAIMS IT NEVER TOLD is SETTLED by code, with no model call (task 99):
 its claim delta holds only removed claims (its brief the same), no move is due for it, and
@@ -50,6 +56,8 @@ from page_engine.model.text import current_text
 from utils.reconcile import diff_inputs
 
 KEEP, WAITING, UPDATE, WRITE, SETTLE = "keep", "waiting", "update", "write", "settle"
+# Why an update asks a page (``Job.reasons``), and so which step asks it (``asked_for``).
+CLAIMS, MOVES = "claims", "moves"
 
 
 def changed_share(delta: ClaimDelta, claim_count: int) -> float:
@@ -86,8 +94,8 @@ class Job:
     @property
     def reasons(self) -> list[str]:
         """Why an update asks the page: ``claims`` and / or ``moves``."""
-        return [reason for reason, due in (("claims", self.claims_due),
-                                           ("moves", bool(self.touches))) if due]
+        return [reason for reason, due in ((CLAIMS, self.claims_due),
+                                           (MOVES, bool(self.touches))) if due]
 
 
 class PagePlanner:
@@ -198,6 +206,7 @@ class PagePlanner:
                    if asked["claims"].get(sid) != state["claims"].get(sid)}
         return bool(changed - moved) or asked["brief"] != state["brief"]
 
-    def due(self) -> list[Job]:
-        """The jobs that make a model call (``write`` and ``update``)."""
-        return [job for job in self.jobs if job.mode in (WRITE, UPDATE)]
+    def asked_for(self, reason: str) -> list[Job]:
+        """The ``update`` jobs whose ``reasons`` hold ``reason`` (``CLAIMS``: step 8 asks them;
+        ``MOVES``: step 9 does), in the plan's order."""
+        return [job for job in self.jobs if job.mode == UPDATE and reason in job.reasons]

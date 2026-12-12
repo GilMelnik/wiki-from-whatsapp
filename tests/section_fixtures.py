@@ -16,12 +16,14 @@ from pathlib import Path
 from typing import Any
 
 from page_engine.model.sections import Place, UnitRef
+from page_engine.runs.page_files import PageFiles
 from step_5_same_complaint.claim_records import load_claim_records
 from step_7_assign.run import AssignmentRun
 from step_8_write_pages.run import run
 from step_9_review.section_move import MoveRequest, SectionMover
 from step_9_review.section_store import SectionStore
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace, main_ids_in, page_id_in, points_of
+from tests.placement_support import place
 from utils.json_io import read_json_file, write_json_file
 from utils.paths import Artifact, resolve
 
@@ -78,9 +80,16 @@ class SectionWorkspace(PagesWorkspace):
             assert state["report"]["final_problems"] == []
 
     def mover(self) -> SectionMover:
-        return SectionMover(pages=self.artifact, assignments=self.assignments_artifact,
-                            sources=self.sources, plan_path=self.plan_path, model=FakeWriter().model,
-                            moves=self.moves_path, fixes=self.fixes_path)
+        return SectionMover(**self._files())
+
+    def page_files(self) -> PageFiles:
+        """The workspace's files as step 9's embedding reads them (the fake writer's model)."""
+        return PageFiles(**self._files())
+
+    def _files(self) -> dict[str, Any]:
+        return {"pages": self.artifact, "assignments": self.assignments_artifact,
+                "sources": self.sources, "plan_path": self.plan_path,
+                "model": FakeWriter().model, "moves": self.moves_path, "fixes": self.fixes_path}
 
     def store(self) -> SectionStore:
         return SectionStore(self.mover(), self.moves_path)
@@ -99,19 +108,19 @@ class SectionWorkspace(PagesWorkspace):
 
     def assert_current_for_step_8(self) -> None:
         """Step 8 writes no page in full and has no claim to ask any page about: a page a move
-        touched is due only to be asked for fixes about the move (task 98)."""
+        touched is due only to be asked for fixes about the move, by step 9 (task 105)."""
         estimate = self.step_8(estimate=True)
-        assert "write" not in estimate["modes"]
-        assert estimate["estimate"] and all(row["reasons"] == ["moves"]
-                                            for row in estimate["estimate"])
+        assert "write" not in estimate["modes"] and estimate["estimate"] == []
+        moves = self.step_9(estimate=True)["moves"]["estimate"]
+        assert moves and all(row["reasons"] == ["moves"] for row in moves)
 
     def assert_kept_by_step_8(self) -> None:
-        """Step 8's estimate keeps every page, and its run makes no call (it may write once:
-        the moves log is one of its inputs) and the next one writes nothing."""
+        """Step 8's estimate keeps every page, and its run makes no call and writes nothing (the
+        moves log is not one of its inputs); step 9 has no page to ask about a move."""
         assert self.step_8(estimate=True)["modes"] == {"keep": 4}
-        assert self.step_8()["calls"] == []
         result = self.step_8()
         assert result["calls"] == [] and result["written"] is False
+        assert self.step_9(estimate=True)["moves"]["estimate"] == []
 
     def effective_assignments(self) -> dict[str, Any]:
         return read_json_file(resolve(self.assignments_artifact))
@@ -124,6 +133,17 @@ class SectionWorkspace(PagesWorkspace):
                      llm=llm, update_llm=update, count_tokens=lambda *args: 0,
                      moves_path=self.moves_path, fixes_path=self.fixes_path, **kwargs)
         return {**result, "calls": llm.tasks() + update.tasks()}
+
+    def step_9(self, update: FakeWriter | None = None, **kwargs: Any) -> dict[str, Any]:
+        """Step 9 on the workspace: the moves embedded with ``update`` (default: an update
+        stage that proposes no fix; one sync call per page), then the placement check with a
+        fake that finds nothing (its record and suggestions in the workspace's folder)."""
+        update = update or FakeWriter("fake-update")
+        result = place(self.root, self.artifact, self.plan_path,
+                       assignments_path=resolve(self.assignments_artifact),
+                       files=self.page_files(), update_llm=update,
+                       count_update_tokens=lambda *args: 0, use_batch=False, **kwargs)
+        return {**result, "update_calls": update.tasks()}
 
     def step_7_asks(self) -> set[str]:
         """The claims step 7 would ask the classifier about now (in full, the page again or

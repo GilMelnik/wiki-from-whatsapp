@@ -69,7 +69,7 @@ export function pageCounts(page) {
 /** What the Fixes list says in one line when no page waits, else null. */
 export function emptyText(list) {
   if (!list) return null;
-  if (!list.exists) return "No fixes: step 8 has proposed none yet.";
+  if (!list.exists) return "No fixes: neither step 8 nor step 9 has proposed any yet.";
   if (list.pages_waiting === 0) return "No fix waits: every proposed fix is accepted or rejected.";
   return null;
 }

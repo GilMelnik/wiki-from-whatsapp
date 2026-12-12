@@ -52,10 +52,13 @@ def test_default_graph_is_the_pipeline_in_order() -> None:
         "same_complaint", "withheld_vetoes", "plan", "assignments", "section_moves", "pages", "placement", "section_suggestions",
         "page_fixes", "proofread", "entity_tag_decisions", "site",
     ]  # fmt: skip
+    # the owner's moves make step 9 due (it asks the pages they touched), and proofreading
+    # comes after step 9 (task 105)
     assert (GRAPH.node("placement").step, GRAPH.node("placement").upstream) == (
-        "step_9_review", ("plan", "pages"))
+        "step_9_review", ("plan", "pages", "section_moves"))
     assert (GRAPH.node("proofread").step, GRAPH.node("proofread").upstream) == (
-        "step_10_proofread", ("claims", "entities", "plan", "assignments", "pages"))
+        "step_10_proofread", ("claims", "entities", "plan", "assignments", "pages", "placement"))
+    assert "section_moves" not in GRAPH.node("pages").upstream
     assert (GRAPH.node("site").step, GRAPH.node("site").upstream) == (
         "step_11_site", ("plan", "pages", "claims", "entities", "threads", "entity_tag_decisions"))
     assert GRAPH.node("entity_tag_decisions").step is None
