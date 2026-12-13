@@ -7,6 +7,8 @@ order``; see ``store.helpers``; ``flag=updated`` lists what the last update of s
 changed, read from ``entity_changes.json``, which the tool watches like its other files):
 
 - ``GET  /summary``                              counters, the file read, analysis coverage
+                                                 and ``last_update: {chat_until}`` (the
+                                                 update the filter means; null when none)
 - ``GET  /entities?<view>&offset&limit``         one page of the list (an item's ``update``
                                                  says why the last update changed it)
 - ``GET  /entities/{id}?<view>``                 detail (members + first claims) and queue;

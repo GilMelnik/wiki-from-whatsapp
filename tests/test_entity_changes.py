@@ -9,11 +9,12 @@ from typing import Any
 import pytest
 
 from step_4_entities import run as step_run
-from step_4_entities.changes import ChangeRecord, fold_changes
+from step_4_entities.changes import ChangeRecord, chat_until_of, fold_changes
+from tests.entities_fixtures import CHAT_UNTIL, write_chat
 from tests.test_entities_update import BASE, Step, _claim
 from utils.config import ENTITIES_CONFIG
 
-KEEP_RUNS = ENTITIES_CONFIG["update_changes"]["keep_runs"]
+KEEP_UPDATES = ENTITIES_CONFIG["update_changes"]["keep_updates"]
 NOTHING = {"new": [], "gained_name": {}, "gained_look_alike": {}}
 # A new name like two older entities (one flagged as look-alike), a name attached to an older
 # entity, and a brand-new entity.
@@ -71,45 +72,76 @@ def test_fold_changes_of_the_same_entities_is_empty() -> None:
 
 def test_a_missing_or_empty_record_has_no_last_update(tmp_path: Path) -> None:
     record = ChangeRecord(tmp_path / "entity_changes.json")
-    assert record.runs() == [] and record.last_update() == NOTHING
+    assert record.runs() == [] and record.last_update() == {"chat_until": None, **NOTHING}
     record.clear()
     assert json.loads(record.path.read_text(encoding="utf-8")) == {"runs": []}
-    assert record.last_update() == NOTHING
+    assert record.last_update() == {"chat_until": None, **NOTHING}
 
 
-def test_a_run_with_nothing_is_not_added_and_old_runs_fall_off(tmp_path: Path) -> None:
+def test_a_run_with_nothing_is_not_added(tmp_path: Path) -> None:
     record = ChangeRecord(tmp_path / "entity_changes.json")
-    assert not record.append(NOTHING)
+    assert not record.append(NOTHING, chat_until="2026-12-11")
     assert not record.path.exists()
-    for day in range(KEEP_RUNS + 2):
-        at = f"2026-01-{day + 1:02d}T10:00:00+00:00"
-        assert record.append({**NOTHING, "new": [f"e{day:04d}"]}, at=at)
-    runs = record.runs()
-    assert len(runs) == KEEP_RUNS
-    assert runs[0]["new"] == ["e0002"] and runs[-1]["new"] == [f"e{KEEP_RUNS + 1:04d}"]
 
 
-def test_the_last_update_is_the_runs_close_to_the_newest(tmp_path: Path) -> None:
+def test_folds_days_apart_of_one_chat_date_are_one_update(tmp_path: Path) -> None:
     record = ChangeRecord(tmp_path / "entity_changes.json")
     record.append({**NOTHING, "new": ["e0001"], "gained_name": {"e0005": ["Old"]}},
-                  at="2026-01-01T10:00:00+00:00")  # an earlier update, weeks before
+                  chat_until="2026-08-31", at="2026-09-02T10:00:00+00:00")  # the update before
     record.append({**NOTHING, "new": ["e0002"], "gained_name": {"e0005": ["Slice"]}},
-                  at="2026-02-01T09:00:00+00:00")  # the slice
+                  chat_until="2026-12-11", at="2026-12-12T09:00:00+00:00")  # the slice
     record.append({**NOTHING, "new": ["e0003"], "gained_name": {"e0005": ["Whole"]},
                    "gained_look_alike": {"e0006": ["Beta"]}},
-                  at="2026-02-01T11:30:00")  # the whole step (no offset: read as UTC)
+                  chat_until="2026-12-11", at="2026-12-19T18:00:00+00:00")  # a week later
+    assert record.runs()[-1]["chat_until"] == "2026-12-11"
     assert record.last_update() == {
+        "chat_until": "2026-12-11",
         "new": ["e0002", "e0003"],
         "gained_name": {"e0005": ["Slice", "Whole"]},
         "gained_look_alike": {"e0006": ["Beta"]},
     }
 
 
-def test_a_run_without_a_time_is_an_informative_error(tmp_path: Path) -> None:
+def test_a_newer_chat_date_replaces_the_last_update(tmp_path: Path) -> None:
+    record = ChangeRecord(tmp_path / "entity_changes.json")
+    record.append({**NOTHING, "new": ["e0001"]}, chat_until="2026-08-31")
+    record.append({**NOTHING, "new": ["e0002"]}, chat_until="2027-03-01")
+    # Recorded late (the fold that ran before the record existed): still an older update.
+    record.append({**NOTHING, "new": ["e0003"]}, chat_until="2026-12-11")
+    assert [run["chat_until"] for run in record.runs()] == ["2026-08-31", "2026-12-11", "2027-03-01"]
+    assert record.last_update() == {"chat_until": "2027-03-01", **NOTHING, "new": ["e0002"]}
+
+
+def test_trimming_keeps_every_run_of_the_last_updates(tmp_path: Path) -> None:
+    record = ChangeRecord(tmp_path / "entity_changes.json")
+    days = [f"2026-{month:02d}-01" for month in range(1, KEEP_UPDATES + 2)]
+    for day in days:
+        for fold in range(5):  # many folds of one update are never cut
+            record.append({**NOTHING, "new": [f"e{day}-{fold}"]}, chat_until=day)
+    kept = [run["chat_until"] for run in record.runs()]
+    assert kept == [day for day in days[1:] for _ in range(5)]
+
+
+def test_a_run_without_a_chat_date_is_an_informative_error(tmp_path: Path) -> None:
     path = tmp_path / "entity_changes.json"
-    path.write_text(json.dumps({"runs": [{**NOTHING, "new": ["e1"]}]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="valid ISO time"):
+    path.write_text(json.dumps({"runs": [{**NOTHING, "at": "2026-12-12T09:00:00+00:00"}]}),
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="chat_until"):
         ChangeRecord(path).last_update()
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        ChangeRecord(tmp_path / "other.json").append({**NOTHING, "new": ["e1"]},
+                                                     chat_until="11.12.26")
+
+
+def test_the_chat_date_is_the_day_of_the_latest_message(tmp_path: Path) -> None:
+    assert chat_until_of(write_chat(tmp_path / "threads.json", "2026-12-11")) == "2026-12-11"
+    with pytest.raises(FileNotFoundError, match="nothing.json"):
+        chat_until_of(tmp_path / "nothing.json")
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"threads": [{"thread_id": "t-1", "messages": []}]}),
+                     encoding="utf-8")
+    with pytest.raises(ValueError, match="empty.json"):
+        chat_until_of(empty)
 
 
 # ------------------------------------------------------------------ the fold
@@ -145,6 +177,7 @@ def test_a_fold_appends_what_it_changed_and_a_second_fold_adds_to_it(step: Step)
     step.run([*BASE, *EXTRA])  # then the whole step
     runs = record_of(step)
     assert len(runs) == 2 and runs[0] == first
+    assert [run["chat_until"] for run in runs] == [CHAT_UNTIL, CHAT_UNTIL]
     assert runs[1]["new"] == [step.entity_of("Zeta Bank")["entity_id"]]
     assert ChangeRecord(step.changes_path).last_update()["new"] == sorted(
         [*first["new"], *runs[1]["new"]]
@@ -154,6 +187,29 @@ def test_a_fold_appends_what_it_changed_and_a_second_fold_adds_to_it(step: Step)
 def test_a_fold_that_only_adds_claims_records_nothing(step: Step) -> None:
     step.run([*BASE, _claim("t6-a", ["Delta"], "Delta opened a second branch")])
     assert record_of(step) == []
+
+
+def test_a_fold_without_the_chat_date_stops_before_anything_is_analyzed_or_asked(
+    step: Step,
+) -> None:
+    entities = step.artifact.edited.read_bytes()
+    step.threads_path.unlink()
+    step.analyzer.calls = 0
+    # The model stages on, with the configured (network-guarded) clients: never reached.
+    with pytest.raises(FileNotFoundError, match="threads.json"):
+        step.run([*BASE, *EXTRA], match=True)
+    assert step.analyzer.calls == 0
+    assert step.artifact.edited.read_bytes() == entities
+    assert record_of(step) == []
+
+
+def test_estimate_and_a_first_run_need_no_chat_date(tmp_path: Path) -> None:
+    fresh = Step(tmp_path)
+    fresh.threads_path.unlink()
+    fresh.run(list(BASE))  # a first run records no update
+    assert record_of(fresh) == []
+    result = fresh.run([*BASE, *EXTRA], estimate=True)
+    assert result["estimate"] is True and result["written"] is False
 
 
 def test_rebuild_empties_the_record_and_estimate_writes_nothing(step: Step) -> None:

@@ -3,9 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 
 from step_4_entities.collect import ClaimCorpus, tagged_names
 from step_4_entities.mentions import Analyzer, SimpleAnalyzer, Word, analyze_claims
+from utils.json_io import write_json_file
+
+# The date of the made-up chat's latest message: the update a fold in the tests belongs to.
+CHAT_UNTIL = "2026-12-11"
+
+
+def write_chat(path: Path, until: str = CHAT_UNTIL) -> Path:
+    """A C1 threads file whose latest message is on ``until`` (what step 4 dates a fold by)."""
+
+    messages = [{"id": "m1", "datetime": "2026-01-05T09:00:00"},
+                {"id": "m2", "datetime": f"{until}T21:30:00"}]
+    write_json_file({"threads": [{"thread_id": "t-m1", "messages": messages}]}, path)
+    return path
 
 
 def collect_entities(

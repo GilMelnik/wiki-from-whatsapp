@@ -43,6 +43,7 @@ class LastUpdate:
     that is gone matches nothing."""
 
     def __init__(self, changes: dict[str, Any]) -> None:
+        self.chat_until: str | None = changes["chat_until"]
         self.new = set(changes[NEW])
         self.gained_name: dict[str, list[str]] = changes[GAINED_NAME]
         self.gained_look_alike: dict[str, list[str]] = changes[GAINED_LOOK_ALIKE]

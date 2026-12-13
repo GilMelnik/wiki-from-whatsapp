@@ -30,8 +30,11 @@ contact decisions survive; both files are written with ``guarded_write`` (edited
 
 What a fold changed (new entities, names and look-alikes older entities gained) is appended
 as one run to ``entity_changes.json`` after the two entities files (``changes``; a fold that
-changed none of them adds no run); a first run and ``--rebuild`` leave it with no runs. The
-Entities tab's "Changed by the last update" reads it.
+changed none of them adds no run); a first run and ``--rebuild`` leave it with no runs. A
+run carries ``chat_until``, the date of the chat's latest message (C1 threads, the edited file
+when present): the update it belongs to. It is read before anything is analyzed or asked, and
+a fold without it stops there with an error naming the file. The Entities tab's "Changed by
+the last update" reads the record.
 
 Output (``entities.json`` / ``entities_edited.json``)::
 
@@ -43,7 +46,8 @@ Output (``entities.json`` / ``entities_edited.json``)::
      "deleted_claims"?: [claim_id], "deleted_names"?: [name],
      "metadata": {inputs, run, params, last_entity_number, ...}}
 
-``entity_changes.json``: ``{"runs": [{at, new, gained_name, gained_look_alike}]}`` (see
+``entity_changes.json``: ``{"runs": [{at, chat_until, new, gained_name, gained_look_alike}]}``
+(see
 ``changes``).
 """
 
@@ -56,7 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from step_4_entities.changes import ChangeRecord, fold_changes
+from step_4_entities.changes import ChangeRecord, chat_until_of, fold_changes
 from step_4_entities.cluster import EntityClusterer
 from step_4_entities.collect import ClaimCorpus, load_claims_for_entities, tagged_names
 from step_4_entities.match import MATCH_CONFIG, EntityMatcher
@@ -78,6 +82,7 @@ from utils.paths import (
     ENTITY_MATCHES_PATH,
     STEP_4,
     Artifact,
+    resolve_threads_path,
 )
 from utils.timestamps import utc_now
 from utils.reconcile import diff_inputs, fingerprint, guarded_write, load_previous
@@ -149,6 +154,7 @@ def run(
     seed_path: Path = ENTITIES_SEED_PATH,
     matches_path: Path = ENTITY_MATCHES_PATH,
     changes_path: Path = ENTITY_CHANGES_PATH,
+    threads_path: Path | None = None,
     only: Collection[str] | None = None,
     rebuild: bool = False,
     match: bool | None = None,
@@ -162,7 +168,9 @@ def run(
     fingerprints); ``rebuild`` re-clusters everything (the edited file is backed up first,
     entity ids keep counting up). ``analyzer`` defaults to dictabert (``DictaAnalyzer``).
     ``match`` turns the model stages on or off (default ``entities.match.enabled``);
-    ``clients`` are their clients. ``changes_path``: the record of what each fold changed.
+    ``clients`` are their clients. ``changes_path``: the record of what each fold changed;
+    ``threads_path``: the C1 threads whose latest message dates the fold (default: the
+    pipeline's, edited first).
     ``estimate``: no paid call and nothing written; returns
     ``{"estimate": True, "stages", "usd", "paid_calls", ...}`` (ranges ``[low, high]``).
     Returns the run counters plus ``entity_count`` and ``backup``.
@@ -201,6 +209,8 @@ def run(
         if estimate:
             return {"estimate": True, **Tally().report(batch=False), "written": False}
         return {"claims_processed": 0, **entity_counts(state), "backup": None}
+    # Which update this fold belongs to, known before anything is analyzed or asked.
+    chat_until = None if fresh or estimate else chat_until_of(threads_path or resolve_threads_path())
 
     analysis = build_or_load_analysis(
         claims, analyzer or DictaAnalyzer(), cache_path=analysis_path, source_path=resolved
@@ -245,8 +255,9 @@ def run(
     record = ChangeRecord(changes_path)
     if fresh:
         record.clear()
-    elif record.append(fold_changes(before, state["entities"])):
-        logger.info(f"Entity changes of this fold recorded in {changes_path}")
+    elif record.append(fold_changes(before, state["entities"]), chat_until=chat_until):
+        logger.info(f"Entity changes of this fold (chat until {chat_until}) recorded in "
+                    f"{changes_path}")
     # After the entities: a run that fails before this point leaves no half-recorded decisions.
     if matcher is not None and matcher.record.save(match_metadata(matcher)):
         logger.info(f"Entity matches: {dict(matcher.counts)}; chat usage {matcher.usage()}; "

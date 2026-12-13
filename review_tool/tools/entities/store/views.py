@@ -154,6 +154,10 @@ class ViewsMixin:
             "uncertain_entities": sum(
                 1 for e in self.entities if contact_count(e.get("contacts_uncertain"))
             ),
+            # Which update "Changed by the last update" means (None before the first one).
+            "last_update": {"chat_until": self.last_update.chat_until}
+            if self.last_update.chat_until
+            else None,
             "deleted_names": len(self.deleted_names),
             "deleted_claims": len(self.deleted_claims),
             "analysis": self.claims.analysis_counts,

@@ -11,6 +11,7 @@ import pytest
 from review_tool.tools.entities.store import EntityStore, EntityView
 from step_4_entities.mentions import SimpleAnalyzer
 from step_4_entities.run import run
+from tests.entities_fixtures import write_chat
 from utils.paths import Artifact
 
 
@@ -55,6 +56,7 @@ class Step:
         self.analysis_path = tmp_path / "analysis.json"
         self.seed_path = tmp_path / "no_seed.json"
         self.changes_path = tmp_path / "entity_changes.json"
+        self.threads_path = write_chat(tmp_path / "threads.json")
         self.analyzer = CountingAnalyzer()
 
     def run(self, claims: list[dict], **kwargs: object) -> dict:
@@ -66,6 +68,7 @@ class Step:
             analysis_path=self.analysis_path,
             seed_path=self.seed_path,
             changes_path=self.changes_path,
+            threads_path=self.threads_path,
             **{"match": False, **kwargs},
         )
 

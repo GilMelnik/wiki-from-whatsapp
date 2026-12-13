@@ -19,6 +19,7 @@ from tests.entities_tool_support import (
     claim,
     claims_payload,
 )
+from tests.entities_fixtures import write_chat
 from tests.review_tool_support import locked_elsewhere
 from utils.json_io import write_json_file
 from utils.paths import Artifact
@@ -225,6 +226,8 @@ def test_edits_survive_a_real_step_4_rerun_and_the_tool_follows_it(tmp_path: Pat
             analyzer=SimpleAnalyzer(),
             analysis_path=setup.cache,
             seed_path=tmp_path / "seed.json",
+            changes_path=setup.changes,
+            threads_path=write_chat(tmp_path / "threads.json"),
             match=False,
         )
 
