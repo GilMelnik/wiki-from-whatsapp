@@ -45,11 +45,10 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
   they are now; refused (409) when the page or its fixes changed since the ``digest`` was read
 - ``POST /fixes/undo``   ``{id}`` → ``{result, list, page}``: the last accept put back
   (``FixStore.undo``)
-- ``GET /language``, ``GET /language/page?page_id=``, ``POST /language/accept`` |
-  ``/language/reject`` | ``/language/undo``: the same for the language edits step 10 proposed
-  (``fixes.fixes_list`` of ``LANGUAGE``, ``fixes.language_page``; ``FixStore`` with
-  ``language_store.LANGUAGE_EDITS``), by the same handlers; an accept of every edit of a page
-  (``fix_ids`` ``null``) leaves those with a warning and names them (``left``)
+
+The fixes routes are a ``proposals.ProposalDesk``; the language edits step 10 proposes have
+their own tool (``review_tool.tools.proofreading``, task 107), which reads this tool's snapshot
+(``store_handle``) and decides on its page files (``mover``).
 
 A move or a decision on fixes that cannot be made (``page_files.Refused``, ``MoveRefused``,
 ``FixRefused``: no page written yet, a section or paragraph that is not there (or no
@@ -59,7 +58,7 @@ preview, an undo of a move that is not the last or whose files changed since) �
 English; a page or unit the outline does not have → 404; the files locked by another writer →
 423; while a step rewrites the pages or the assignments the frame answers 423 to every write.
 The move takes the file locks itself (``SectionStore``), so no ``StoreHandle.mutate`` is held
-here; the outline reloads when any file it reads changed. A preview is worked out on the
+here; the outline reloads when any file it reads changed (the fixes file too). A preview is worked out on the
 outline's snapshot of the files (``OutlineView``: the wiki read and what step 8 would do per
 page, neither changed by a plan), so ``watched`` must name every file a move reads (the
 toolset passes them all); a file changed since makes the snapshot load again first. The stored
@@ -70,27 +69,23 @@ come out as the previewed one (its digest).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from page_engine.fixes.fixes_file import FIXES, LANGUAGE
 from page_engine.model.paragraphs import Paragraph
 from page_engine.model.sections import Place, SectionError, UnitRef
-from page_engine.runs.fix_store import CONTENT, FixStore
-from page_engine.runs.language_store import LANGUAGE_EDITS
-from page_engine.runs.page_files import Refused
+from page_engine.runs.fix_store import CONTENT
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
-from review_tool.tools.outline.fixes import fixes_list, fixes_page, language_page
+from review_tool.tools.outline.fixes import fixes_list, fixes_page
 from review_tool.tools.outline.highlights import highlights
+from review_tool.tools.outline.proposals import ProposalDesk, UndoBody, as_http_errors
 from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
-from step_6_plan.model import PlanError
 from step_9_review.section_move import MoveRequest, SectionMover
 from step_9_review.section_store import SectionStore
 from step_9_review.suggestions_file import (
@@ -103,20 +98,6 @@ from step_9_review.suggestions_file import (
 from utils.json_io import read_json_if_present
 
 logger = logging.getLogger(__name__)
-# Each kind of proposal: its kind in the store, its page as the screen shows it, and the word
-# a missing page's answer uses.
-KINDS = {FIXES: (CONTENT, fixes_page, "fixes"), LANGUAGE: (LANGUAGE_EDITS, language_page,
-                                                          "language edits")}
-
-
-class UndoBody(BaseModel):
-    id: int
-
-
-class FixesBody(BaseModel):
-    page_id: str
-    fix_ids: list[str] | None = None
-    digest: str | None = None
 
 
 def _key(page_id: str, heading: str, parent: str | None, blocks: list[str] | None) -> Key:
@@ -163,17 +144,6 @@ class MoveBody(BaseModel):
                            paragraph)
 
 
-@contextmanager
-def _as_http_errors() -> Iterator[None]:
-    try:
-        yield
-    except (Refused, SectionError, PlanError, FileNotFoundError) as exc:
-        raise HTTPException(status_code=409, detail=str(exc.args[0])) from exc
-    except TimeoutError as exc:
-        raise HTTPException(status_code=423, detail=f"The pages are being written by another "
-                                                    f"process; try again in a moment ({exc}).") from exc
-
-
 class OutlineTool:
     NAME = "outline"
     TITLE = "Outline"
@@ -185,7 +155,9 @@ class OutlineTool:
         self.mover = mover
         self.suggestions = SuggestionsFile(suggestions)
         self.moves = moves
-        self._view: StoreHandle[OutlineView] = StoreHandle(
+        # The one snapshot of the pages and the fixes for the server, also the Proofreading
+        # tool's.
+        self.store_handle: StoreHandle[OutlineView] = StoreHandle(
             self._load, (*watched, moves, mover().fixes), lock_paths=())
         router = APIRouter()
         router.add_api_route("/outline", self.outline, methods=["GET"])
@@ -195,16 +167,8 @@ class OutlineTool:
         router.add_api_route("/undo", self.undo, methods=["POST"])
         router.add_api_route("/suggestions/dismiss", self.dismiss, methods=["POST"])
         router.add_api_route("/suggestions/restore", self.restore, methods=["POST"])
-        router.add_api_route("/fixes", self.fixes, methods=["GET"])
-        router.add_api_route("/fixes/page", self.fixes_page, methods=["GET"])
-        router.add_api_route("/fixes/accept", self.accept_fixes, methods=["POST"])
-        router.add_api_route("/fixes/reject", self.reject_fixes, methods=["POST"])
-        router.add_api_route("/fixes/undo", self.undo_accept, methods=["POST"])
-        router.add_api_route("/language", self.language, methods=["GET"])
-        router.add_api_route("/language/page", self.language_page, methods=["GET"])
-        router.add_api_route("/language/accept", self.accept_language, methods=["POST"])
-        router.add_api_route("/language/reject", self.reject_language, methods=["POST"])
-        router.add_api_route("/language/undo", self.undo_language, methods=["POST"])
+        ProposalDesk(self.store_handle, mover, CONTENT, fixes_list, fixes_page).add_routes(
+            router, "/fixes")
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
                              reads=self.READS, writes=self.WRITES)
 
@@ -214,8 +178,8 @@ class OutlineTool:
         return OutlineView(wiki, mover.runner(wiki, wiki.corpus)[1])
 
     def _get(self) -> OutlineView:
-        with _as_http_errors():
-            return self._view.get()
+        with as_http_errors():
+            return self.store_handle.get()
 
     # ------------------------------------------------------------------ reads
 
@@ -282,7 +246,7 @@ class OutlineTool:
 
     def preview(self, body: MoveBody) -> dict[str, Any]:
         view = self._get()
-        with _as_http_errors():
+        with as_http_errors():
             plan = self.mover().plan(body.request(), view.wiki, view.jobs)
         try:
             marked = highlights(plan, view.plan)
@@ -298,7 +262,7 @@ class OutlineTool:
         if body.digest is None:
             raise HTTPException(status_code=422, detail="Preview the move first: a move is stored "
                                                         "only with its preview's digest.")
-        with _as_http_errors():
+        with as_http_errors():
             stored = SectionStore(self.mover(), self.moves).store(
                 body.request(), body.digest, accept_problems=body.accept_problems)
         try:
@@ -308,7 +272,7 @@ class OutlineTool:
         return stored
 
     def undo(self, body: UndoBody) -> dict[str, Any]:
-        with _as_http_errors():
+        with as_http_errors():
             entry = SectionStore(self.mover(), self.moves).undo(body.id)
         request = entry["request"]
         unit, paragraph = request["unit"], request.get("paragraph")
@@ -333,7 +297,7 @@ class OutlineTool:
             raise HTTPException(status_code=409, detail=f"That suggestion is already {item.status}.")
         if not dismiss and item.status != DISMISSED:
             raise HTTPException(status_code=409, detail="That suggestion is not dismissed.")
-        with _as_http_errors():
+        with as_http_errors():
             self.suggestions.set_status(body.key, DISMISSED if dismiss else None)
         return self.outline()
 
@@ -342,71 +306,3 @@ class OutlineTool:
 
     def restore(self, body: UnitBody) -> dict[str, Any]:
         return self._decide(body, False)
-
-    # ------------------------------------------------------------------ fixes and language
-
-    def _list(self, kind: str) -> dict[str, Any]:
-        return fixes_list(self._get(), self.mover().fixes, kind)
-
-    def _page(self, kind: str, page_id: str) -> dict[str, Any]:
-        _, shown, words = KINDS[kind]
-        try:
-            return shown(self._get(), page_id)
-        except KeyError as exc:
-            raise HTTPException(status_code=404,
-                                detail=f"The page {page_id} has no {words}.") from exc
-
-    def _decided(self, result: dict[str, Any], page_id: str, kind: str) -> dict[str, Any]:
-        """A decision's answer with the list and the page of ``kind`` as they are now."""
-        view = self._get()
-        try:
-            page = KINDS[kind][1](view, page_id)
-        except KeyError:
-            page = None
-        return {"result": result, "list": fixes_list(view, self.mover().fixes, kind),
-                "page": page}
-
-    def _decide_proposals(self, body: FixesBody, accept: bool, kind: str) -> dict[str, Any]:
-        if body.digest is None:
-            raise HTTPException(status_code=422, detail="Load the page's fixes first: a decision "
-                                                        "is made only with their digest.")
-        store = FixStore(self.mover(), KINDS[kind][0])
-        with _as_http_errors():
-            decide = store.accept if accept else store.reject
-            result = decide(body.page_id, body.fix_ids, digest=body.digest)
-        return self._decided(result, body.page_id, kind)
-
-    def _undo(self, body: UndoBody, kind: str) -> dict[str, Any]:
-        with _as_http_errors():
-            entry = FixStore(self.mover()).undo(body.id)
-        return self._decided(entry, entry["page_id"], kind)
-
-    def fixes(self) -> dict[str, Any]:
-        return self._list(FIXES)
-
-    def fixes_page(self, page_id: str) -> dict[str, Any]:
-        return self._page(FIXES, page_id)
-
-    def accept_fixes(self, body: FixesBody) -> dict[str, Any]:
-        return self._decide_proposals(body, True, FIXES)
-
-    def reject_fixes(self, body: FixesBody) -> dict[str, Any]:
-        return self._decide_proposals(body, False, FIXES)
-
-    def undo_accept(self, body: UndoBody) -> dict[str, Any]:
-        return self._undo(body, FIXES)
-
-    def language(self) -> dict[str, Any]:
-        return self._list(LANGUAGE)
-
-    def language_page(self, page_id: str) -> dict[str, Any]:
-        return self._page(LANGUAGE, page_id)
-
-    def accept_language(self, body: FixesBody) -> dict[str, Any]:
-        return self._decide_proposals(body, True, LANGUAGE)
-
-    def reject_language(self, body: FixesBody) -> dict[str, Any]:
-        return self._decide_proposals(body, False, LANGUAGE)
-
-    def undo_language(self, body: UndoBody) -> dict[str, Any]:
-        return self._undo(body, LANGUAGE)

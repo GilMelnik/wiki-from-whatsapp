@@ -16,6 +16,7 @@ from review_tool.tools.entities.tool import EntitiesTool
 from review_tool.tools.outline.tool import OutlineTool
 from review_tool.tools.pii.tool import PiiTool
 from review_tool.tools.plan.tool import PlanTool
+from review_tool.tools.proofreading.tool import ProofreadingTool
 from review_tool.tools.status.tool import StatusTool
 from review_tool.tools.status.update_status import UpdateStatus
 from review_tool.tools.tagged.tool import TaggedTool
@@ -31,9 +32,14 @@ from utils.paths import (
 )
 
 # One conversations store for the server: the Conversations tool's, also read by the Plan and
-# the Claims tools; one plan store: the Plan tool's, also read by the Claims tool.
+# the Claims tools; one plan store: the Plan tool's, also read by the Claims tool; one store of
+# the pages and the fixes: the Outline tool's, also read by the Proofreading tool.
 THREADS_TOOL = ThreadsTool(GRAPH)
 PLAN_TOOL = PlanTool(GRAPH, threads=THREADS_TOOL.store_handle)
+OUTLINE_TOOL = OutlineTool(
+    (*GRAPH.files(*OutlineTool.READS, "same_complaint", "withheld_vetoes"), AUDIT_PATH),
+    SECTION_SUGGESTIONS_PATH, SECTION_MOVES_PATH,
+)
 TOOL_SPECS: tuple[ToolSpec, ...] = (
     StatusTool(
         GRAPH, DATA_DIR, UpdateStatus(UPDATE_STATE_PATH, UPDATE_LEASE_PATH, SERVED_STEPS.steps, GRAPH)
@@ -44,9 +50,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     EntitiesTool(GRAPH).spec,
     PLAN_TOOL.spec,
     WithheldTool(GRAPH).spec,
-    OutlineTool(
-        (*GRAPH.files(*OutlineTool.READS, "same_complaint", "withheld_vetoes"), AUDIT_PATH),
-        SECTION_SUGGESTIONS_PATH, SECTION_MOVES_PATH,
-    ).spec,
+    OUTLINE_TOOL.spec,
+    ProofreadingTool(OUTLINE_TOOL.store_handle, OUTLINE_TOOL.mover).spec,
     ClaimsTool(PLAN_TOOL.store_handle, THREADS_TOOL.store_handle).spec,
 )

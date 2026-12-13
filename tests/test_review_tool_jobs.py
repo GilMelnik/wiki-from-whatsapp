@@ -152,15 +152,20 @@ def test_step_9_rewrites_the_pages_and_the_fixes_as_step_8_does() -> None:
 def test_step_10_rewrites_the_pages_and_the_fixes_and_blocks_outline_saves_and_steps_8_9(
         tmp_path: Path, bus: RecordingBus, fake_step: Callable[..., None]) -> None:
     """Task 106: step 10 stores its proposals in the fixes file and its records in the pages'
-    edited file: while it runs, the Outline's saves and a start of step 8 or step 9 are
-    refused; it stops the update only while its language edits wait."""
+    edited file: while it runs, the Outline's and the Proofreading tool's saves and a start of
+    step 8 or step 9 are refused; it stops the update only while its language edits wait, at
+    the Proofreading tool (task 107)."""
     steps = [SERVED_STEPS.step(key) for key in
              ("step_8_write_pages", "step_9_review", "step_10_proofread")]
     step_10 = steps[-1]
     assert step_10.writes == ("proofread", "pages", "page_fixes")
-    outline = next(spec for spec in TOOL_SPECS if spec.name == "outline")
-    assert set(step_10.writes) & set(outline.writes) == {"pages"}  # the saves it blocks
-    assert (step_10.spec.review_tool, step_10.spec.stop_on_change) == ("outline", False)
+    tools = {spec.name: spec for spec in TOOL_SPECS}
+    assert set(step_10.writes) & set(tools["outline"].writes) == {"pages"}  # the saves it blocks
+    # every file a language decision writes, so every decision is refused while 8, 9 or 10 runs
+    assert set(tools["proofreading"].writes) == {"pages", "page_fixes"}
+    assert all(set(tools["proofreading"].writes) <= set(step.writes) for step in steps[1:])
+    assert (step_10.spec.review_tool, step_10.spec.stop_on_change) == ("proofreading", False)
+    assert [name for name in tools][list(tools).index("outline") + 1] == "proofreading"
     registry = StepRegistry([replace(step.spec, module=FAKE_STEP) for step in steps], GRAPH)
     runner = JobRunner(registry, bus, cwd=PROJECT_ROOT, data_dir=tmp_path, settings=JOB_SETTINGS)
     fake_step(target=tmp_path / "proofread.json", hold=60)
