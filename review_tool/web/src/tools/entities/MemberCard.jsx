@@ -92,6 +92,7 @@ export function MemberCard({ entityId, member, picked, saving, reads, on }) {
         <Bidi className="font-semibold">{name}</Bidi>
         <span className="text-xs text-slate-500">{countText(claims.count, "claim")}</span>
         {member.is_canonical && <span className="badge badge-emerald">Canonical name</span>}
+        {member.attached_by_last_update && <span className="badge badge-sky">Attached by the last update</span>}
         <span className="ms-auto flex flex-wrap gap-1">
           {!member.is_canonical && (
             <button type="button" className="btn btn-sm btn-quiet" disabled={saving} onClick={() => on.setCanonical(name)}>

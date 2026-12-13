@@ -1,6 +1,7 @@
 import { Bidi, Panel, PanelState } from "@shell";
 import { ContactsReview } from "./Contacts.jsx";
 import { pickedFor, SIGNAL_LABELS, statusOf } from "./entities.js";
+import { UpdateBadges } from "./EntityRow.jsx";
 import { LookAlikes } from "./LookAlike.jsx";
 import { MemberCard } from "./MemberCard.jsx";
 
@@ -14,6 +15,7 @@ function Subtitle({ entity, outsideView }) {
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {entity.status !== "suggested" && <span className={`badge ${status.badge}`}>{status.label}</span>}
+      <UpdateBadges entity={entity} />
       {signals.length > 0 && <span>Grouped by: {signals.join(", ").toLocaleLowerCase("en-GB")}</span>}
       {entity.low_cohesion && <span className="text-amber-800">The names are far apart: check each one belongs</span>}
       {outsideView && <span className="badge badge-slate">Not in the filtered list</span>}
@@ -21,7 +23,9 @@ function Subtitle({ entity, outsideView }) {
   );
 }
 
-export function EntityDetail({ detail, selectedId, picked, saving, reads, on }) {
+// `back` (a phone's way back to the list) goes in the header; `below` (a phone's decisions)
+// after the names, in the same scroll.
+export function EntityDetail({ detail, selectedId, picked, saving, reads, on, back, below }) {
   if (!selectedId) return <PanelState empty emptyText="Pick an entity in the list" />;
   const entity = detail.data?.entity;
   return (
@@ -30,6 +34,7 @@ export function EntityDetail({ detail, selectedId, picked, saving, reads, on }) 
         <Panel
           title={<Bidi title={entity.entity_id}>{entity.canonical_name || "(no name)"}</Bidi>}
           subtitle={<Subtitle entity={entity} outsideView={detail.data.queue.position === null} />}
+          actions={back}
         >
           <div className="max-w-5xl space-y-6 p-4 text-sm">
             <LookAlikes entity={entity} saving={saving} on={on} />
@@ -49,6 +54,7 @@ export function EntityDetail({ detail, selectedId, picked, saving, reads, on }) 
               ))}
             </section>
           </div>
+          {below && <div className="shrink-0 border-t border-slate-200">{below}</div>}
         </Panel>
       )}
     </PanelState>

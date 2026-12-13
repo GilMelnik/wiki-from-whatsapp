@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { countText, ItemList, Layout, Pager, PanelState, useBanner, usePagedSelection, useResource, useShortcuts, useStoredState, useToast } from "@shell";
+import { countText, ItemList, Layout, Pager, PanelState, useBanner, useNarrow, usePagedSelection, useResource, useShortcuts, useStoredState, useToast } from "@shell";
 import { api, entityPath } from "./api.js";
 import { DialogHost } from "./Dialogs.jsx";
 import { EditPanel } from "./EditPanel.jsx";
 import {
   DEFAULT_VIEW,
+  DETAIL_SCREEN,
+  LIST_SCREEN,
   NOTHING_PICKED,
   PAGE_SIZE,
+  phoneScreen,
   SEARCH_DEBOUNCE_MS,
   sectionsFor,
   togglePicked,
@@ -18,7 +21,9 @@ import { Toolbar } from "./Toolbar.jsx";
 // Entity review: step 4's canonical entities (list, paged by the server), the selected
 // entity with its members and their claims (main), and what can be done with it (side).
 // Every change is saved at once; the server answers which entity to show next. Everything
-// follows the files on disk: a step-4 re-run underneath shows up without a reload.
+// follows the files on disk: a step-4 re-run underneath shows up without a reload. On a phone
+// the list (with the filters) and the chosen entity (with its decisions below it) are two
+// screens, with a way back.
 
 const ID = "entities";
 
@@ -29,6 +34,8 @@ function EntitiesTool({ tool }) {
   const [view, setView] = useStoredState(ID, "queue", DEFAULT_VIEW);
   const [query, setQuery] = useState(view.q);
   const [selectedId, setSelectedId] = useStoredState(ID, "selected", null);
+  const narrow = useNarrow();
+  const [screen, setScreen] = useStoredState(ID, "screen", LIST_SCREEN);
   const [offset, setOffset] = useState(0);
   const [picked, setPicked] = useState(NOTHING_PICKED);
   const [dialog, setDialog] = useState(null);
@@ -155,7 +162,10 @@ function EntitiesTool({ tool }) {
         items={list.data?.items ?? []}
         getKey={(item) => item.entity_id}
         selectedKey={selectedId}
-        onSelect={setSelectedId}
+        onSelect={(id) => {
+          setSelectedId(id);
+          setScreen(DETAIL_SCREEN);
+        }}
         total={list.data?.total}
         prevKey={queue?.prev_id}
         nextKey={queue?.next_id}
@@ -166,26 +176,48 @@ function EntitiesTool({ tool }) {
     </PanelState>
   );
 
+  const toolbar = (
+    <Toolbar
+      ref={searchRef}
+      query={query}
+      onQuery={setQuery}
+      view={view}
+      onView={changeView}
+      deletedNames={summary.data?.deleted_names ?? 0}
+      onDeletedNames={() => setDialog({ kind: "deletedNames" })}
+    />
+  );
+  const editPanel = <EditPanel detail={detail} saving={saving} nameRef={nameRef} on={on} />;
+  const detailPanel = (phone) => (
+    <EntityDetail
+      detail={detail}
+      selectedId={selectedId}
+      picked={picked}
+      saving={saving}
+      reads={tool.reads}
+      on={on}
+      back={
+        phone && (
+          <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
+            ‹ List
+          </button>
+        )
+      }
+      below={phone && editPanel}
+    />
+  );
+  let layout;
+  if (!narrow) {
+    layout = <Layout toolId={tool.id} toolbar={toolbar} list={listPanel} main={detailPanel(false)} side={editPanel} listWidth={{ initial: 320 }} />;
+  } else if (phoneScreen(screen, selectedId) === DETAIL_SCREEN) {
+    layout = <Layout toolId={tool.id} main={detailPanel(true)} />;
+  } else {
+    layout = <Layout toolId={tool.id} toolbar={toolbar} main={listPanel} />;
+  }
+
   return (
     <>
-      <Layout
-        toolId={tool.id}
-        toolbar={
-          <Toolbar
-            ref={searchRef}
-            query={query}
-            onQuery={setQuery}
-            view={view}
-            onView={changeView}
-            deletedNames={summary.data?.deleted_names ?? 0}
-            onDeletedNames={() => setDialog({ kind: "deletedNames" })}
-          />
-        }
-        list={listPanel}
-        main={<EntityDetail detail={detail} selectedId={selectedId} picked={picked} saving={saving} reads={tool.reads} on={on} />}
-        side={<EditPanel detail={detail} saving={saving} nameRef={nameRef} on={on} />}
-        listWidth={{ initial: 320 }}
-      />
+      {layout}
       <DialogHost
         dialog={dialog}
         entity={entity}
