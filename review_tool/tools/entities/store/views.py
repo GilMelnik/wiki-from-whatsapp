@@ -36,6 +36,8 @@ _SORT_KEYS = {
 def _matches(item: dict[str, Any], view: EntityView) -> bool:
     if view.status != "all" and item["status"] != view.status:
         return False
+    if view.flag == "updated" and not item["update"]:
+        return False
     if view.flag == "attached" and not item["attached_count"]:
         return False
     if view.flag == "conflict" and not item["conflict_count"]:
@@ -62,10 +64,13 @@ def queue_section(status: str, flagged: bool, member_count: int) -> str:
 
 class ViewsMixin:
     """Relies on ``EntityStore``: ``entities``, ``claims``, ``annotator``,
-    ``deleted_claims``, ``deleted_names``, ``source``, ``edited_path``, ``find``,
-    ``member_of`` and ``text_of``."""
+    ``deleted_claims``, ``deleted_names``, ``last_update``, ``source``, ``edited_path``,
+    ``find``, ``member_of`` and ``text_of``."""
 
     def list_item(self, entity: dict[str, Any]) -> dict[str, Any]:
+        """One row of the list. ``update``: why the last update changed it (``new``, ``name``,
+        ``look_alike``; empty when it did not); it does not move the entity between sections."""
+
         status = entity.get("status", "suggested")
         members = len(entity.get("members") or [])
         score = entity.get("score")
@@ -88,6 +93,7 @@ class ViewsMixin:
             and score < REVIEW_CONFIG["low_cohesion"],
             **flags,
             "section": queue_section(status, any(flags.values()), members),
+            "update": self.last_update.reasons(entity),
         }
 
     def _view_items(self, view: EntityView) -> list[dict[str, Any]]:
@@ -197,13 +203,16 @@ class ViewsMixin:
             "contacts": member.get("contacts") or {},
             "contacts_uncertain": member.get("contacts_uncertain") or {},
             "attached_by": member.get("attached_by"),
+            "attached_by_last_update": member["name"] in self.last_update.names(entity),
             "also_in": also_in,
             "claims": self._claims_page(entity, member, 0, FIRST_CLAIMS),
         }
 
     def detail(self, entity_id: str, view: EntityView) -> dict[str, Any]:
         entity = self.find(entity_id)
-        conflicts = [self.annotator.ref(name, exclude=entity_id)
+        added = self.last_update.look_alikes(entity)
+        conflicts = [{**self.annotator.ref(name, exclude=entity_id),
+                      "new_in_last_update": name in added}
                      for name in entity.get("conflict_with") or []]
         detail = {
             **self.list_item(entity),
@@ -215,7 +224,9 @@ class ViewsMixin:
             "merge_signals": entity.get("merge_signals") or [],
             "conflicts": conflicts,
             "look_alikes": [
-                self.look_alike(conflict["entity_id"]) for conflict in conflicts if conflict["entity_id"]
+                {**self.look_alike(conflict["entity_id"]),
+                 "new_in_last_update": conflict["new_in_last_update"]}
+                for conflict in conflicts if conflict["entity_id"]
             ],
             "contact_sources": self.contact_sources(entity),
             "members": [

@@ -109,6 +109,7 @@ class EntitiesSetup:
         node = self.graph.node("entities")
         self.original, self.edited = node.original, node.edited
         self.cache = root / "entity_claim_analysis.json"
+        self.changes = root / "entity_changes.json"
         claims = claims_payload(extra_claims)["claims"]
         if with_claims:
             write_json_file({"claims": claims}, self.claims_path)
@@ -120,7 +121,12 @@ class EntitiesSetup:
 
     def new_client(self) -> TestClient:
         """A fresh tool (new store handle) on the same files, as after a server restart."""
-        tool = EntitiesTool(self.graph, analysis_path=self.cache, lock_timeout=SHORT_LOCK_TIMEOUT)
+        tool = EntitiesTool(
+            self.graph,
+            analysis_path=self.cache,
+            changes_path=self.changes,
+            lock_timeout=SHORT_LOCK_TIMEOUT,
+        )
         app = build_app(self.root, specs=(tool.spec,), graph=self.graph)
         return TestClient(app, base_url=BASE_URL)
 

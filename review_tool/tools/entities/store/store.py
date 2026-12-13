@@ -9,6 +9,9 @@ New ids come from ``records.allocate_entity_id``; entities are refreshed with
 ``records.refresh_entity``, which keeps the manual flags (``canonical_manual``,
 ``contacts_manual``, ``contacts_rejected``).
 
+What the last update changed is read from step 4's ``entity_changes.json`` at the same load
+(``LastUpdate``; a missing file means nothing changed); the store never writes it.
+
 Members whose ``claim_ids`` is ``null`` (old files: "every claim naming it") get their claims
 listed on load, so every edit works on explicit claim lists.
 """
@@ -21,16 +24,18 @@ from typing import Any
 from review_tool.tools.entities.store.claims import ClaimLookup
 from review_tool.tools.entities.store.context import ContextMixin
 from review_tool.tools.entities.store.edits import EditsMixin
-from review_tool.tools.entities.store.helpers import EntityNotFound
+from review_tool.tools.entities.store.helpers import EntityNotFound, LastUpdate
 from review_tool.tools.entities.store.highlights import ClaimAnnotator
 from review_tool.tools.entities.store.members import MembersMixin
 from review_tool.tools.entities.store.views import ViewsMixin
+from step_4_entities.changes import ChangeRecord
 from step_4_entities.records import (
     claim_entity_index,
     entity_counts,
     highest_entity_number,
 )
 from utils.json_io import read_json_file, write_json_file
+from utils.paths import ENTITY_CHANGES_PATH
 from utils.timestamps import local_now
 
 EDITOR = "entity_reviewer"
@@ -44,6 +49,7 @@ class EntityStore(ViewsMixin, ContextMixin, EditsMixin, MembersMixin):
         claims_original: Path,
         claims_edited: Path,
         analysis_path: Path,
+        changes_path: Path = ENTITY_CHANGES_PATH,
     ) -> None:
         self.edited_path = entities_edited
         self.source = entities_edited if entities_edited.is_file() else entities_original
@@ -60,6 +66,7 @@ class EntityStore(ViewsMixin, ContextMixin, EditsMixin, MembersMixin):
                 if member.get("claim_ids") is None:
                     ids = self.claims.claims_for(member["name"]) - self.deleted_claims
                     member["claim_ids"] = sorted(ids)
+        self.last_update = LastUpdate(ChangeRecord(changes_path).last_update())
         self._annotator: ClaimAnnotator | None = None
 
     @property
