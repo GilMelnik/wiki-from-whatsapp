@@ -8,6 +8,7 @@ import {
   contactsToForm,
   FLAG_FILTERS,
   formToContacts,
+  lastUpdateText,
   moreShown,
   NOTHING_PICKED,
   pickedFor,
@@ -126,4 +127,9 @@ test("a phone shows the chosen entity only when one is chosen", () => {
   assert.equal(phoneScreen("detail", "e0001"), "detail");
   assert.equal(phoneScreen("detail", null), "list");
   assert.equal(phoneScreen("list", "e0001"), "list");
+});
+
+test("the filter says which update it means", () => {
+  assert.equal(lastUpdateText({ chat_until: "2026-12-11" }), "The update of the chat until 11 Dec 2026");
+  assert.equal(lastUpdateText(null), "No update recorded yet");
 });

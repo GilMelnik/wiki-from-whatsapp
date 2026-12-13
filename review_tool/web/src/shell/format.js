@@ -3,6 +3,7 @@ import { LOCALE } from "./config.js";
 // Formatting for the UI. All API timestamps are ISO-8601 strings.
 
 const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+const dateOnly = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
 const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
 const number = new Intl.NumberFormat(LOCALE);
 
@@ -16,6 +17,11 @@ const BYTE_UNITS = ["B", "KB", "MB", "GB"];
 
 export function formatDateTime(iso) {
   return iso ? dateTime.format(new Date(iso)) : "—";
+}
+
+/** "11 Dec 2026" for a calendar date "2026-12-11" (read as that local day, whatever the zone). */
+export function formatDate(day) {
+  return day ? dateOnly.format(new Date(`${day}T00:00:00`)) : "—";
 }
 
 /** "3 minutes ago" relative to `nowMs` (see useNow). A time after `nowMs` reads as "now". */

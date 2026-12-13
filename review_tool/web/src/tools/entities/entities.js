@@ -1,5 +1,7 @@
 // Labels and pure helpers of the entity tool (no React, so node --test can import them).
 
+import { formatDate } from "@shell";
+
 export const PAGE_SIZE = 100;
 // How many more claims "Show more" under a name adds (the detail shows the first three).
 export const MORE_CLAIMS = 12;
@@ -34,6 +36,11 @@ const UPDATE_BADGES = {
   name: "New name",
   look_alike: "New look-alike",
 };
+
+/** Which update "Changed by the last update" means (the summary's `last_update`). */
+export function lastUpdateText(lastUpdate) {
+  return lastUpdate?.chat_until ? `The update of the chat until ${formatDate(lastUpdate.chat_until)}` : "No update recorded yet";
+}
 
 /** The badges of what the last update changed in the entity (none when it changed nothing). */
 export function updateBadges(entity) {

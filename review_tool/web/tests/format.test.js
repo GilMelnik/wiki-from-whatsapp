@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatBytes, formatMoment, formatRelative, formatSpan } from "../src/shell/format.js";
+import { formatBytes, formatDate, formatMoment, formatRelative, formatSpan } from "../src/shell/format.js";
 import { countText } from "../src/shell/planText.js";
 
 test("relative times never point to the future", () => {
@@ -29,4 +29,9 @@ test("a chat message's moment is its full date and its time", () => {
   assert.equal(formatSpan("2024-08-15T17:05:00", "2024-08-15T17:05:00"), moment);
   assert.equal(formatSpan("2024-08-15T17:05:00", "2024-08-15T19:40:00"), `${moment}–19:40`);
   assert.equal(formatSpan("2024-08-15T23:50:00", "2024-08-16T00:10:00"), `${formatMoment("2024-08-15T23:50:00")} – ${formatMoment("2024-08-16T00:10:00")}`);
+});
+
+test("a calendar date is shown as that day", () => {
+  assert.equal(formatDate("2026-12-11"), "11 Dec 2026");
+  assert.equal(formatDate(null), "—");
 });

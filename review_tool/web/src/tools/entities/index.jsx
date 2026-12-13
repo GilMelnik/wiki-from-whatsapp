@@ -183,6 +183,7 @@ function EntitiesTool({ tool }) {
       onQuery={setQuery}
       view={view}
       onView={changeView}
+      lastUpdate={summary.data?.last_update}
       deletedNames={summary.data?.deleted_names ?? 0}
       onDeletedNames={() => setDialog({ kind: "deletedNames" })}
     />
