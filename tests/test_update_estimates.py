@@ -71,8 +71,8 @@ def test_step_9_estimate_says_whether_a_call_is_due(tmp_path: Path) -> None:
 
 # Step 3: the million input tokens of the two calls below (counted at the Hebrew ratio) less
 # the system prompt counted with each call are the conversations; every call reads the
-# 2,170 instruction tokens from the prompt cache (0.1 of the input price); output is 0.85 times
-# the conversations' tokens.
+# instruction tokens (`extract_instruction_tokens`) from the prompt cache (0.1 of the input
+# price); output is 0.85 times the conversations' tokens.
 EXTRACT_CONVERSATIONS = 1_000_000 - 2 * CharTokenCounter(1.39)(EXTRACT_SYSTEM, "")
 EXTRACT_OUTPUT = math.ceil(EXTRACT_CONVERSATIONS * 0.85)
 
@@ -99,7 +99,7 @@ def _results() -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.parametrize(("key", "calls", "usd"), [
-    (STEP_3, 2, ((EXTRACT_CONVERSATIONS + 2 * 2850 * 0.1) * 2 + EXTRACT_OUTPUT * 10) / 1e6 * 0.5),
+    (STEP_3, 2, ((EXTRACT_CONVERSATIONS + 2 * 2990 * 0.1) * 2 + EXTRACT_OUTPUT * 10) / 1e6 * 0.5),
     # ten claims for the classifier and one proposal call (the propose stage, on Opus 5.5 since
     # the owner's change of 2026-12-12)
     (STEP_7, 1, 10 * 12200 * 0.042 / 1e6 + (30000 * 4 + 4000 * 20) / 1e6),
@@ -149,18 +149,18 @@ def test_step_3_is_priced_as_the_api_reported_it() -> None:
     per token, the instruction tokens of every call read from the prompt cache; output 0.85
     times the conversations' tokens (measured at effort high on 11 conversations, 2026-11-12).
     The instructions were 2,170 tokens then; since the owner's wording of 2026-12-13 (claims
-    that stand on their own) they are 2,850, counted by the API's counting endpoint."""
+    that stand on their own) they are 2,990 (the line about dates included), counted by the API's counting endpoint."""
     assert {key: section("update")["estimate"][key] for key in (
         "extract_chars_per_token", "extract_instruction_tokens", "extract_output_ratio",
         "cache_read_price_factor")} == {"extract_chars_per_token": 1.39,
-                                        "extract_instruction_tokens": 2850,
+                                        "extract_instruction_tokens": 2990,
                                         "extract_output_ratio": 0.85,
                                         "cache_read_price_factor": 0.1}
-    # Repeated instructions are almost free: about $0.34 for the 1,203 calls of the real input.
-    assert extract_price("claude-sonnet-5-5", 1203, 0, 0, True).usd == pytest.approx(0.34, abs=0.005)
+    # Repeated instructions are almost free: about $0.36 for the 1,203 calls of the real input.
+    assert extract_price("claude-sonnet-5-5", 1203, 0, 0, True).usd == pytest.approx(0.36, abs=0.005)
     price = extract_price("claude-sonnet-5-5", 36, 100_000, 90_000, True)
-    assert (price.cached_tokens, price.output_tokens) == (36 * 2850, 76_500)
-    assert price.usd == pytest.approx((100_000 + 36 * 2850 * 0.1) * 1e-6 + 76_500 * 5e-6)
+    assert (price.cached_tokens, price.output_tokens) == (36 * 2990, 76_500)
+    assert price.usd == pytest.approx((100_000 + 36 * 2990 * 0.1) * 1e-6 + 76_500 * 5e-6)
     assert extract_price("claude-sonnet-5-5", 36, 100_000, 90_000, False).usd == pytest.approx(
         2 * price.usd)
 

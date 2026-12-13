@@ -126,8 +126,12 @@ compared with what ("the request", "the document", "the deal", "there", "the scr
 "the process", a bare first name), and the conversation says it, say it in the claim. What a \
 claim needs in order to stand on its own may come from anywhere in the conversation: the \
 question it answers, a message a few lines earlier, a tag, a signature, a link.
-- A time is told by its date, read from the dates of the messages ("במרץ 2026"), never \
-relative to today ("לאחרונה", "בחודש שעבר", "בשנה הבאה").
+- A time is told by its date, never relative to today ("לאחרונה", "בחודש שעבר", "בשנה \
+הבאה"). The date of a message tells when a thing was said, not when it happened: use it for \
+what the message says holds at that time ("נכון לנובמבר 2026") and for the telling itself \
+("חבר בקבוצה סיפר בנובמבר 2026 ש..."), and count from it a relative time the message gives \
+("לפני חודשיים" in a message of November 2026 is "בספטמבר 2026"). Never give it as the date \
+of a past event: when the message does not say when the event was, neither does the claim.
 - Say what the messages say and no more: one member's experience stays one member's \
 experience, not a rule; hearsay stays hearsay; a question or a guess is not a fact. Keep the \
 body, provider, number and place the message names (a health fund is not the National \
