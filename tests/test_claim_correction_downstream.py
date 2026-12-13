@@ -22,6 +22,7 @@ from step_5_same_complaint.release import WAITING, Check
 from step_5_same_complaint.run import run as run_same_complaint
 from tests.assign_fixtures import FakeClassifier, Workspace
 from tests.claim_fixtures import claim_record
+from tests.entities_fixtures import write_chat
 from tests.same_complaint_support import FakeModel, World, same_text
 from tests.test_entities_update import BASE, CountingAnalyzer
 from step_3_extract.claims import claim_id_for
@@ -170,12 +171,15 @@ class Entities:
         write_json_file({"claims": list(BASE)}, self.original)
         self.artifact = Artifact(root / "entities.json", root / "entities_edited.json")
         self.root = root
+        self.threads = write_chat(root / "threads.json")
         self.run(self.original)
 
     def run(self, claims: Path) -> dict[str, Any]:
         return run_entities(claims_path=claims, artifact=self.artifact, analyzer=CountingAnalyzer(),
                             analysis_path=self.root / "analysis.json",
-                            seed_path=self.root / "no_seed.json", match=False)
+                            seed_path=self.root / "no_seed.json",
+                            changes_path=self.root / "entity_changes.json",
+                            threads_path=self.threads, match=False)
 
     def edited(self) -> dict[str, Any]:
         return json.loads(self.artifact.edited.read_text(encoding="utf-8"))

@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from step_4_entities.changes import GAINED_LOOK_ALIKE, GAINED_NAME, NEW
 from step_4_entities.records import CONTACT_KINDS
 
 SortKind = Literal["review", "count", "size", "score", "id", "name"]
 SortOrder = Literal["asc", "desc"]
 StatusFilter = Literal["all", "suggested", "accepted", "ambiguous", "rejected"]
-FlagFilter = Literal["all", "attached", "conflict", "uncertain", "multi"]
+FlagFilter = Literal["all", "updated", "attached", "conflict", "uncertain", "multi"]
 Status = Literal["suggested", "accepted"]
 ContactAction = Literal["accept", "reject", "restore"]
 ContactKind = Literal["email", "phone", "website"]
@@ -34,6 +35,41 @@ class EntityView:
     query: str = ""
     sort: SortKind = "review"
     order: SortOrder = "desc"
+
+
+class LastUpdate:
+    """What the last update changed (``ChangeRecord.last_update``), as the tab shows it: a
+    recorded name or look-alike counts only while the entity still holds it, and an entity
+    that is gone matches nothing."""
+
+    def __init__(self, changes: dict[str, Any]) -> None:
+        self.chat_until: str | None = changes["chat_until"]
+        self.new = set(changes[NEW])
+        self.gained_name: dict[str, list[str]] = changes[GAINED_NAME]
+        self.gained_look_alike: dict[str, list[str]] = changes[GAINED_LOOK_ALIKE]
+
+    def names(self, entity: dict[str, Any]) -> set[str]:
+        """The entity's names the last update attached."""
+
+        held = {member["name"] for member in entity.get("members") or []}
+        return held & set(self.gained_name.get(entity["entity_id"]) or [])
+
+    def look_alikes(self, entity: dict[str, Any]) -> set[str]:
+        """The entity's ``conflict_with`` entries the last update added."""
+
+        held = set(entity.get("conflict_with") or [])
+        return held & set(self.gained_look_alike.get(entity["entity_id"]) or [])
+
+    def reasons(self, entity: dict[str, Any]) -> list[str]:
+        """Why the entity is "changed by the last update": ``new``, ``name``, ``look_alike``
+        (in this order; empty when it is not)."""
+
+        found = (
+            ("new", entity["entity_id"] in self.new),
+            ("name", bool(self.names(entity))),
+            ("look_alike", bool(self.look_alikes(entity))),
+        )
+        return [reason for reason, held in found if held]
 
 
 def member_total(entity: dict[str, Any]) -> int:

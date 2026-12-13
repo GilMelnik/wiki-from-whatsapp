@@ -14,6 +14,7 @@ function Side({ title, entity, members, onOpenEntity, actions }) {
         <span className="text-xs text-slate-500">{title}</span>
         <Bidi className="font-semibold">{entity.canonical_name || "(no name)"}</Bidi>
         {entity.status !== "suggested" && <span className={`badge ${statusOf(entity.status).badge}`}>{statusOf(entity.status).label}</span>}
+        {entity.new_in_last_update && <span className="badge badge-sky">New in the last update</span>}
         {actions}
       </div>
       {members.map((member) => (

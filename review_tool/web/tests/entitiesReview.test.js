@@ -6,14 +6,18 @@ import {
   contactRows,
   contactsChanged,
   contactsToForm,
+  FLAG_FILTERS,
   formToContacts,
+  lastUpdateText,
   moreShown,
   NOTHING_PICKED,
   pickedFor,
+  phoneScreen,
   sectionsFor,
   segments,
   statusOf,
   togglePicked,
+  updateBadges,
 } from "../src/tools/entities/entities.js";
 
 test("a claim text is cut around its highlights", () => {
@@ -99,4 +103,33 @@ test("every contact is listed with its state and the claim it came from", () => 
   assert.equal(rows[0].source.claim_id, "c1");
   assert.equal(rows[1].source, null); // typed by hand, or its claim is gone
   assert.deepEqual(contactRows({}), []);
+});
+
+test("the flag filter offers what the last update changed first after all", () => {
+  assert.deepEqual(FLAG_FILTERS.slice(0, 2), [
+    { value: "all", label: "All" },
+    { value: "updated", label: "Changed by the last update" },
+  ]);
+});
+
+test("the last update's reasons become badges in the server's order", () => {
+  assert.deepEqual(
+    updateBadges({ update: ["new", "name", "look_alike"] }).map((badge) => badge.label),
+    ["New", "New name", "New look-alike"]
+  );
+  assert.deepEqual(updateBadges({ update: ["look_alike"] }), [{ reason: "look_alike", label: "New look-alike" }]);
+  assert.deepEqual(updateBadges({ update: [] }), []);
+  assert.deepEqual(updateBadges({}), []); // an older server sends no reasons
+  assert.deepEqual(updateBadges({ update: ["bogus"] }), []);
+});
+
+test("a phone shows the chosen entity only when one is chosen", () => {
+  assert.equal(phoneScreen("detail", "e0001"), "detail");
+  assert.equal(phoneScreen("detail", null), "list");
+  assert.equal(phoneScreen("list", "e0001"), "list");
+});
+
+test("the filter says which update it means", () => {
+  assert.equal(lastUpdateText({ chat_until: "2026-12-11" }), "The update of the chat until 11 Dec 2026");
+  assert.equal(lastUpdateText(null), "No update recorded yet");
 });

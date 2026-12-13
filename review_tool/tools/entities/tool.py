@@ -3,11 +3,18 @@
 The owner checks how step 4 grouped the spellings of agencies, clinics, countries and
 services: merges, splits, renames, accepts or rejects them, fixes contacts, excludes or moves
 claims and deletes claims. Endpoints, under ``/api/entities`` (view = ``status, flag, q, sort,
-order``; see ``store.helpers``):
+order``; see ``store.helpers``; ``flag=updated`` lists what the last update of step 4
+changed, read from ``entity_changes.json``, which the tool watches like its other files):
 
 - ``GET  /summary``                              counters, the file read, analysis coverage
-- ``GET  /entities?<view>&offset&limit``         one page of the list
-- ``GET  /entities/{id}?<view>``                 detail (members + first claims) and queue
+                                                 and ``last_update: {chat_until}`` (the
+                                                 update the filter means; null when none)
+- ``GET  /entities?<view>&offset&limit``         one page of the list (an item's ``update``
+                                                 says why the last update changed it)
+- ``GET  /entities/{id}?<view>``                 detail (members + first claims) and queue;
+                                                 a member's ``attached_by_last_update`` and a
+                                                 look-alike's ``new_in_last_update`` mark what
+                                                 the last update added
 - ``GET  /entities/{id}/claims?name&offset&limit``  another page of one member's claims
 - ``GET  /deleted-names``                        names of deleted entities
 - ``POST /entities/{id}/status`` ``{status, view}`` (accept moves on in the view)
@@ -46,7 +53,7 @@ from review_tool.tools.entities.store.helpers import (
     Status,
     StatusFilter,
 )
-from utils.paths import ENTITY_ANALYSIS_PATH
+from utils.paths import ENTITY_ANALYSIS_PATH, ENTITY_CHANGES_PATH
 
 CLAIMS_KEY = "claims"
 ENTITIES_KEY = "entities"
@@ -128,6 +135,7 @@ class EntitiesTool:
         graph: ArtifactGraph,
         *,
         analysis_path: Path = ENTITY_ANALYSIS_PATH,
+        changes_path: Path = ENTITY_CHANGES_PATH,
         lock_timeout: float | None = None,
     ) -> None:
         entities, claims = graph.node(ENTITIES_KEY), graph.node(CLAIMS_KEY)
@@ -138,11 +146,13 @@ class EntitiesTool:
             claims.original,
             claims.edited,
             analysis_path,
+            changes_path,
         )
-        # The analysis cache is watched too: a step-4 run that re-analyzed claims is picked up.
+        # The analysis cache and the record of step 4's folds are watched too: a step-4 run
+        # that re-analyzed claims or recorded a fold is picked up.
         self._handle: StoreHandle[EntityStore] = StoreHandle(
             factory,
-            (*graph.files(*self.READS), analysis_path),
+            (*graph.files(*self.READS), analysis_path, changes_path),
             lock_paths=graph.files(*self.WRITES),
             lock_timeout=lock_timeout,
         )

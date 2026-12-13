@@ -15,6 +15,7 @@ import numpy as np
 from step_4_entities.match_judge import JUDGE_SYSTEM
 from step_4_entities.mentions import SimpleAnalyzer
 from step_4_entities.run import MatchClients, run
+from tests.entities_fixtures import write_chat
 from utils.llm_client import Answer, BatchRequest, ClassifierError, Question
 from utils.paths import Artifact
 
@@ -203,6 +204,8 @@ class MatchStep:
         self.analysis_path = tmp_path / "analysis.json"
         self.seed_path = tmp_path / "seed.json"
         self.matches_path = tmp_path / "entity_matches.json"
+        self.changes_path = tmp_path / "entity_changes.json"
+        self.threads_path = write_chat(tmp_path / "threads.json")
         self.clients = clients
         if seed is not None:
             self.seed_path.write_text(json.dumps({"entities": seed}), encoding="utf-8")
@@ -212,6 +215,7 @@ class MatchStep:
         return run(claims_path=self.claims_path, artifact=self.artifact,
                    analyzer=SimpleAnalyzer(), analysis_path=self.analysis_path,
                    seed_path=self.seed_path, matches_path=self.matches_path,
+                   changes_path=self.changes_path, threads_path=self.threads_path,
                    **{"match": True, "clients": self.clients, **kwargs})
 
     def edited(self) -> dict:
