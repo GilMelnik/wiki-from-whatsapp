@@ -12,3 +12,7 @@ export * from "./messageStream.js";
 export { letterTag, THREAD_COLORS, ThreadColors } from "./threadColors.js";
 export { stanceOf } from "./stance.js";
 export * from "./claimConversation.js";
+// The changes the server marked in a page's text (the Outline's moves; markdown.js reads them),
+// and the lists of proposals to a page (proposals.js).
+export { ARRIVES, LEAVES, legendCounts, shownParts } from "./changes.js";
+export * from "./proposals.js";

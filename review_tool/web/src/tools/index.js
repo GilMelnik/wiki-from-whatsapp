@@ -8,9 +8,10 @@ import entities from "./entities/index.jsx";
 import outline from "./outline/index.jsx";
 import pii from "./pii/index.jsx";
 import plan from "./plan/index.jsx";
+import proofreading from "./proofreading/index.jsx";
 import status from "./status/index.jsx";
 import tagged from "./tagged/index.jsx";
 import threads from "./threads/index.jsx";
 import withheld from "./withheld/index.jsx";
 
-export const TOOLS = [status, threads, tagged, pii, entities, plan, withheld, outline, claims];
+export const TOOLS = [status, threads, tagged, pii, entities, plan, withheld, outline, proofreading, claims];

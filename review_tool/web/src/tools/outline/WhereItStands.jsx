@@ -1,5 +1,4 @@
-import { Bidi } from "@shell";
-import { Markdown } from "./Markdown.jsx";
+import { Bidi, Markdown } from "@shell";
 import { neighbours } from "./outline.js";
 
 // The text a move takes, shown where it stands on its page (the move panel's third part): a
