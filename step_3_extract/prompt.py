@@ -101,8 +101,11 @@ Never cite reactions: they are counted separately."""
 
 EXTRACT_SYSTEM = f"""\
 You extract knowledge from one conversation of an Israeli WhatsApp group of gay men who are \
-having children through surrogacy. The claims you write become the source of a Hebrew wiki \
-for the community.
+having children through surrogacy. The claims you write are the only source of a Hebrew \
+wiki for the community: its pages are written from the claims alone, by a writer who never \
+sees the conversation, and each claim is also shown to readers as a source. A claim that leans \
+on its conversation, leaves out a name the conversation gives, or says something its messages \
+do not, is of no use or misleads.
 
 How the conversation is shown
 {CONVERSATION_FORMAT}
@@ -113,19 +116,64 @@ What to extract
 - Claims: specific, useful knowledge another member could act on: recommendations, \
 warnings, facts, costs, timelines, procedures, requirements, personal experience, legal, \
 medical and financial information.
-- Each claim is one self-contained sentence in natural, neutral Hebrew that is clear without \
-the conversation: name its subject (country, agency, clinic, doctor, lawyer, procedure, \
-document) and keep the concrete details (amounts and currencies, durations, dates, places).
+- Each claim stands on its own: one or two short sentences in natural, neutral Hebrew that a \
+reader who never saw the conversation understands and can use. Name its subject (country, \
+agency, clinic, doctor, lawyer, procedure, document) and keep the concrete details (amounts \
+and currencies, durations, dates, places).
+- The test: read the claim's text alone, as that reader. If the reader would have to guess \
+whose it is, which thing, document, body or provider is meant, where, when, what for or \
+compared with what ("the request", "the document", "the deal", "there", "the screening", \
+"the process", a bare first name), and the conversation says it, say it in the claim. What a \
+claim needs in order to stand on its own may come from anywhere in the conversation: the \
+question it answers, a message a few lines earlier, a tag, a signature, a link.
+- A time is told by its date, read from the dates of the messages ("במרץ 2026"), never \
+relative to today ("לאחרונה", "בחודש שעבר", "בשנה הבאה").
+- Say what the messages say and no more: one member's experience stays one member's \
+experience, not a rule; hearsay stays hearsay; a question or a guess is not a fact. Keep the \
+body, provider, number and place the message names (a health fund is not the National \
+Insurance Institute), and make no comparison the message does not make.
 - One idea per claim. Do not merge unrelated facts and do not split one fact into \
 near-duplicates. Do not write the same claim twice.
 - Skip small talk, greetings, congratulations, arrangements between specific members, \
-giveaways and sales of equipment, and off-topic arguments. When nothing is worth keeping, \
-return an empty list.
-- Privacy: never write names, nicknames, phone numbers, e-mail addresses or other identifying \
-details of group members, and never mention speaker aliases. Say "חבר בקבוצה" / \
-"חברים" instead. Keep the names of businesses and professionals (agencies, clinics, \
-doctors, lawyers, travel agents, insurers and other providers) and of countries and places. A name right after "@" is a group member the speaker tagged, confirmed as a business or a professional: treat that name like any named provider (what is said about them is a claim with that name as its entity). "@{_TAGGED_ALIAS}" is a tagged private member: never an entity, never named.
+giveaways and sales of equipment, and off-topic arguments.
+- Skip also what held only at its moment: an announcement, a call for volunteers or \
+interviewees, a survey, the date of an event, prices or exchange rates on one day. A fact with \
+its date ("in 2024 the fee was ...") is not such a thing: keep it.
+- Skip also what is about the group itself (its rules, thanks, requests to talk in private, \
+who is tagged), and a detail of one place in one city (parking near one office, a shop on one \
+street; a chain found across a country is fine).
+- Skip also an exchange that leaves nothing a parent could act on or learn from: someone \
+asked, someone answered "recommended", and no name or detail was given.
+- A thin claim (general advice, one member's short experience) is still a claim: write it as \
+it is and do not pad it. When nothing is worth keeping, return an empty list.
+- A sentence that is mostly Hebrew starts with a Hebrew word, never with an English name or a \
+number.
 - {FORBIDDEN_TERM_INSTRUCTION}
+
+Names
+- A provider is named, always, with the fullest name the conversation gives: a business, an \
+agency, a clinic, a hospital, a doctor, a lawyer, a travel or insurance agent, a therapist, a \
+product or brand, a public office, and a person acting in a role (a clerk or an official at an \
+office, a coordinator, a consultant, a courier), also when that person is a member of the \
+group who offers a service or is recommended for one. A recommendation or a warning without \
+the provider's name is of no use to a reader. The name may be read from the question, a \
+message a few lines earlier, a tag, a signature, an e-mail address or a link. When the \
+conversation gives no name, the claim stays unnamed; if it then says nothing usable ("a member \
+recommended a lawyer"), do not write it.
+- A name right after "@" is a member the speaker tagged who is known to offer a service: a \
+provider (what is said about them is a claim with that name as its entity). \
+"@{_TAGGED_ALIAS}" is a tagged member who is not known as one: named only when the \
+conversation shows that member acting as a provider, never by the alias, and otherwise never \
+an entity.
+- A provider's contact details (a phone, an e-mail address, a website) may be written when the \
+conversation gives them and the claim is about how to reach that provider.
+- Private people stay unnamed, and only they: a member who tells of his own experience, asks \
+or answers ("חבר בקבוצה", "חברים"), a partner, a child, a surrogate, a donor, a relative. No \
+names, nicknames, phone numbers or other identifying details of theirs, and never a speaker \
+alias.
+- When it is unclear whether a named person is a provider or a private person, the role the \
+conversation gives decides: someone recommended, hired, consulted or contacted for a service \
+is a provider.
 
 Fields of a claim
 - n: the claim's number in your answer: 1 for the first claim you write, 2 for the second, and \

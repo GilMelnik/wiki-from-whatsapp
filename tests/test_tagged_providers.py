@@ -216,11 +216,13 @@ def test_the_owners_table_and_who_waits_for_a_decision(tmp_path: Path) -> None:
     assert waiting_members(tmp_path / "missing.json", table) == 0
 
 
-def test_the_prompt_carries_the_approved_line_in_the_privacy_bullet() -> None:
-    privacy = next(line for line in EXTRACT_SYSTEM.splitlines() if line.startswith("- Privacy:"))
-    assert privacy.endswith(
-        'A name right after "@" is a group member the speaker tagged, confirmed as a business or a '
-        "professional: treat that name like any named provider (what is said about them is a claim "
-        f'with that name as its entity). "@{alias("N")}" is a tagged private member: never an entity, '
-        "never named."
-    )
+def test_the_prompt_carries_the_approved_line_on_tagged_members() -> None:
+    names = EXTRACT_SYSTEM.partition("\nNames\n")[2].partition("\n\n")[0].splitlines()
+    assert (
+        'A name right after "@" is a member the speaker tagged who is known to offer a service: a '
+        "provider (what is said about them is a claim with that name as its entity). "
+        f'"@{alias("N")}" is a tagged member who is not known as one: named only when the '
+        "conversation shows that member acting as a provider, never by the alias, and otherwise "
+        "never an entity."
+    ) in [line.removeprefix("- ") for line in names]
+    assert "- Privacy:" not in EXTRACT_SYSTEM

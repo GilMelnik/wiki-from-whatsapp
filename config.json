@@ -879,7 +879,7 @@
       "batch_discount": 0.5,
       "cache_read_price_factor": 0.1,
       "extract_chars_per_token": 1.39,
-      "extract_instruction_tokens": 2170,
+      "extract_instruction_tokens": 2850,
       "extract_output_ratio": 0.85,
       "output_tokens_per_call": {
         "write": 13000,
