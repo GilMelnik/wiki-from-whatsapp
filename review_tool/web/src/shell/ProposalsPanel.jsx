@@ -19,8 +19,9 @@ import { useResource } from "./useResource.js";
 // full with a line at their side (what it takes out and puts in marked in the colours of the
 // move preview, its legend above), for a fix the nearest unchanged paragraph before and after
 // and any headings between, in grey, then the claims it tells or leaves out by short id; a
-// language edit in its paragraph alone, with a warning when the numbers it keeps stand in
-// another order (no bulk accept takes it). A decided proposal shows its edits as they were
+// language edit in its paragraph and, in grey, the start of what follows (the first sentence
+// of the next paragraph, after any headings between), with a warning when the numbers it
+// keeps stand in another order (no bulk accept takes it). A decided proposal shows its edits as they were
 // proposed. "Accept" is offered only when the server finds the proposal fits the page as it is
 // now, else the reason shows. Each bulk action asks first, saying how many it takes; the
 // page's own bulk actions (`kind.pageActions`: the fixes' "Accept all", "Reject all"), "Undo

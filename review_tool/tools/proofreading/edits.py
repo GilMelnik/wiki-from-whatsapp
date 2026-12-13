@@ -13,8 +13,9 @@ of their own and in two groups since task 107). Read from the Outline's snapshot
   (the shape of the Outline's page of fixes), each edit with its ``group``, ``edits`` (its one
   ``{old, new}``, so it is drawn as a fix is), its ``warning`` and, while proposed,
   ``acceptable`` / ``problem`` (``language.LanguageCheck.alone`` on the page as it stands, as
-  the store checks it) and its passage drawn without context
-  (``fix_passages(context=False)``: the paragraph it stands in only).
+  the store checks it) and its passage (``fix_passages(around=False)``: the paragraph it
+  stands in, then, as context, the start of what follows: the headings up to the next
+  paragraph and that paragraph's first sentence).
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ def edits_page(view: OutlineView, page_id: str) -> dict[str, Any]:
                 alone = check.alone(edit)
                 acceptable, problem = not alone.reason, alone.problem
                 drawn = fix_passages(check.body, [edit], lambda link: link_text(link, view.plan),
-                                     context=False)
+                                     around=False)
         shown.append({**edit, "group": edit_group(edit),
                       "edits": [{"old": edit["old"], "new": edit["new"]}],
                       "acceptable": acceptable, "problem": problem, **drawn})

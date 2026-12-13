@@ -22,7 +22,8 @@ import {
 } from "../src/tools/proofreading/proofreading.js";
 
 // Synthetic answers of GET /edits and GET /edits/page (the Proofreading tool): each edit comes
-// in the shape of a fix of one edit, its paragraph alone, with the group the server gave it.
+// in the shape of a fix of one edit, its paragraph and the start of what follows, with the
+// group the server gave it.
 const page = (id, proposed, waiting, accepted = 0, rejected = 0) => ({ page_id: id, title: `דף ${id}`, proposed, accepted, rejected, done: proposed === 0, waiting });
 const LIST = {
   exists: true,
@@ -39,7 +40,7 @@ const PAGE = {
   page_id: "a",
   digest: "d1",
   fixes: [
-    edit("a:L1.1", "proposed", REWORDING, { passages: [{ where: ["סעיף"], parts: [{ kind: "changed", text: `לפני ${marked("R", "ישן")}${marked("A", "חדש")} אחרי.` }] }] }),
+    edit("a:L1.1", "proposed", REWORDING, { passages: [{ where: ["סעיף"], parts: [{ kind: "changed", text: `לפני ${marked("R", "ישן")}${marked("A", "חדש")} אחרי.` }, { kind: "context", text: "המשפט הבא …" }] }] }),
     edit("a:L1.2", "proposed", MISTAKE),
     edit("a:L1.3", "proposed", MISTAKE, { kind: "other", warning: { old: ["5000", "הראשונה", "3000"], new: ["3000", "הראשונה", "5000"] } }),
     edit("a:L1.4", "proposed", REWORDING, { kind: "heavy" }),
@@ -92,7 +93,8 @@ test("an edit's kind is a short word and it is drawn in its paragraph as a fix i
   assert.equal(languageKindLabel("new_kind"), "new_kind");
   const drawing = fixDrawing(PAGE.fixes[0]);
   assert.deepEqual(drawing.passages, [{ where: "סעיף", opening: false, parts: PAGE.fixes[0].passages[0].parts }]);
-  assert.equal(drawing.passages[0].parts.length, 1); // the paragraph alone, no context around it
+  // its paragraph, then the start of what follows as context
+  assert.deepEqual(drawing.passages[0].parts.map((part) => part.kind), ["changed", "context"]);
   assert.deepEqual(fixDrawing(PAGE.fixes[4]).edits, [{ old: "ישן", new: "חדש", note: "The edit as it was proposed:", decided: true }]);
 });
 

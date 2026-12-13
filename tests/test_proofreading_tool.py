@@ -1,9 +1,9 @@
 """The Proofreading page (task 107; the Outline's Language list of task 106 until then): the
 language edits step 10 proposed, by page with their counts and the waiting edits of each group
-(mistakes, rewordings), each drawn in its paragraph alone by the code that draws a fix, checked
-on the page as it stands; accept / reject one by one, accept every mistake or reject every
-rewording of a page at once, undo, through the Outline's proposal routes on the Outline's one
-snapshot. Synthetic pages (``tests.section_fixtures``); no model."""
+(mistakes, rewordings), each drawn in its paragraph, with the start of what follows, by the
+code that draws a fix, checked on the page as it stands; accept / reject one by one, accept
+every mistake or reject every rewording of a page at once, undo, through the Outline's
+proposal routes on the Outline's one snapshot. Synthetic pages (``tests.section_fixtures``); no model."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from review_tool.tools.outline.highlights import (
     ADDED,
     CHANGED,
     CLOSE,
+    CONTEXT,
+    CUT,
     OPEN,
     REMOVED,
     fix_passages,
@@ -30,7 +32,7 @@ from step_10_proofread.run import run
 from tests.pages_fixtures import IDS, FakeProofreader
 from tests.review_tool_support import BASE_URL, build_app
 from tests.section_fixtures import SectionWorkspace
-from tests.test_outline_highlights import PAGE, SECTION
+from tests.test_outline_highlights import FIRST, PAGE, SECOND, SECTION, SUB
 from utils.paths import resolve
 
 THE_QUEUE = ("משפט על תורים", "משפט על התורים")
@@ -134,7 +136,7 @@ def test_the_outline_no_longer_answers_for_the_language_edits(setup: Setup) -> N
                                                       "proposed")
 
 
-def test_an_edit_is_drawn_in_its_paragraph_alone_with_its_kind_group_and_why(
+def test_an_edit_is_drawn_in_its_paragraph_with_its_kind_group_and_why(
         setup: Setup) -> None:
     page = setup.get("/edits/page", page_id="clinics")
     queue, opening, checks = page["fixes"]
@@ -145,7 +147,9 @@ def test_an_edit_is_drawn_in_its_paragraph_alone_with_its_kind_group_and_why(
     assert queue["passages"] == [{"where": ["תורים"], "parts": [
         {"kind": CHANGED, "text": f"משפט על {OPEN}{ADDED}ה{CLOSE}תורים.[^{IDS[10]}]"}]}]
     assert opening["kind"] == "calque" and opening["passages"][0]["where"] == []
-    assert checks["kind"] == "other" and checks["passages"][0]["where"] == ["בדיקות"]
+    assert checks["kind"] == "other" and checks["passages"] == [{"where": ["בדיקות"], "parts": [
+        {"kind": CHANGED, "text": f"משפט על {OPEN}{ADDED}ה{CLOSE}בדיקות.[^{IDS[6]}]"},
+        {"kind": CONTEXT, "text": f"## תורים\n\nמשפט על תורים.[^{IDS[10]}]"}]}]
 
 
 def test_an_edit_whose_text_changed_cannot_be_accepted_and_says_why(setup: Setup) -> None:
@@ -228,11 +232,34 @@ def test_no_bulk_decision_takes_both_groups_or_the_other_way_round(setup: Setup)
     assert set(setup.statuses("clinics").values()) == {"proposed"}
 
 
-def test_a_language_edit_is_drawn_without_the_paragraphs_around_it() -> None:
+def _language_drawn(body: str, old: str, new: str) -> list[dict[str, str]]:
+    """The parts of the one passage of a language edit of ``body``."""
+    drawn = fix_passages(body, [{"old": old, "new": new}], lambda link: link.text, around=False)
+    assert drawn["undrawn"] == [] and len(drawn["passages"]) == 1
+    return drawn["passages"][0]["parts"]
+
+
+def test_a_language_edit_is_drawn_with_the_start_of_what_follows_and_nothing_before() -> None:
     edits = [{"old": "כמה מילים", "new": "מעט מילים"}]
-    compact = fix_passages(PAGE, edits, lambda link: link.text, context=False)
+    changed = {"kind": CHANGED, "text": f"פסקה ראשונה בסעיף עם {OPEN}{REMOVED}כמה{CLOSE}"
+                                        f"{OPEN}{ADDED}מעט{CLOSE} מילים.[^g-00000001]"}
+    compact = fix_passages(PAGE, edits, lambda link: link.text, around=False)
     assert compact == {"undrawn": [], "passages": [{"where": SECTION, "parts": [
-        {"kind": CHANGED, "text": f"פסקה ראשונה בסעיף עם {OPEN}{REMOVED}כמה{CLOSE}"
-                                  f"{OPEN}{ADDED}מעט{CLOSE} מילים.[^g-00000001]"}]}]}
+        changed, {"kind": CONTEXT, "text": SECOND}]}]}  # a next paragraph of one sentence: whole
     full = fix_passages(PAGE, edits, lambda link: link.text)
-    assert len(full["passages"][0]["parts"]) == 3  # a fix keeps its context
+    assert [part["kind"] for part in full["passages"][0]["parts"]] == [CONTEXT, CHANGED, CONTEXT]
+    assert full["passages"][0]["parts"][0]["text"].endswith("## סעיף [[costs|עלויות]]")
+
+
+def test_what_follows_a_language_edit_is_cut_after_its_first_sentence() -> None:
+    body = (f"{FIRST}\n\nמשפט שני עם 3.5 אחוזים.[^g-00000002] משפט שלישי.\n\n{SUB}\n")
+    after = _language_drawn(body, "כמה מילים", "מעט מילים")[1]
+    assert after == {"kind": CONTEXT, "text": f"משפט שני עם 3.5 אחוזים.[^g-00000002]{CUT}"}
+    # a heading on the way is kept whole, and a list is cut after its first item
+    heading, items = _language_drawn(PAGE, "שנייה בסעיף", "שנייה של הסעיף")[1]["text"].split("\n\n")
+    assert (heading, items) == ("### תת סעיף", f"- פריט אחד{CUT}")
+
+
+def test_a_language_edit_in_the_last_paragraph_of_the_page_stands_alone() -> None:
+    parts = _language_drawn(PAGE, "אחרונה של הדף", "האחרונה של הדף")
+    assert [part["kind"] for part in parts] == [CHANGED]

@@ -8,7 +8,8 @@ rejected in bulk. Endpoints, under ``/api/proofreading``:
 - ``GET  /edits``        the pages with language edits, with their counts by status and the
   waiting edits of each group (``edits.edits_list``)
 - ``GET  /edits/page?page_id=``  one page's edits, each with its group, checked and drawn in
-  its paragraph on the page as it stands (``edits.edits_page``); 404 when the page has none
+  its paragraph on the page as it stands, with the start of what follows
+  (``edits.edits_page``); 404 when the page has none
 - ``POST /edits/accept`` | ``/edits/reject``  ``{page_id, fix_ids, digest, group}`` →
   ``{result, list, page}``: the edits ``fix_ids`` decided one by one; or, with ``fix_ids``
   ``null``, every waiting edit of ONE group of the page: accept takes the mistakes (``group:
