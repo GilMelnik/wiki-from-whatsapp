@@ -42,13 +42,15 @@ NEW = "משפט חדש ונוסף."
 NEW_EDIT = {"old": "ונוסף", "new": "נוסף", "kind": "grammar", "why": "reads better"}
 # sha256 of [system, user, schema] of each page's request on the synthetic wiki. Recorded with
 # the code before task 106 (8892faa) and taken again on 2026-12-12 for the one line the owner
-# approved in the editor's instructions (a general word that stands in for something specific):
-# apart from that line the request must not change by one byte.
+# approved in the editor's instructions (a general word that stands in for something specific),
+# and on 2026-12-13 for the wording the owner approved after deciding the first three pages'
+# edits (what to leave alone, what is worth an edit): apart from those the request must not
+# change by one byte.
 RECORDED = {
-    "agencies": "7cd2de6555c5c571ae13cac5fbf442a2fdde462fbd69835b9428df57eb5f2dc3",
-    "costs": "9e1b6de517eca659e8695d374547b13a711b139f2b360e00d6ee7a0abc73dd60",
-    "clinics": "aa48f6c58a9e432994c42dfb16b8f181bc47c50eee6b0b270f0df131f714714b",
-    "hospital": "c01c1453a36550a8d14e25253df0e575d095827b14b29e1d51aaacccc03165e0",
+    "agencies": "afdf5a20f53b35a88485e3a368cd97a47e5a854f49e60588202fb305c41911ec",
+    "costs": "2d6476a5b416072bb158fab3eb25bd47c702bc4adaea4b0593597afb8bec6920",
+    "clinics": "b725894ef23b6966c3077683ce4421ada5ac26f4cc9475e7e333ff2d5f852e06",
+    "hospital": "71c08f60526ac72455aa8d005049a086667c742ec54c14ee7a50df3d87f1c969",
 }
 
 

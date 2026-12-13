@@ -3,8 +3,9 @@
 Run by ``step_10_proofread.run`` after the placement check and the owner's moves, on the text
 that was never proofread. The stage ``proofread`` (config section ``proofread``: ``enabled``,
 ``stage``, ``max_output_tokens``) reads one page body as a Hebrew language editor (``SYSTEM``,
-``SCHEMA``: the prompt tested on two pages, 2026-11-13) and answers with a list of replacements
-``{old, new, kind, why}``. Nothing is applied (task 106): code KEEPS the edits of the answer
+``SCHEMA``: the prompt tested on two pages, 2026-11-13, and narrowed on 2026-12-13 with the
+owner's own decisions on the first three pages' edits: what to leave alone, what is worth an
+edit) and answers with a list of replacements ``{old, new, kind, why}``. Nothing is applied (task 106): code KEEPS the edits of the answer
 that pass the rules of ``page_engine.fixes.language`` (``kept_edits``: in the model's order, one
 after another, each also made alone on the page as it is; one that fails a rule is dropped and
 counted under its reason, the keys of ``dropped``; the page is never failed for it), and the
@@ -51,12 +52,13 @@ You edit one article of a Hebrew community wiki about surrogacy for gay men. The
 was written by a language model, and it shows: the Hebrew is grammatical but in places it \
 reads like a translation from English.
 
-Find every place where a careful native editor would change the wording, and give the \
-replacement. Look for:
+Find the places where a reader would stumble: a mistake, or wording that is plainly \
+translated and that an Israeli would not write. Give the replacement. Look for:
 - calques: English idioms, collocations or sentence patterns carried word for word into \
 Hebrew, where a native writer would say it differently;
-- loanwords where an ordinary Hebrew word is the natural choice in this register \
-(keep established professional terms as they are);
+- a loanword that is not a term of the field or of the community, where an everyday Hebrew \
+word says exactly the same thing ("אספקט" for "היבט"), or one that only repeats what the \
+sentence already says;
 - wrong or unnatural prepositions, word order, agreement (gender, number, definiteness), \
 construct state;
 - heavy noun chains, needless passives and bureaucratic phrasing where plain Hebrew is \
@@ -68,7 +70,22 @@ the one before it, above all in a sentence that sends the reader to another page
 article does not make clear what is meant, leave the sentence as it is);
 - a break of this rule of the wiki (kind `other`; reword the opening only): """ + HEBREW_WRITING_RULES + """
 - a word that breaks the wiki's fixed spellings (kind `other`; change only that word): """ + HEBREW_FIXED_SPELLINGS + """
-- anything else that makes an Israeli reader feel the text was not written in Hebrew.
+
+Leave these alone. The owner of the wiki went through an earlier round of your edits and \
+rejected every edit of these kinds:
+- a term that the community or the field uses, also when it is a loanword and a Hebrew word \
+exists: "קלירנס", "קליניקה", "הורים בינלאומיים";
+- a word whose replacement says something slightly different: "לא קונבנציונליים" is not \
+"לא מקובלים", "רספונסיבית" is not "קשובה";
+- everyday Hebrew that only a purist would polish, where no reader stumbles: "אין לו את", \
+"להוות בעיה", "נפוץ לעשות", "חברים שיתפו מקרה", "קיבל שיחה", "היריון בפונדקאיות";
+- an Academy spelling that makes the word read like another word ("איפשר" stays as it is \
+written).
+The edits the owner accepted fixed a mistake or a phrase that is plainly translated: \
+"מסננות החוצה" to "מסננות", "לתכנן המתנה" to "להיערך להמתנה", "הסעיף פוגע בחוק" to \
+"הסעיף נוגד את החוק", "לברר מול הסוכנות" to "לברר עם הסוכנות", "לוקח 24 שעות עד ש" to \
+"עוברות 24 שעות עד ש". When you are not sure the owner would accept an edit, leave the \
+sentence as it is.
 
 Do NOT change what the article says. Keep every fact, number, date, name, hedge and \
 attribution ("חברים דיווחו", "נכון ל-2023") exactly. Do not add or remove content, do not \

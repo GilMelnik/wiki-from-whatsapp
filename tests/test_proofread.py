@@ -143,9 +143,13 @@ def test_the_prompt_and_schema_are_the_tested_ones() -> None:
     and of 2026-11-29 (the fixed spellings, extended on 2026-12-05: pregnancy, mother, chair,
     visa and the Academy's rules), and the line the owner approved on 2026-12-12 (a general
     word that stands in for something specific must be clear from its own sentence and the one
-    before it) were added after it and were not part of that comparison."""
+    before it) were added after it and were not part of that comparison. Nor was the wording of
+    2026-12-13, which the owner approved after deciding the first three pages' edits: what the
+    editor looks for is narrowed to what makes a reader stumble, the loanword line names the
+    field's and the community's terms, the catch-all line is gone, and a block lists the kinds
+    of edit the owner rejected and examples of those they accepted."""
     assert hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest() == (
-        "b401fa36e37b226d05f8375060d6c7187a03d1cc1d93dfdd2fb8ca25ce51cd84")
+        "e5466cafdab9ac4be0e92c5fc4332be8ffa0c2ac50bc67b91b188b09fe871e26")
     assert hashlib.sha256(json.dumps(SCHEMA, sort_keys=True).encode("utf-8")).hexdigest() == (
         "4b85bdd8eb3c4a7273fcff25e096b8355d61c709f923781b9811288a95fe5973")
     assert user_message("גוף") == "<article>\nגוף\n</article>"
