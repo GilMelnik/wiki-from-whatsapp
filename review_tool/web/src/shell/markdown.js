@@ -1,5 +1,5 @@
 // The little markdown a written wiki page uses, read into blocks and inline pieces for the
-// Outline tool's reader (pure, tested in node). Blocks: headings (## to ######), paragraphs,
+// reader of written pages in the Outline and Proofreading tools (pure, tested in node). Blocks: headings (## to ######), paragraphs,
 // bullet and numbered lists, block quotes. Inline: **bold**, *italic*, the claims' reference
 // marks [^g-…] (shown small), the wiki's links [[page|text]] / [[label:id|text]] and markdown
 // links [text](url) (shown as their text). Anything else is plain text.

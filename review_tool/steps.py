@@ -18,7 +18,7 @@ row also says:
   there; step 8 writes the pages, and the Outline tool shows the fixes it proposed): the
   update driver stops only when that artifact changed. The stop's hint
   (``update.review_hints``) is keyed by it, else by the tool (step 10 names its own record,
-  so that its hint, about its language edits, is its own).
+  so that its hint, about its language edits in the Proofreading tool, is its own).
 - ``stop_on_change`` (default true): the update driver stops at the review tool when the
   step changed what the tool shows. A step's result may also say that its review waits
   (``review_waiting`` > 0: fixes it asked for wait for the owner), which stops it too. Step 8
@@ -99,7 +99,7 @@ STEP_SPECS: tuple[StepSpec, ...] = (
     ),
     StepSpec(
         "proofread", "Step 10 · Proofread the Hebrew", "step_10_proofread.run",
-        paid=True, review_tool="outline", review_artifact="proofread", stop_on_change=False,
+        paid=True, review_tool="proofreading", review_artifact="proofread", stop_on_change=False,
         also_writes=("pages", "page_fixes"),
     ),
     StepSpec("site", "Step 11 · Build the site", "step_11_site.run"),

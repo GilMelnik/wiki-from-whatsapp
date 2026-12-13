@@ -41,8 +41,11 @@ page and which touch the text of an earlier one is the very answer the fix is ap
 drawing and the applying never disagree: edits the fix applies whose whole lines overlap (one
 changes a line break on a line another edit changes) are drawn together, as one edit of those
 lines. A LANGUAGE EDIT (``page_engine.fixes.language``) is drawn by the same code as a fix of
-one edit, without context (``context=False``): a changed block alone, under its headings, as a
-language edit changes a few words and the paragraphs around it add nothing. An edit whose ``old`` is not on the page exactly once, that touches the text of an
+one edit, with the start of what follows only (``around=False``): under its headings, the
+changed block, then the context a fix takes after it with its last block, when that is no
+heading, cut after its first sentence (``CUT`` says more follows). A language edit changes a
+few words: the block before it adds nothing, and the start of the next one shows how the
+paragraph is followed. An edit whose ``old`` is not on the page exactly once, that touches the text of an
 earlier edit, or that changes nothing, or every edit of a page that holds the characters of
 the marks, is not drawn (``undrawn``: ``{old, new, found}``).
 """
@@ -54,7 +57,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import Any
 
-from page_engine.model.checks import CITATION, plain as checks_plain
+from page_engine.model.checks import CITATION, plain as checks_plain, sentence_spans
 from page_engine.model.edits import Located, locate, spliced, touching
 from page_engine.model.names_in_text import link_text
 from page_engine.model.paragraphs import Block, blocks_in, find_run, taken
@@ -74,6 +77,7 @@ from utils.wiki_links import WikiLink
 OPEN, CLOSE = "", ""
 LOSES, BARE, GONE, UNLINKED, REMOVED, ADDED = "L", "B", "G", "U", "R", "A"
 SAME, CHANGED, LEAVES, ARRIVES, CONTEXT = "same", "changed", "leaves", "arrives", "context"
+CUT = " …"  # ends a context block that is shown up to the end of its first sentence
 # What a line starts with before its own text: block quote marks, then a heading's or a list
 # item's marker. A sentence that starts its line keeps them outside its change, so the line
 # still reads as a heading, a list item or a quote.
@@ -324,6 +328,21 @@ def _passage(body: str, blocks: Sequence[Block], changed: Sequence[bool], first:
             "parts": [{"kind": kind, "text": body[start:end]} for kind, start, end in runs]}
 
 
+def _cut_passage(body: str, blocks: Sequence[Block], changed: Sequence[bool], first: int,
+                 last: int, visible: Visible) -> dict[str, Any]:
+    """The passage of the blocks ``first`` to ``last`` with its last block, when it is context
+    and no heading, cut after its first sentence (``CUT`` put after it)."""
+    block = blocks[last]
+    spans = [] if changed[last] or _is_heading(block.text) else sentence_spans(block.text)
+    if len(spans) < 2:
+        return _passage(body, blocks, changed, first, last, visible)
+    end = block.start + spans[0][1]
+    shown = [*blocks[:last], Block(block.start, end, body[block.start:end])]
+    passage = _passage(body, shown, changed, first, last, visible)
+    passage["parts"][-1]["text"] += CUT
+    return passage
+
+
 def _drawn_span(body: str, place: Located) -> tuple[int, int]:
     """Where an edit located in ``body`` is drawn: its own text, or, where it changes a line
     break, the whole lines of the page it stands on (so its lines line up)."""
@@ -357,11 +376,12 @@ def _drawn_together(drawable: Sequence[tuple[int, Located, int, int]]
 
 
 def fix_passages(body: str, edits: Sequence[Mapping[str, str]], visible: Visible, *,
-                 context: bool = True) -> dict[str, list[dict[str, Any]]]:
+                 around: bool = True) -> dict[str, list[dict[str, Any]]]:
     """A proposed fix's edits where they stand on ``body`` (see the module docstring):
     ``{passages: [{where, parts: [{kind, text}]}], undrawn: [{old, new, found}]}``, the
     passages in page order; ``visible(link)``: what a reader sees of a wiki link;
-    ``context=False``: the changed blocks only, no block around them."""
+    ``around=False``: no block before a changed block, and what follows it cut after its
+    first sentence (``_cut_passage``)."""
     unmarkable = OPEN in body or CLOSE in body
     found = [locate(body, edit) for edit in edits]
     drawable = []
@@ -386,12 +406,13 @@ def fix_passages(body: str, edits: Sequence[Mapping[str, str]], visible: Visible
     changed = [OPEN in block.text for block in blocks]
     reaches: list[list[int]] = []
     for index in (index for index, change in enumerate(changed) if change):
-        first, last = ((_reach(blocks, changed, index, -1), _reach(blocks, changed, index, 1))
-                       if context else (index, index))
+        first = _reach(blocks, changed, index, -1) if around else index
+        last = _reach(blocks, changed, index, 1)
         if reaches and first <= reaches[-1][1] + 1:
             reaches[-1][1] = max(reaches[-1][1], last)
         else:
             reaches.append([first, last])
-    return {"passages": [_passage(marked_body, blocks, changed, first, last, visible)
+    draw = _passage if around else _cut_passage
+    return {"passages": [draw(marked_body, blocks, changed, first, last, visible)
                          for first, last in reaches],
             "undrawn": undrawn}

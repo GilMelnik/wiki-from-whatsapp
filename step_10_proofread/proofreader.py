@@ -9,8 +9,8 @@ edit) and answers with a list of replacements ``{old, new, kind, why}``. Nothing
 that pass the rules of ``page_engine.fixes.language`` (``kept_edits``: in the model's order, one
 after another, each also made alone on the page as it is; one that fails a rule is dropped and
 counted under its reason, the keys of ``dropped``; the page is never failed for it), and the
-owner accepts or rejects each kept edit in the review tool's Outline (``page_engine.runs.
-language_store``).
+owner accepts or rejects each kept edit in the review tool's Proofreading tab
+(``page_engine.runs.language_store``).
 
 A page's outcome is its PROPOSALS (each kept edit with its ``warning``, ``language.
 number_warning``, and ``sentences``: the fingerprints of the sentences its ``old`` stands in)

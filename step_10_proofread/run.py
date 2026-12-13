@@ -15,7 +15,7 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
 - A sentence a still-proposed language edit stands in (the fixes file's ``language`` lists,
   ``page_engine.fixes.fixes_file``) is PENDING: it waits for the owner's decision, not for the
   editor. A page whose only never-proofread sentences are pending is not sent; its edits wait
-  in the Outline (``waiting_for_language``).
+  in the Proofreading tab (``waiting_for_language``).
 - Every other page that has never-proofread text is sent, all in ONE batch (half price;
   ``--sync``: one call per page), to the editor (stage ``proofread``,
   ``step_10_proofread.proofreader``) with its proofread sentences frozen: an edit that touches
@@ -24,7 +24,9 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
 - The run APPLIES NOTHING (task 106, the owner, 2026-12-12: "I want to decide as well on
   proofreading edits"). The edits of the answer that pass the rules (``page_engine.fixes.
   language``) are stored as PROPOSALS in the fixes file, each its own; the owner accepts or
-  rejects each in the Outline's Language list (``page_engine.runs.language_store``). The page's
+  rejects them in the review site's Proofreading tab (``review_tool.tools.proofreading``, task
+  107: the mistakes at once, the rewordings one by one or rejected at once;
+  ``page_engine.runs.language_store``). The page's
   text is not changed; its ``language_edits`` record says which sentences have been read
   (every sentence no proposed edit touches). A page sent again (new text arrived) drops its
   still-proposed edits first: the new request reads every unproofread sentence again.

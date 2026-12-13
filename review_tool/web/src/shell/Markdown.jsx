@@ -1,4 +1,4 @@
-import { ADDED_CLASS, DELETED_CLASS } from "@shell";
+import { ADDED_CLASS, DELETED_CLASS } from "./changeClasses.js";
 import { blocks, inline } from "./markdown.js";
 
 // A written page's text, read comfortably on a phone: Hebrew, right to left, a large font with

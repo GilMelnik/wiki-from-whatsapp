@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { Bidi, countText, formatCount, Layout, Panel, PanelState, useResource, useStoredState, useToast } from "@shell";
+import { useMemo, useState } from "react";
+import { Bidi, countText, FIXES_ARTIFACT, formatCount, Layout, Panel, PanelState, ProposalsOverview, ProposalsPanel, useNarrow, useProposals, useResource, useStoredState, useToast } from "@shell";
 import { api } from "./api.js";
-import { FIXES_ARTIFACT, FIXES_KIND, listSummary, waitingPage } from "./fixes.js";
-import { FixesPanel } from "./FixesPanel.jsx";
-import { LANGUAGE_KIND } from "./language.js";
+import { FIXES_KIND } from "./fixes.js";
 import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
 import { OutlineList } from "./OutlineList.jsx";
 import { suggestionCounts, TOOL_ID } from "./outline.js";
@@ -12,7 +10,6 @@ import {
   DETAIL_SCREEN,
   FIXES_VIEW,
   findItem,
-  LANGUAGE_VIEW,
   foldOf,
   initialView,
   itemKey,
@@ -22,21 +19,21 @@ import {
   SUGGESTIONS_VIEW,
   suggestionRows,
   toggledFolds,
+  VIEWS,
   waitingCount,
   waitingNeighbour,
 } from "./selection.js";
 import { UndoDialog } from "./UndoDialog.jsx";
-import { useProposals } from "./useProposals.js";
 
 // Outline: the written wiki as every page's headings, and the suggested moves of its sections
 // and paragraphs, built as the Plan tool is: the shared Layout with a list on the left and the
-// chosen item alone in the main panel. The list has four views (a switch at its top): the
-// suggestions (the default while any waits), by group, the pages, by category, the fixes
-// step 8 or step 9 proposed, by page (FixesPanel.jsx: each fix in place on the page, accepted or
-// rejected one by one or all at once, the last accept undone; after a decision the next fix
-// that waits is chosen, then the next page whose fixes wait), and the language edits step 10
-// proposed, by page, drawn and decided by the same code (useProposals.js, language.js). A
-// suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
+// chosen item alone in the main panel. The list has three views (a switch at its top): the
+// suggestions (the default while any waits), by group, the pages, by category, and the fixes
+// step 8 or step 9 proposed, by page (the shell's ProposalsPanel: each fix in place on the
+// page, accepted or rejected one by one or all at once, the last accept undone; after a
+// decision the next fix that waits is chosen, then the next page whose fixes wait). The
+// language edits step 10 proposes have a tool of their own (Proofreading), drawn and decided by
+// the same shell code. A suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
 // it, the text where it stands, and the preview of both pages with the changes in colour, then
 // "Move", "Dismiss", "Previous", "Next"); after a move or a dismissal the next waiting one
 // shows. A page shows its outline (PageOutline.jsx); moving a section or a paragraph from there
@@ -44,20 +41,6 @@ import { useProposals } from "./useProposals.js";
 // "Undo this move" puts the files back exactly as they were before the last move. The view and
 // the choice are remembered in the browser. On a phone (the Layout has no narrow form) the
 // list and the chosen item are two screens, with a way back.
-
-const NARROW_QUERY = "(max-width: 767px)";
-
-function useNarrow() {
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW_QUERY).matches ?? false);
-  useEffect(() => {
-    const media = window.matchMedia?.(NARROW_QUERY);
-    if (!media) return undefined;
-    const change = () => setNarrow(media.matches);
-    media.addEventListener("change", change);
-    return () => media.removeEventListener("change", change);
-  }, []);
-  return narrow;
-}
 
 function LastMove({ move, busy, onUndo, onClose }) {
   return (
@@ -112,27 +95,6 @@ function SuggestionsOverview({ suggestions, back, onOpen }) {
   );
 }
 
-/** The main panel of the Fixes or the Language view when no page is chosen. */
-function ProposalsOverview({ kind, list, loading, error, onRetry, back, onOpen }) {
-  const first = waitingPage(list, null, 1);
-  const empty = kind.emptyText(list);
-  return (
-    <Panel title={kind.title} subtitle={list ? listSummary(list) : null} actions={back}>
-      <PanelState loading={loading} error={error} hasData={Boolean(list)} onRetry={onRetry}>
-        <div className="max-w-4xl space-y-4 p-4 text-sm">
-          <p className="text-slate-600">{kind.overview}</p>
-          {empty && <p className="note note-plain">{empty}</p>}
-          {first && (
-            <button type="button" className="btn btn-primary" onClick={() => onOpen(first)}>
-              {kind.openLabel}
-            </button>
-          )}
-        </div>
-      </PanelState>
-    </Panel>
-  );
-}
-
 function OutlineTool({ tool }) {
   const toast = useToast();
   const narrow = useNarrow();
@@ -154,14 +116,12 @@ function OutlineTool({ tool }) {
   // A move or a dismissal on its way: the owner stays where they pressed it until it is done.
   const [busy, setBusy] = useState(false);
   // The fixes file is no read of the tool's (a wiki without it is whole), but a change to it
-  // reloads the Fixes and the Language lists.
+  // reloads the Fixes list.
   const fixesWatch = useMemo(() => [...tool.reads, FIXES_ARTIFACT], [tool.reads]);
-  const proposalsOptions = { watch: fixesWatch, narrow, busy, setScreen, onDecided: () => outline.reload() };
-  const proposals = { [FIXES_VIEW]: useProposals(FIXES_KIND, proposalsOptions), [LANGUAGE_VIEW]: useProposals(LANGUAGE_KIND, proposalsOptions) };
-  const fixes = proposals[FIXES_VIEW];
-  const language = proposals[LANGUAGE_VIEW];
+  const fixes = useProposals(FIXES_KIND, { api, toolId: TOOL_ID, watch: fixesWatch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), onDecided: () => outline.reload() });
+  const proposals = { [FIXES_VIEW]: fixes };
 
-  const view = storedView ?? (data ? initialView(suggestions) : SUGGESTIONS_VIEW);
+  const view = (VIEWS.includes(storedView) ? storedView : null) ?? (data ? initialView(suggestions) : SUGGESTIONS_VIEW);
   // On a desktop the first waiting suggestion shows until the owner chooses one.
   const selectedKey = storedKey ?? (narrow ? null : waitingNeighbour(suggestions, null, 1));
   const entry = findItem(suggestions, selectedKey);
@@ -218,7 +178,7 @@ function OutlineTool({ tool }) {
     outline.reload();
   };
 
-  const listNames = { [SUGGESTIONS_VIEW]: "Suggestions", [FIXES_VIEW]: FIXES_KIND.tab, [LANGUAGE_VIEW]: LANGUAGE_KIND.tab };
+  const listNames = { [SUGGESTIONS_VIEW]: "Suggestions", [FIXES_VIEW]: FIXES_KIND.tab };
   const toList = narrow ? (
     <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
       ‹ {listNames[view] ?? "Pages"}
@@ -245,9 +205,11 @@ function OutlineTool({ tool }) {
     const shownList = proposals[view];
     if (shownList.page) {
       main = (
-        <FixesPanel
+        <ProposalsPanel
           key={`${view}:${shownList.pageId}`}
           kind={shownList.kind}
+          api={api}
+          toolId={TOOL_ID}
           pageId={shownList.pageId}
           title={shownList.page.title}
           fixId={shownList.itemId}
@@ -263,8 +225,7 @@ function OutlineTool({ tool }) {
         />
       );
     } else {
-      const { resource } = shownList;
-      main = <ProposalsOverview kind={shownList.kind} list={shownList.list} loading={resource.loading} error={resource.error} onRetry={resource.reload} back={toList} onOpen={shownList.showPage} />;
+      main = <ProposalsOverview shown={shownList} back={toList} />;
     }
   } else if (view === SUGGESTIONS_VIEW) {
     if (!entry) main = <SuggestionsOverview suggestions={suggestions} back={toList} onOpen={showItem} />;
@@ -333,7 +294,7 @@ function OutlineTool({ tool }) {
   return (
     <>
       {narrow ? (
-        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId, fixes: fixes.list, fixPageId: fixes.pageId, language: language.list, languagePageId: language.pageId }) === DETAIL_SCREEN ? shown : list} />
+        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId, fixes: fixes.list, fixPageId: fixes.pageId }) === DETAIL_SCREEN ? shown : list} />
       ) : (
         <Layout toolId={tool.id} toolbar={toolbar} list={list} main={shown} listWidth={{ initial: 340 }} />
       )}

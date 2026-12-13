@@ -1,8 +1,6 @@
-import { Bidi } from "@shell";
-import { ChangedPage, Legend } from "./ChangedPage.jsx";
-import { legendCounts } from "./changes.js";
-import { Markdown } from "./Markdown.jsx";
-import { newProblems, previewLines } from "./outline.js";
+import { Bidi, ChangeLegend, legendCounts, Markdown } from "@shell";
+import { ChangedPage } from "./ChangedPage.jsx";
+import { newProblems, previewLines, TOOL_ID } from "./outline.js";
 
 // What a previewed move does, under the controls of the move panel: what moves with it, step
 // 8's new problems with the "move anyway" tick, the legend, then both pages as the move
@@ -68,7 +66,7 @@ function Pages({ plan, body, titles, marks }) {
   }
   return (
     <>
-      <Legend counts={legendCounts(plan.highlights)} />
+      <ChangeLegend toolId={TOOL_ID} counts={legendCounts(plan.highlights)} />
       {roles.map(([pageId, role]) => (
         <ChangedPage key={pageId} title={titles[pageId] ?? pageId} role={role} parts={plan.highlights[pageId]} titles={titles} marks={marks} />
       ))}

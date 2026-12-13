@@ -309,8 +309,9 @@ def test_after_moves_at_the_outline_step_9_runs_again_not_step_8(world: World) -
 
 
 def test_the_update_stops_after_step_10_while_its_language_edits_wait(world: World) -> None:
-    """Task 106: step 10 proposes language edits; the update stops at the Outline while they
-    wait (not because its record changed), and running it again goes on."""
+    """Task 106: step 10 proposes language edits; the update stops at the Proofreading tool
+    (task 107) while they wait (not because its record changed), and running it again goes
+    on."""
     world.review_waiting[STEP_10] = 3
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
     world.calls.clear()
@@ -319,7 +320,8 @@ def test_the_update_stops_after_step_10_while_its_language_edits_wait(world: Wor
     stopped = world.state()["update"]["stopped"]
     assert (stopped["step"], stopped["kind"]) == (STEP_10, "review")
     assert UPDATE_CONFIG["review_hints"]["proofread"] in outcome.message
-    assert "python -m review_tool --tool outline" in outcome.message
+    assert "python -m review_tool --tool proofreading" in outcome.message
+    assert "Proofreading tab" in outcome.message
     assert world.run(pay=PAID_STEPS).status == COMPLETED
     assert world.calls == [STEP_10, STEP_11]
 
@@ -405,7 +407,8 @@ def test_through_the_plan_step_is_refused(world: World) -> None:
 
 def test_every_review_point_names_a_served_tool_with_a_hint() -> None:
     tools = {step.spec.review_tool for step in SERVED_STEPS.steps} - {None}
-    assert tools == {"threads", "pii", "entities", "plan", "withheld", "outline"}
+    assert tools == {"threads", "pii", "entities", "plan", "withheld", "outline",
+                     "proofreading"}
     assert tools <= {spec.name for spec in TOOL_SPECS}
     assert "suggestions" not in {spec.name for spec in TOOL_SPECS}  # the old review's tool is gone
     # a stop's hint is keyed by what the tool shows: the review artifact, else the tool

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blocks, inline } from "../src/tools/outline/markdown.js";
+import { blocks, inline } from "../src/shell/markdown.js";
 import {
   countsText,
   headingHasText,

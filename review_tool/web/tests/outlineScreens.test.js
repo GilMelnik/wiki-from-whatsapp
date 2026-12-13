@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { legendCounts, shownParts } from "../src/tools/outline/changes.js";
-import { blocks, CHANGE_CLOSE, CHANGE_OPEN, inline, unmarked } from "../src/tools/outline/markdown.js";
+import { legendCounts, shownParts } from "../src/shell/changes.js";
+import { blocks, CHANGE_CLOSE, CHANGE_OPEN, inline, unmarked } from "../src/shell/markdown.js";
 import { neighbours } from "../src/tools/outline/outline.js";
 import {
   findItem,

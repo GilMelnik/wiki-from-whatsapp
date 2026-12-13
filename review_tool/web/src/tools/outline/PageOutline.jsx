@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Bidi, Panel, PanelState, useResource } from "@shell";
+import { Bidi, Markdown, Panel, PanelState, useResource } from "@shell";
 import { api } from "./api.js";
-import { Markdown } from "./Markdown.jsx";
 import { countsText, LEAD, paragraphRuns, readsByParagraph, splitMarks, unitKey } from "./outline.js";
 
 // The Pages view's main panel: one page's outline alone (its lead and its ## / ### sections

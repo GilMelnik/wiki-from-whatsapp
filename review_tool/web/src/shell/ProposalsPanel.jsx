@@ -1,25 +1,32 @@
 import { useEffect, useRef, useState } from "react";
-import { ADDED_CLASS, Bidi, DELETED_CLASS, Dialog, Ltr, Panel, PanelState, useResource, useToast } from "@shell";
-import { api } from "./api.js";
-import { Legend } from "./ChangedPage.jsx";
-import { accountingLines, codeLines, CONTEXT, decisionBody, fixAfterDecision, fixDrawing, FIXES_KIND, fixLegendCounts, listSummary, pageCounts, PROPOSED, shownFix, statusText } from "./fixes.js";
-import { warningLines } from "./language.js";
+import { ADDED_CLASS, DELETED_CLASS } from "./changeClasses.js";
+import { ChangeLegend } from "./ChangeLegend.jsx";
+import { Dialog } from "./Dialog.jsx";
 import { Markdown } from "./Markdown.jsx";
+import { Panel } from "./Panel.jsx";
+import { accountingLines, codeLines, CONTEXT, decisionBody, fixAfterDecision, fixDrawing, fixLegendCounts, pageCounts, PROPOSED, REJECT, shownFix, shownOrder, statusText, warningLines } from "./proposals.js";
+import { PanelState } from "./states.jsx";
+import { Bidi, Ltr } from "./text.jsx";
+import { useToast } from "./Toast.jsx";
+import { useResource } from "./useResource.js";
 
-// The main panel of the Fixes view: the fixes the update call proposed for one page, in
-// order. Each fix: its kind as a short chip, its status, the model's reason in English, and
-// its edits IN PLACE on the page as it stands: each passage under a line saying which section
-// and sub-section it stands in, the paragraphs the fix changes in full with a line at their
-// side (what the fix takes out and puts in marked in the colours of the move preview, its
-// legend above), the nearest unchanged paragraph before and after, and any headings between,
-// in grey; then the claims it tells or leaves out by short id. A decided fix shows its edits
-// as they were proposed. "Accept" is offered only when the server finds the fix fits the page
-// as it is now, else the reason shows. "Accept all", "Reject all", "Undo the last accept" and
-// the pages before and after stay in the footer. A decision goes with the digest the page was
-// loaded with: a page that changed meanwhile is refused and shown again. The Language view's
-// edits (`kind` LANGUAGE_KIND, language.js) are drawn by this same panel: each in its paragraph
-// alone, with its kind and the editor's reason, and a warning when the numbers it keeps stand
-// in another order ("Accept all" leaves those for the owner).
+// The main panel of a list of proposals: one page's proposals (the Outline's fixes, the
+// Proofreading tool's language edits), under the headings its kind gives them (`kind.sections`:
+// one list for the fixes; the mistakes, then the rewordings, for the language edits), each
+// heading with its bulk action. Each proposal: its kind as a short chip, its status, the
+// model's reason in English, and its edits IN PLACE on the page as it stands: each passage
+// under a line saying which section and sub-section it stands in, the paragraphs it changes in
+// full with a line at their side (what it takes out and puts in marked in the colours of the
+// move preview, its legend above), for a fix the nearest unchanged paragraph before and after
+// and any headings between, in grey, then the claims it tells or leaves out by short id; a
+// language edit in its paragraph and, in grey, the start of what follows (the first sentence
+// of the next paragraph, after any headings between), with a warning when the numbers it
+// keeps stand in another order (no bulk accept takes it). A decided proposal shows its edits as they were
+// proposed. "Accept" is offered only when the server finds the proposal fits the page as it is
+// now, else the reason shows. Each bulk action asks first, saying how many it takes; the
+// page's own bulk actions (`kind.pageActions`: the fixes' "Accept all", "Reject all"), "Undo
+// the last accept" and the pages before and after stay in the footer. A decision goes with the
+// digest the page was loaded with: a page that changed meanwhile is refused and shown again.
 
 const STATUS_BADGES = { proposed: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
 const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "Rejected" };
@@ -119,7 +126,7 @@ function NumbersWarning({ warning }) {
   const lines = warningLines(warning);
   return (
     <div className="note note-warning space-y-1 text-xs">
-      <p className="font-semibold">The numbers stand in another order: check that each still belongs to the right thing. &quot;Accept all&quot; leaves this edit for you.</p>
+      <p className="font-semibold">The numbers stand in another order: check that each still belongs to the right thing. No bulk accept takes this edit: decide it yourself.</p>
       <p>
         Before:{" "}
         <bdi dir="rtl" lang="he" className="text-sm">
@@ -183,34 +190,61 @@ function FixCard({ fix, kind, selected, onSelect, busy, onDecide, titles, marks 
   );
 }
 
+/** A bulk action's button (`action`: see proposals.js); it asks first (`onAsk`). */
+function BulkButton({ action, busy, onAsk, className = "" }) {
+  return (
+    <button type="button" className={`btn ${action.primary ? "btn-primary" : ""} ${className}`} disabled={busy || !action.count} onClick={() => onAsk(action)}>
+      {action.label}
+    </button>
+  );
+}
+
+/** One heading of a page's proposals (`section`: kind.sections) with its bulk actions, then the
+ *  proposals under it. */
+function ProposalSection({ section, busy, onAsk, children }) {
+  return (
+    <section className="space-y-3" aria-label={section.heading ?? undefined}>
+      {section.heading && (
+        <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+          <h3 className="me-auto text-base font-semibold">{section.heading}</h3>
+          {section.actions.map((action) => (
+            <BulkButton key={action.id} action={action} busy={busy} onAsk={onAsk} className="btn-sm" />
+          ))}
+        </header>
+      )}
+      {children}
+    </section>
+  );
+}
+
 /**
- * One page's fixes. `pageId`; `fixId` / `onFix(id)`: the selected fix; `list`: GET /fixes (for
- * the subtitle and the last accept); `nav`: {previous, next, onPrevious, onNext} through the
- * pages whose fixes wait; `onDecided(answer)`: a decision's (or an undo's) answer, {result,
- * list, page}; `back`: the way back on a phone; `busy` / `onBusy(flag)`: a decision on its way;
- * `kind`: whose proposals (FIXES_KIND, or the Language view's LANGUAGE_KIND).
+ * One page's proposals. `kind`: whose (see proposals.js); `api`: the tool's endpoints;
+ * `toolId`: where the legend's state is remembered; `pageId`; `fixId` / `onFix(id)`: the
+ * selected proposal; `list`: GET <route> (for the subtitle and the last accept); `nav`:
+ * {previous, next, onPrevious, onNext} through the pages whose proposals wait;
+ * `onDecided(answer)`: a decision's (or an undo's) answer, {result, list, page}; `back`: the
+ * way back on a phone; `busy` / `onBusy(flag)`: a decision on its way.
  */
-export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy, onBusy, onDecided, titles, marks, kind = FIXES_KIND }) {
+export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix, list, nav, back, busy, onBusy, onDecided, titles, marks }) {
   const toast = useToast();
   const loaded = useResource(() => api.get(`${kind.route}/page`, { page_id: pageId }), [kind.route, pageId]);
   const page = loaded.data ?? null;
-  const selected = shownFix(page, fixId);
-  const waiting = (page?.fixes ?? []).filter((fix) => fix.status === PROPOSED).length;
-  const acceptable = page ? kind.acceptAllCount(page) : 0;
+  const sections = page ? kind.sections(page) : [];
+  const ordered = shownOrder(page, sections);
+  const selected = shownFix(ordered, fixId);
   const lastAccept = list?.last_accept ?? null;
-  // "Accept all" / "Reject all" wait for a confirmation (the route, or null).
+  // A bulk action waits for a confirmation (the action, or null).
   const [confirming, setConfirming] = useState(null);
-  const confirm = confirming && page ? kind.confirmText(confirming, page) : null;
 
   const settle = (answer, decided) => {
     if (answer.page) loaded.setData(answer.page);
-    onFix(answer.page ? fixAfterDecision(answer.page, decided) : null);
+    onFix(answer.page ? fixAfterDecision(shownOrder(answer.page, kind.sections(answer.page)), decided) : null);
     onDecided(answer);
   };
-  const decide = async (route, id = null) => {
+  const decide = async (route, id = null, group = null) => {
     onBusy(true);
     try {
-      const answer = await api.post(`${kind.route}/${route}`, decisionBody(page, id));
+      const answer = await api.post(`${kind.route}/${route}`, decisionBody(page, id, group));
       toast.success(kind.decisionText(route, answer.result));
       settle(answer, id ?? selected);
     } catch (error) {
@@ -236,12 +270,7 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
 
   const footer = (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className="btn btn-primary" disabled={busy || !acceptable} onClick={() => setConfirming("accept")}>
-        Accept all
-      </button>
-      <button type="button" className="btn" disabled={busy || !waiting} onClick={() => setConfirming("reject")}>
-        Reject all
-      </button>
+      {page && kind.pageActions(page).map((action) => <BulkButton key={action.id} action={action} busy={busy} onAsk={setConfirming} />)}
       {lastAccept && (
         <button type="button" className="btn" disabled={busy} onClick={undo} title={`Accept ${lastAccept.id} on ${lastAccept.title ?? lastAccept.page_id}`}>
           Undo the last accept
@@ -257,16 +286,17 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
       </span>
     </div>
   );
+  const confirm = confirming?.confirm ?? null;
 
   return (
     <>
       <Dialog
         open={Boolean(confirm)}
         title={confirm?.title}
-        confirmLabel={confirming === "reject" ? "Reject them" : "Accept them"}
-        tone={confirming === "reject" ? "danger" : "primary"}
+        confirmLabel={confirming?.route === REJECT ? "Reject them" : "Accept them"}
+        tone={confirming?.route === REJECT ? "danger" : "primary"}
         onClose={() => setConfirming(null)}
-        onConfirm={() => decide(confirming)}
+        onConfirm={() => decide(confirming.route, null, confirming.group)}
       >
         <div className="space-y-2 text-sm">
           <p>{confirm?.text}</p>
@@ -282,7 +312,7 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
           )}
         </div>
       </Dialog>
-      <Panel title={kind.title} subtitle={list ? listSummary(list) : null} actions={back} footer={footer}>
+      <Panel title={kind.title} subtitle={list ? kind.summary(list) : null} actions={back} footer={footer}>
         <PanelState loading={loaded.loading} error={loaded.error} hasData={Boolean(page)} onRetry={loaded.reload}>
           {page && (
             <div className="max-w-4xl space-y-4 p-4 text-sm">
@@ -290,9 +320,13 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
                 On <Bidi className="font-semibold">{title ?? page.title ?? pageId}</Bidi> · {statusText(pageCounts(page))}
               </p>
               <CodeNote code={page.code} />
-              <Legend counts={fixLegendCounts(page)} plainNote={kind.plainNote} />
-              {page.fixes.map((fix) => (
-                <FixCard key={fix.id} fix={fix} kind={kind} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} titles={titles} marks={marks} />
+              <ChangeLegend toolId={toolId} counts={fixLegendCounts(page)} plainNote={kind.plainNote} />
+              {sections.map((section) => (
+                <ProposalSection key={section.id} section={section} busy={busy} onAsk={setConfirming}>
+                  {section.fixes.map((fix) => (
+                    <FixCard key={fix.id} fix={fix} kind={kind} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} titles={titles} marks={marks} />
+                  ))}
+                </ProposalSection>
               ))}
             </div>
           )}
@@ -301,4 +335,3 @@ export function FixesPanel({ pageId, title, fixId, onFix, list, nav, back, busy,
     </>
   );
 }
-

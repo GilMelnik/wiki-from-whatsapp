@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { legendCounts } from "../src/tools/outline/changes.js";
+import { legendCounts } from "../src/shell/changes.js";
+import { CHANGE_CLOSE, CHANGE_OPEN, inline } from "../src/shell/markdown.js";
 import {
   accountingLines,
-  claimsLeftOff,
-  confirmText,
   codeLines,
   decisionBody,
-  decisionText,
   DONE_FOLD,
-  emptyText,
   fixAfterDecision,
   fixDrawing,
   fixLegendCounts,
   fixRows,
-  kindLabel,
   listSummary,
   pageAfterDecision,
   pageCounts,
@@ -22,8 +18,8 @@ import {
   statusText,
   waitingPage,
   whereText,
-} from "../src/tools/outline/fixes.js";
-import { CHANGE_CLOSE, CHANGE_OPEN, inline } from "../src/tools/outline/markdown.js";
+} from "../src/shell/proposals.js";
+import { claimsLeftOff, confirmText, decisionText, emptyText, FIXES_KIND, fixPageActions, fixSections, kindLabel } from "../src/tools/outline/fixes.js";
 import { DETAIL_SCREEN, FIXES_VIEW, LIST_SCREEN, shownScreen } from "../src/tools/outline/selection.js";
 
 // Synthetic answers of GET /fixes and GET /fixes/page (the Outline tool's Fixes view).
@@ -173,6 +169,21 @@ test("a decision goes with the digest the page was loaded with", () => {
   assert.equal(decisionText("reject", { rejected: ["x"] }), "1 fix rejected");
   assert.equal(decisionText("accept", { accepted: ["x", "y"], refused: {} }), "2 fixes accepted");
   assert.equal(decisionText("accept", { accepted: ["x"], refused: { y: "why" } }), "1 fix accepted; 1 could not be applied (see why on each)");
+});
+
+test("the fixes stay in one list, with the page's Accept all and Reject all", () => {
+  assert.deepEqual(
+    fixSections(PAGE).map((section) => [section.heading, section.fixes.length, section.actions.length]),
+    [[null, PAGE.fixes.length, 0]]
+  );
+  const [accept, reject] = fixPageActions(PAGE);
+  assert.deepEqual([accept.label, accept.route, accept.group, accept.count], ["Accept all", "accept", null, pageCounts(PAGE).proposed]);
+  assert.deepEqual([reject.label, reject.route, reject.group, reject.count], ["Reject all", "reject", null, pageCounts(PAGE).proposed]);
+  assert.deepEqual(accept.confirm, confirmText("accept", PAGE));
+  assert.deepEqual(reject.confirm, confirmText("reject", PAGE));
+  assert.equal(FIXES_KIND.pageActions, fixPageActions);
+  assert.equal(FIXES_KIND.rowBadges({ proposed: 0 }).length, 0);
+  assert.equal(FIXES_KIND.rowBadges({ proposed: 3 })[0].text, "3");
 });
 
 test("a phone shows a page's fixes only while the list still has the page", () => {
