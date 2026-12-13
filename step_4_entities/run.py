@@ -28,6 +28,11 @@ entities (``EntityUpdate``), so the reviewer's merges, splits, renames, exclusio
 contact decisions survive; both files are written with ``guarded_write`` (edited first).
 ``--rebuild`` re-clusters from scratch after backing up the edited file.
 
+What a fold changed (new entities, names and look-alikes older entities gained) is appended
+as one run to ``entity_changes.json`` after the two entities files (``changes``; a fold that
+changed none of them adds no run); a first run and ``--rebuild`` leave it with no runs. The
+Entities tab's "Changed by the last update" reads it.
+
 Output (``entities.json`` / ``entities_edited.json``)::
 
     {"entities": [{entity_id, canonical_name, status, aliases, members: [{name, claim_ids,
@@ -37,6 +42,9 @@ Output (``entities.json`` / ``entities_edited.json``)::
      "claim_entities": {claim_id: [entity_id]},
      "deleted_claims"?: [claim_id], "deleted_names"?: [name],
      "metadata": {inputs, run, params, last_entity_number, ...}}
+
+``entity_changes.json``: ``{"runs": [{at, new, gained_name, gained_look_alike}]}`` (see
+``changes``).
 """
 
 from __future__ import annotations
@@ -48,6 +56,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from step_4_entities.changes import ChangeRecord, fold_changes
 from step_4_entities.cluster import EntityClusterer
 from step_4_entities.collect import ClaimCorpus, load_claims_for_entities, tagged_names
 from step_4_entities.match import MATCH_CONFIG, EntityMatcher
@@ -65,6 +74,7 @@ from utils.paths import (
     ENTITIES,
     ENTITIES_SEED_PATH,
     ENTITY_ANALYSIS_PATH,
+    ENTITY_CHANGES_PATH,
     ENTITY_MATCHES_PATH,
     STEP_4,
     Artifact,
@@ -138,6 +148,7 @@ def run(
     analysis_path: Path = ENTITY_ANALYSIS_PATH,
     seed_path: Path = ENTITIES_SEED_PATH,
     matches_path: Path = ENTITY_MATCHES_PATH,
+    changes_path: Path = ENTITY_CHANGES_PATH,
     only: Collection[str] | None = None,
     rebuild: bool = False,
     match: bool | None = None,
@@ -151,7 +162,8 @@ def run(
     fingerprints); ``rebuild`` re-clusters everything (the edited file is backed up first,
     entity ids keep counting up). ``analyzer`` defaults to dictabert (``DictaAnalyzer``).
     ``match`` turns the model stages on or off (default ``entities.match.enabled``);
-    ``clients`` are their clients. ``estimate``: no paid call and nothing written; returns
+    ``clients`` are their clients. ``changes_path``: the record of what each fold changed.
+    ``estimate``: no paid call and nothing written; returns
     ``{"estimate": True, "stages", "usd", "paid_calls", ...}`` (ranges ``[low, high]``).
     Returns the run counters plus ``entity_count`` and ``backup``.
     """
@@ -170,6 +182,8 @@ def run(
         deleted = (member_names(previous) - member_names(state)) if previous else set()
         if deleted or state.get("deleted_names"):
             state["deleted_names"] = sorted(deleted | set(state.get("deleted_names") or []))
+    # A first run or a rebuild makes every entity anew: nothing to tell apart as "changed".
+    fresh = rebuild or not state
 
     scope = None if only is None else set(only)
     inputs = {
@@ -213,6 +227,7 @@ def run(
                     f"${result['usd'][0]:.2f} to ${result['usd'][1]:.2f}; per stage "
                     f"{result['stages']}")
         return {"estimate": True, **result, "written": False}
+    before = copy.deepcopy(state.get("entities") or [])
     stats = EntityUpdate(state, corpus, clusterer, matcher).apply(affected)
     stats.update(
         new_claims=len(diff.new), changed_claims=len(diff.changed), removed_claims=len(diff.removed)
@@ -226,6 +241,12 @@ def run(
     state["metadata"] = _metadata(state, out_inputs, resolved, stats)
     backup = guarded_write(artifact.edited, state, backup=True)
     guarded_write(artifact.original, state, backup=False)
+    # After the entities: a crash in between loses at worst a run, never records a wrong one.
+    record = ChangeRecord(changes_path)
+    if fresh:
+        record.clear()
+    elif record.append(fold_changes(before, state["entities"])):
+        logger.info(f"Entity changes of this fold recorded in {changes_path}")
     # After the entities: a run that fails before this point leaves no half-recorded decisions.
     if matcher is not None and matcher.record.save(match_metadata(matcher)):
         logger.info(f"Entity matches: {dict(matcher.counts)}; chat usage {matcher.usage()}; "

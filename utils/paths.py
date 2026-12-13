@@ -101,6 +101,9 @@ CLAIM_REPAIR_PATH = step_path(STEP_3, section("repair")["answers_file"])
 ENTITIES_SEED_PATH = step_path(STEP_4, "entities_seed.json")
 ENTITY_ANALYSIS_PATH = step_path(STEP_4, "entity_claim_analysis.json")
 ENTITY_MATCHES_PATH = step_path(STEP_4, "entity_matches.json")
+# What each incremental fold of step 4 changed (``step_4_entities.changes``); the Entities
+# tab's "Changed by the last update" reads it.
+ENTITY_CHANGES_PATH = step_path(STEP_4, "entity_changes.json")
 
 # ------------------------------------------------------- step 5 same complaint
 # The same-complaint check (``step_5_same_complaint.run``): per entity the fingerprint
