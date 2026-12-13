@@ -7,7 +7,8 @@ of their own and in two groups since task 107). Read from the Outline's snapshot
   ``{file, exists, counts, pages_waiting, pages: [{page_id, title, proposed, accepted,
   rejected, done}], last_accept}``, the pages in the plan's order), each page with
   ``waiting``: ``{mistake: n, rewording: n}``, its still-proposed edits of each group
-  (``language.edit_group``), and the list with the same two totals.
+  (``language.edit_group``), the list with the same two totals, and ``titles``: every planned
+  page's title by id (a wiki link with no text of its own is shown as its page's title).
 - ``edits_page``: one page's language edits ``{page_id, title, digest, fixes, last_accept}``
   (the shape of the Outline's page of fixes), each edit with its ``group``, ``edits`` (its one
   ``{old, new}``, so it is drawn as a fix is), its ``warning`` and, while proposed,
@@ -46,7 +47,8 @@ def edits_list(view: OutlineView, path: Path) -> dict[str, Any]:
     pages = [{**page, "waiting": waiting_groups(language_edits(payload, page["page_id"]))}
              for page in listing["pages"]]
     return {**listing, "pages": pages,
-            "waiting": {group: sum(page["waiting"][group] for page in pages) for group in GROUPS}}
+            "waiting": {group: sum(page["waiting"][group] for page in pages) for group in GROUPS},
+            "titles": page_titles(view)}
 
 
 def edits_page(view: OutlineView, page_id: str) -> dict[str, Any]:

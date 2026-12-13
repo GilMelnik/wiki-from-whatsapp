@@ -119,6 +119,7 @@ def test_the_list_shows_the_pages_with_their_counts_by_group_and_the_fixes_list_
         ("hospital", 1, {MISTAKE: 1, REWORDING: 0}, False)]
     assert listing["counts"] == {"proposed": 4, "accepted": 0, "rejected": 0}
     assert listing["waiting"] == {MISTAKE: 3, REWORDING: 1}
+    assert listing["titles"]["clinics"] and set(listing["titles"]) >= {"clinics", "hospital"}
     assert setup.get("/fixes", tool="outline")["pages"] == []  # the Fixes list does not see them
     setup.get("/edits/page", 404, page_id="costs")
 
