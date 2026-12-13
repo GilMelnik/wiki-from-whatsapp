@@ -25,8 +25,10 @@ accepted edit of the same ask made (``fixes_file.MADE``), and an accepted edit's
 must not reach past them. So a sentence that something else (a fix, a move, a hand edit)
 added or changed after the run stays unproofread, and step 10 reads it.
 
-``accept all`` holds back the edits with a warning (``language.number_warning``): the owner
-decides those one by one.
+An edit is decided in its group (``language.edit_group``: a mistake or a rewording, by its
+kind): the Proofreading tab accepts the mistakes in bulk and rejects the rewordings in bulk
+(``FixStore.accept`` / ``reject`` with a ``group``). A bulk accept holds back the edits with a
+warning (``language.number_warning``): the owner decides those one by one.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ from page_engine.fixes.fixes_file import (
 from page_engine.fixes.language import (
     EDIT_KEYS,
     Span,
+    edit_group,
     page_check,
     pending,
     sentence_prints,
@@ -180,6 +183,9 @@ class LanguageEdits(Proposals):
     def held_back(self, waiting: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         """The edits with a warning: decided one by one."""
         return [edit for edit in waiting if edit.get("warning")]
+
+    def group_of(self, proposal: Mapping[str, Any]) -> str | None:
+        return edit_group(proposal)
 
     def open(self, files: PageFiles, wiki: Wiki, payload: dict[str, Any],
              page_id: str) -> Decision:

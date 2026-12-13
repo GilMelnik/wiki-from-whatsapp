@@ -1,5 +1,6 @@
 """The owner's decisions on proposals: accept, reject, undo the last accept (task 98, part D;
-task 106). The Outline tool of the review site calls these; no model is called.
+task 106). The review site calls these (the Outline tool for the fixes, the Proofreading tool
+for the language edits, task 107); no model is called.
 
 There are two kinds of proposal, decided by ONE store (``FixStore``): the FIXES the update
 call proposed (``CONTENT``, this module) and the LANGUAGE EDITS step 10 proposed
@@ -35,7 +36,9 @@ edited copy, the fixes file) and works on the files as they are then. For fixes:
   proposed.
 
 ``fix_ids`` ``None``: every still-proposed proposal of the page (a kind may hold some back:
-language edits with a warning are decided one by one, ``Proposals.held_back``). ``digest``: the
+language edits with a warning are decided one by one, ``Proposals.held_back``), or with
+``group`` every still-proposed one of that group (``Proposals.group_of``: the language edits'
+mistakes or rewordings, task 107; fixes have no group). ``digest``: the
 page's ``page_digest`` as the owner's screen showed it; a decision whose page or proposals
 changed since is refused, so a decision made on an old screen is never applied to a changed
 page. ``FixRefused`` (nothing written) says in English why a decision cannot be made (its base,
@@ -127,6 +130,10 @@ class Proposals:
         """The still-proposed proposals "accept all" leaves for the owner (none)."""
         return []
 
+    def group_of(self, proposal: Mapping[str, Any]) -> str | None:
+        """The group a proposal is decided in, in bulk (none)."""
+        return None
+
     def open(self, files: PageFiles, wiki: Wiki, payload: dict[str, Any],
              page_id: str) -> Decision:
         """The page as it stands, to take proposals on (``FixRefused``: it has no text)."""
@@ -211,19 +218,29 @@ class FixStore:
         """The files a decision may write, each locked while it is made."""
         return (self.files.pages.original, self.files.pages.edited, self.path)
 
+    def _waiting(self, payload: Mapping[str, Any], page_id: str,
+                 group: str | None) -> list[dict[str, Any]]:
+        """The page's still-proposed proposals (of ``group`` when one is named)."""
+        return [proposal for proposal in page_proposals(payload, page_id, self.kind.name)
+                if proposal["status"] == PROPOSED
+                and (group is None or self.kind.group_of(proposal) == group)]
+
     def _chosen(self, payload: dict[str, Any], page_id: str, fix_ids: Sequence[str] | None,
-                held: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
+                held: Sequence[dict[str, Any]] = (), group: str | None = None
+                ) -> list[dict[str, Any]]:
         kind = self.kind
         fixes = page_proposals(payload, page_id, kind.name)
         if not fixes:
             raise FixRefused(f"The page {page_id} has no {kind.plural}.")
         if fix_ids is None:
             kept = {fix["id"] for fix in held}
-            waiting = [fix for fix in fixes if fix["status"] == PROPOSED and fix["id"] not in kept]
+            waiting = [fix for fix in self._waiting(payload, page_id, group)
+                       if fix["id"] not in kept]
             if not waiting:
-                raise FixRefused(f"No {kind.one} of the page {page_id} waits for a decision"
-                                 + (" (those with a warning are decided one by one)."
-                                    if held else "."))
+                named = f" ({group})" if group else ""
+                raise FixRefused(f"No {kind.one}{named} of the page {page_id} waits for a "
+                                 "decision" + (" (those with a warning are decided one by one)."
+                                               if held else "."))
             return waiting
         by_id = {fix["id"]: fix for fix in fixes}
         unknown = [fix_id for fix_id in fix_ids if fix_id not in by_id]
@@ -242,7 +259,7 @@ class FixStore:
                              "screen was loaded: look at them again.")
 
     def accept(self, page_id: str, fix_ids: Sequence[str] | None = None,
-               digest: str | None = None) -> dict[str, Any]:
+               digest: str | None = None, group: str | None = None) -> dict[str, Any]:
         """Accept proposals (see the module docstring); returns ``{accepted, refused:
         {id: why}, accept: the accept's id or None, finished}`` (language edits: and ``left``,
         the ids "accept all" held back)."""
@@ -251,10 +268,8 @@ class FixStore:
             wiki = self.files.load()
             payload = read_fixes(self.path)
             self._check(wiki, payload, page_id, digest)
-            waiting = [proposal for proposal in page_proposals(payload, page_id, kind.name)
-                       if proposal["status"] == PROPOSED]
-            held = kind.held_back(waiting) if fix_ids is None else []
-            chosen = self._chosen(payload, page_id, fix_ids, held)
+            held = kind.held_back(self._waiting(payload, page_id, group)) if fix_ids is None else []
+            chosen = self._chosen(payload, page_id, fix_ids, held, group)
             left = {"left": [proposal["id"] for proposal in held]} if kind.name != FIXES else {}
             decision = kind.open(self.files, wiki, payload, page_id)
             accepted, refused = [], {}
@@ -284,13 +299,13 @@ class FixStore:
         return {"accepted": ids, "refused": refused, "accept": entry["id"], **finished, **left}
 
     def reject(self, page_id: str, fix_ids: Sequence[str] | None = None,
-               digest: str | None = None) -> dict[str, Any]:
+               digest: str | None = None, group: str | None = None) -> dict[str, Any]:
         """Reject proposals (see the module docstring); returns ``{rejected, finished}``."""
         with file_locks(*self.locked):
             wiki = self.files.load()
             payload = read_fixes(self.path)
             self._check(wiki, payload, page_id, digest)
-            chosen = self._chosen(payload, page_id, fix_ids)
+            chosen = self._chosen(payload, page_id, fix_ids, group=group)
             now = utc_now_z()
             for fix in chosen:
                 fix.update(status=REJECTED, decided_at=now)

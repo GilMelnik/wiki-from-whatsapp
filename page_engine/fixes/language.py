@@ -31,7 +31,7 @@ refused, with its reason, when one of these fails (the reasons are the keys of a
 An edit that keeps the numbers and month names but changes their ORDER is not refused: it may
 be a harmless change of word order, or it may tie a number to the wrong thing, which only a
 reader can tell. It carries a ``warning`` (``number_warning``: the numbers in their old and new
-order) and is decided one by one, never by "accept all".
+order) and is decided one by one, never by a bulk accept ("Accept all mistakes").
 
 A run keeps the edits of the answer that pass, in the model's order, one after another on the
 body (``kept_edits``, ``page_engine.model.edits.RunningBody``: a kept edit never touches the
@@ -65,6 +65,11 @@ from utils.config import section
 from utils.reconcile import fingerprint
 
 PROOFREAD_CONFIG = section("proofread")
+# The two groups the owner decides the edits in (task 107): MISTAKES, the kinds listed in
+# ``proofread.mistake_kinds``, accepted in bulk after a skim; REWORDINGS, every other kind
+# (also one this code does not know), decided one by one or rejected in bulk.
+MISTAKE, REWORDING = "mistake", "rewording"
+GROUPS = (MISTAKE, REWORDING)
 MALFORMED, NO_CHANGE, NOT_UNIQUE = "malformed", "no_change", "not_unique"
 FIXED_CHANGED, NUMBER_CHANGED, OVERLAP = "fixed_changed", "number_changed", "overlap"
 FROZEN, NEW_PROBLEMS = "frozen", "new_problems"
@@ -73,7 +78,7 @@ _FIXED = re.compile(r"\[\^[^\]]+\]|\[\[[^|\]]+(?:\||\]\])|\d+")
 _WORD = re.compile(r"[א-ת]+")
 Span = tuple[int, int]
 
-# Why an edit cannot be accepted, in English (the Outline shows it).
+# Why an edit cannot be accepted, in English (the Proofreading tab shows it).
 REASON_TEXTS = {
     MALFORMED: "It is not a whole edit (its old and new text, kind and reason).",
     NO_CHANGE: "It changes nothing.",
@@ -99,6 +104,13 @@ def _number_values() -> dict[str, str]:
 
 _VALUES = _number_values()
 _PREFIXES = frozenset(PROOFREAD_CONFIG["number_prefixes"])
+_MISTAKE_KINDS = frozenset(PROOFREAD_CONFIG["mistake_kinds"])
+
+
+def edit_group(edit: Mapping[str, Any]) -> str:
+    """The group of a language edit by its ``kind``: ``MISTAKE`` or ``REWORDING`` (the one
+    place that decides it; the review site is sent the group with each edit)."""
+    return MISTAKE if edit.get("kind") in _MISTAKE_KINDS else REWORDING
 
 
 @dataclass(frozen=True)
