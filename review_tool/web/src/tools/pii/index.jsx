@@ -5,6 +5,7 @@ import {
   Layout,
   Pager,
   PanelState,
+  UpdateFilter,
   usePagedSelection,
   useResource,
   useShortcuts,
@@ -20,8 +21,10 @@ import { DECISION_TOASTS, PAGE_SIZE, sectionOf, toggleMark } from "./review.js";
 // per claim, hide the details (the removal stays) or show them (they go back into the claim).
 // The list holds the claims in sections (to decide, hidden, shown); the main column the claim with each removed detail in
 // place, whose contact it is and the chat message it came from; the side column the decision.
-// A decision is saved at once and the next claim to decide is shown; "u" undoes. Everything
-// follows the files on disk: a step-3 re-run, or step 4 finding contacts, shows up live.
+// A decision is saved at once and the next claim to decide is shown; "u" undoes. "Changed by the
+// last update" keeps only the claims that rest on a message the last update brought (a badge
+// marks them in every list); the next claim to decide is then one of them. Everything follows
+// the files on disk: a step-3 re-run, or step 4 finding contacts, shows up live.
 
 const ID = "pii";
 const api = createApi(ID);
@@ -34,17 +37,21 @@ function PiiTool({ tool }) {
   const toast = useToast();
   const [selectedId, setSelectedId] = useStoredState(ID, "selected", null);
   const [offset, setOffset] = useState(0);
+  // Only the claims of the last update.
+  const [updated, setUpdated] = useStoredState(ID, "updated", false);
   const [choice, setChoice] = useState({ claimId: null, marks: [] });
   const [lastDecided, setLastDecided] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  const list = useResource(() => api.get("/claims", { offset, limit: PAGE_SIZE }), [offset], {
+  const view = updated ? { updated: "true" } : {};
+  const list = useResource(() => api.get("/claims", { offset, limit: PAGE_SIZE, ...view }), [offset, updated], {
     watch: tool.reads,
     keepPrevious: true,
   });
-  const detail = useResource(() => (selectedId ? api.get(claimPath(selectedId)) : null), [selectedId], {
+  const detail = useResource(() => (selectedId ? api.get(claimPath(selectedId), view) : null), [selectedId, updated], {
     watch: [...tool.reads, ...CONTEXT_KEYS],
   });
+  const summary = useResource(() => api.get("/summary"), [], { watch: tool.reads });
 
   const claim = detail.data?.claim;
   const queue = detail.data?.queue;
@@ -57,7 +64,7 @@ function PiiTool({ tool }) {
     selectedKey: selectedId,
     onSelect: setSelectedId,
     position: queue?.position,
-    lost: detail.error?.status === 404,
+    lost: detail.error?.status === 404 || (updated && queue?.position === null),
     offset,
     setOffset,
     pageSize: PAGE_SIZE,
@@ -86,7 +93,7 @@ function PiiTool({ tool }) {
     if (saving || claim?.status !== "pending") return;
     if (decision === "restore" && !claim.marks_match) return;
     const restore = decision === "restore" && chosen.length > 0 ? chosen : null;
-    save(`${claimPath(claim.claim_id)}/decision`, { decision, restore }, (result) => {
+    save(`${claimPath(claim.claim_id)}/decision`, { decision, restore, updated }, (result) => {
       setLastDecided(claim.claim_id);
       if (result.next_id === claim.claim_id) detail.reload();
       else setSelectedId(result.next_id);
@@ -118,7 +125,7 @@ function PiiTool({ tool }) {
       error={list.error}
       hasData={Boolean(list.data)}
       onRetry={list.reload}
-      empty={list.data?.total === 0}
+      empty={list.data?.total === 0 && !updated}
       emptyText="Step 3 removed no phone number or e-mail address from any claim."
     >
       <ItemList
@@ -129,7 +136,20 @@ function PiiTool({ tool }) {
         total={list.data?.total}
         prevKey={queue?.prev_id}
         nextKey={queue?.next_id}
-        header={<Pager offset={offset} limit={PAGE_SIZE} total={list.data?.total ?? 0} onChange={goToPage} />}
+        header={
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <UpdateFilter
+              checked={updated}
+              onChange={(next) => {
+                setUpdated(next);
+                goToPage(0);
+              }}
+              lastUpdate={summary.data?.last_update}
+              count={summary.data?.updated}
+            />
+            <Pager offset={offset} limit={PAGE_SIZE} total={list.data?.total ?? 0} onChange={goToPage} />
+          </span>
+        }
         sectionOf={sectionOf}
         renderItem={(item) => <ClaimRow claim={item} />}
       />

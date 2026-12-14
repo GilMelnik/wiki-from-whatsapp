@@ -1,5 +1,5 @@
 // Pure helpers of the conversations tool (tested in node).
-import { formatCount, formatMonth, formatSpan, streamRows, threadEdges } from "@shell";
+import { countText, formatCount, formatMonth, formatSpan, streamRows, threadEdges } from "@shell";
 
 export const TOOL_ID = "threads";
 export const THREADS_KEY = "threads";
@@ -9,7 +9,7 @@ export const SORTS = [
   { value: "time", label: "Time" },
   { value: "size", label: "Largest first" },
 ];
-export const DEFAULT_SEARCH = { q: "", sort: "time", knowledge: "all" };
+export const DEFAULT_SEARCH = { q: "", sort: "time", knowledge: "all", updated: false };
 // The list filter on the knowledge label (the server's `knowledge` parameter), with the
 // count of `GET /knowledge` it shows, if any.
 export const KNOWLEDGE_FILTERS = [
@@ -110,9 +110,16 @@ export function mergeCandidates(blocks, currentId) {
 }
 
 /** The list request: the search as stored (an older stored search has no knowledge filter),
- * and the conversations labelled since it was chosen (`keep`: they stay in the list). */
+ * "Changed by the last update" when chosen, and the conversations labelled since it was chosen
+ * (`keep`: they stay in the list). */
 export function listParams(search, keep = []) {
-  return { q: search.q, sort: search.sort, knowledge: search.knowledge ?? "all", keep };
+  return { q: search.q, sort: search.sort, knowledge: search.knowledge ?? "all", ...(search.updated ? { updated: "true" } : {}), keep };
+}
+
+/** A row's badges of the last update (the server's `update`): a new conversation, or an older
+ * one that grew, with how many of its messages are new. */
+export function updateLabels(row) {
+  return { new: "New", new_messages: row.update_count ? countText(row.update_count, "new message") : "New messages" };
 }
 
 /** The filter's options, with their counts from `GET /knowledge` once known. */
@@ -125,6 +132,7 @@ export function knowledgeFilterOptions(state) {
 
 /** What the list says when nothing matches. */
 export function emptyListText(search) {
+  if (search.updated) return "No conversation that matches holds a message of the last update.";
   const filter = KNOWLEDGE_FILTERS.find((option) => option.value === (search.knowledge ?? "all"));
   if (search.q) return `No message or sender contains “${search.q}”${filter.value === "all" ? "" : ` among “${filter.label}”`}.`;
   return EMPTY_FILTER_TEXT[filter.value] ?? `No conversation is marked “${filter.label}”.`;

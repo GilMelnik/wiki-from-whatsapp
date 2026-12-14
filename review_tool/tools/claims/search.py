@@ -7,6 +7,11 @@ the order given, the claims the repair dropped too; the ids no claim has are lis
 ``missing``. Any other query searches the claim records' text and entity names the way the
 Plan tool's claim lists do (``assignment_views.claim_matches``), one page at a time, in the
 claims file's order.
+
+"Changed by the last update" (``updated``): the claims that rest on a message the last update
+brought (``update_run.last_update``), narrowed by a text query when there is one (an empty
+query then lists them all); a search by short ids is not narrowed. Every item says whether it
+is such a claim (``update``: ``["new"]`` or ``[]``).
 """
 
 from __future__ import annotations
@@ -19,11 +24,13 @@ from review_tool.tools.plan.conversation import ClaimConversation
 from review_tool.tools.plan.store import ItemNotFound
 from review_tool.tools.plan.views import claim_summary
 from step_3_extract.short_ids import SHORT_ID_HASH_CHARS, SHORT_ID_PREFIX
+from update_run.last_update import LatestUpdate
 
 # What separates the ids of a pasted list, and what may wrap one id.
 _SEPARATORS = re.compile(r"[\s,;]+")
 _WRAPPING = "\"'`()[]{}<>.:"
 _HASH = re.compile(f"(?:{re.escape(SHORT_ID_PREFIX)})?([0-9a-f]{{{SHORT_ID_HASH_CHARS}}})")
+NEW = "new"
 
 
 def short_ids_in(query: str) -> list[str] | None:
@@ -38,8 +45,17 @@ def short_ids_in(query: str) -> list[str] | None:
     return list(dict.fromkeys(SHORT_ID_PREFIX + match.group(1) for match in matches))
 
 
-def search(claims: ClaimConversation, query: str, offset: int, limit: int) -> dict[str, Any]:
-    """The answer of ``GET /api/claims/search`` (see ``review_tool.tools.claims.tool``)."""
+def _of_update(claims: ClaimConversation, update: LatestUpdate, claim_id: str) -> list[str]:
+    """``["new"]`` when the claim rests on a message the last update brought, else ``[]``."""
+
+    raw = claims.store.raw_claims.get(claim_id) or {}
+    return [NEW] if update.brought(raw.get("supporting_message_ids") or []) else []
+
+
+def search(claims: ClaimConversation, query: str, offset: int, limit: int,
+           update: LatestUpdate = LatestUpdate(), updated: bool = False) -> dict[str, Any]:
+    """The answer of ``GET /api/claims/search`` (see ``review_tool.tools.claims.tool``):
+    ``updated`` lists only the claims of the last update ``update``."""
 
     query = query.strip()
     wanted = short_ids_in(query)
@@ -47,14 +63,18 @@ def search(claims: ClaimConversation, query: str, offset: int, limit: int) -> di
         items, missing = [], []
         for short_id in wanted:
             try:
-                items.append(claims.found(short_id)[1])
+                record, row = claims.found(short_id)
+                items.append({**row, "update": _of_update(claims, update, record["claim_id"])})
             except ItemNotFound:
                 missing.append(short_id)
         return {"query": query, "by_id": True, "items": items, "missing": missing,
-                "total": len(items), "offset": 0, "limit": len(items)}
+                "total": len(items), "offset": 0, "limit": len(items), "updated": updated}
     needle = query.casefold()
-    found = [short_id for short_id, record in (claims.store.claims or {}).items()
-             if needle and claim_matches(claim_summary(record), needle)]
-    return {"query": query, "by_id": False,
-            "items": [claims.row(short_id) for short_id in found[offset:offset + limit]],
-            "missing": [], "total": len(found), "offset": offset, "limit": limit}
+    records = claims.store.claims or {}
+    found = [short_id for short_id, record in records.items()
+             if (needle or updated) and (not needle or claim_matches(claim_summary(record), needle))
+             and (not updated or _of_update(claims, update, record["claim_id"]))]
+    items = [{**claims.row(short_id), "update": _of_update(claims, update, records[short_id]["claim_id"])}
+             for short_id in found[offset:offset + limit]]
+    return {"query": query, "by_id": False, "items": items, "missing": [], "total": len(found),
+            "offset": offset, "limit": limit, "updated": updated}

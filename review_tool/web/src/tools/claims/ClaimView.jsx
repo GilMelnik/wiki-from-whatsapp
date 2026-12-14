@@ -1,11 +1,13 @@
-import { Bidi, ClaimChange, ClaimFacts, ConversationPart, Ltr, PanelState, Placement, Siblings, stanceOf } from "@shell";
+import { Bidi, ClaimChange, ClaimFacts, ConversationPart, Ltr, PanelState, Placement, Siblings, stanceOf, UpdateBadges } from "@shell";
+import { UPDATE_BADGES } from "./claims.js";
 
 // The chosen claim in its conversation, read only: what the Plan tool's claim dialog shows
 // (the shell's ClaimConversation.jsx) without its correction form; on opening, the view scrolls
 // to the first message the claim rests on. A click on another claim of the conversation opens
 // it here (`onOpen`).
 
-/** One result of the search: its text, short id, stance and where it is now. */
+/** One result of the search: its text, short id, stance, where it is now, and whether the last
+ * update brought it. */
 export function ResultRow({ row, overview }) {
   const stance = stanceOf(row.stance);
   return (
@@ -15,6 +17,7 @@ export function ResultRow({ row, overview }) {
         <Ltr>{row.short_id}</Ltr>
         <span className={`badge ${stance.badge}`}>{stance.label}</span>
         <Placement row={row} overview={overview} />
+        <UpdateBadges item={row} labels={UPDATE_BADGES} />
       </span>
     </span>
   );

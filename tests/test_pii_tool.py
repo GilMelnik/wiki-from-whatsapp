@@ -69,7 +69,8 @@ class PiiSetup:
 
     def new_client(self) -> TestClient:
         """A fresh tool (new store handle) on the same files, as after a server restart."""
-        tool = PiiTool(self.graph, lock_timeout=SHORT_LOCK_TIMEOUT)
+        tool = PiiTool(self.graph, update_state=self.root / "update_state.json",
+                       lock_timeout=SHORT_LOCK_TIMEOUT)
         app = build_app(self.original.parent, specs=(tool.spec,), graph=self.graph)
         return TestClient(app, base_url=BASE_URL)
 
@@ -135,6 +136,8 @@ def test_summary_counts_the_review(pii: PiiSetup) -> None:
         "claims_count": 4,
         "review": {"pending": 3, "accepted": 0, "restored": 0, "partial": 0, "total": 3},
         "pending_by_type": {"email": 2, "phone": 2},
+        "last_update": None,
+        "updated": 0,
     }
 
 
@@ -154,6 +157,7 @@ def test_list_is_in_sections_and_paged(pii: PiiSetup) -> None:
         "text": f"חייגו {REDACTION_MARK} או כתבו אל {REDACTION_MARK}.",
         "status": "accepted",
         "redaction_counts": {"email": 1, "phone": 1},
+        "update": [],
     }
     assert pii.client.get("/api/pii/claims", params={"limit": 0}).status_code == 422
 

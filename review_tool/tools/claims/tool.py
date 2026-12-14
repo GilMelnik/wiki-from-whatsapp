@@ -7,11 +7,17 @@ writes a file. The claims are read through the Plan tool's store and the convers
 the Conversations tool's, both shared with those tools (``review_tool.toolset``), so nothing is
 loaded twice. Endpoints, under ``/api/claims``:
 
-- ``GET /search?q=&offset=&limit=``  ``{query, by_id, items, missing, total, offset, limit}``
-  (``search``): ``by_id`` when the query is nothing but short ids; then ``items`` are those
-  claims in the order given (a claim the repair dropped too, ``repair_dropped``) and
-  ``missing`` the ids no claim has; else ``items`` is one page of the claims whose text, entity
-  names or short id hold the query. An item is a claim row as the Plan tool's lists show it.
+- ``GET /search?q=&offset=&limit=&updated=``  ``{query, by_id, items, missing, total, offset,
+  limit, updated}`` (``search``): ``by_id`` when the query is nothing but short ids; then
+  ``items`` are those claims in the order given (a claim the repair dropped too,
+  ``repair_dropped``) and ``missing`` the ids no claim has; else ``items`` is one page of the
+  claims whose text, entity names or short id hold the query (with ``updated``: only the
+  claims of the last update, all of them when the query is empty). An item is a claim row as
+  the Plan tool's lists show it, plus ``update`` (``["new"]``: it rests on a message the last
+  update brought; else ``[]``).
+- ``GET /summary``  ``{last_update: {chat_until} | null}``: the update "Changed by the last
+  update" means (``update_run.last_update``; the driver's state is watched, so a new update
+  shows without a restart).
 - ``GET /claims/{short_id}/conversation``  the Plan tool's claim dialog answer
   (``review_tool.tools.plan.conversation``): the claim, where it is now, its conversation, the
   other claims of that conversation; an unknown short id -> 404.
@@ -23,6 +29,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from functools import partial
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Query
 
 from review_tool.registry import ToolSpec
@@ -32,6 +41,8 @@ from review_tool.tools.plan.assignment_views import REVIEW_CONFIG
 from review_tool.tools.plan.conversation import ClaimConversation
 from review_tool.tools.plan.store import ItemNotFound, PlanStore
 from review_tool.tools.threads.store import ThreadsStore
+from update_run.last_update import LatestUpdate, latest_update
+from utils.paths import UPDATE_STATE_PATH
 
 
 class ClaimsTool:
@@ -41,11 +52,16 @@ class ClaimsTool:
     # conversations. The assignments (optional, step 7) are watched by the page itself.
     READS = ("claims", "entities", "plan", "threads")
 
-    def __init__(self, plan: StoreHandle[PlanStore], threads: StoreHandle[ThreadsStore]) -> None:
-        """``plan`` and ``threads``: the Plan and the Conversations tools' store handles."""
+    def __init__(self, plan: StoreHandle[PlanStore], threads: StoreHandle[ThreadsStore],
+                 update_state: Path = UPDATE_STATE_PATH) -> None:
+        """``plan`` and ``threads``: the Plan and the Conversations tools' store handles;
+        ``update_state``: the update driver's state (what the last update brought)."""
         self._plan = plan
         self._threads = threads
+        self._update: StoreHandle[LatestUpdate] = StoreHandle(
+            partial(latest_update, update_state), (update_state,))
         router = APIRouter()
+        router.add_api_route("/summary", self.summary, methods=["GET"])
         router.add_api_route("/search", self.search, methods=["GET"])
         router.add_api_route("/claims/{short_id}/conversation", self.conversation, methods=["GET"])
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router, reads=self.READS)
@@ -53,14 +69,18 @@ class ClaimsTool:
     def _claims(self) -> ClaimConversation:
         return ClaimConversation(self._plan.get(), self._threads)
 
+    def summary(self) -> dict[str, Any]:
+        return {"last_update": self._update.get().summary()}
+
     def search(
         self,
         q: str = "",
         offset: int = Query(0, ge=0),
         limit: int = Query(REVIEW_CONFIG["claims_page_size"], ge=1,
                            le=REVIEW_CONFIG["max_claims_page_size"]),
+        updated: bool = False,
     ) -> dict[str, Any]:
-        return search(self._claims(), q, offset, limit)
+        return search(self._claims(), q, offset, limit, self._update.get(), updated)
 
     def conversation(self, short_id: str) -> dict[str, Any]:
         try:

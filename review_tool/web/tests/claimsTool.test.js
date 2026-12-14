@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressOf, EMPTY_ADDRESS, missingText, PAGE_SIZE, readAddress, resultText, searchParams, showsList, shownClaim } from "../src/tools/claims/claims.js";
+import { addressOf, EMPTY_ADDRESS, missingText, PAGE_SIZE, readAddress, resultText, searchParams, showsList, shownClaim, UPDATE_BADGES } from "../src/tools/claims/claims.js";
+import { updateBadges } from "@shell";
 
 // Synthetic answers in the shape GET /api/claims/search gives (only what the helpers read).
 const row = (shortId) => ({ short_id: shortId, claim_text: "טענה לדוגמה", stance: "positive" });
@@ -60,4 +61,12 @@ test("the note on ids no claim has", () => {
   assert.equal(missingText(undefined), null);
   assert.equal(missingText(["g-00000000"]), "No claim has the id g-00000000: mistyped, or no longer in the claims file.");
   assert.equal(missingText(["g-1", "g-2"]), "No claim has the ids g-1, g-2: mistyped, or no longer in the claims file.");
+});
+
+test("the claims of the last update: the request, the words and the badge", () => {
+  assert.deepEqual(searchParams("", 0, true), { q: "", offset: "0", limit: String(PAGE_SIZE), updated: "true" });
+  assert.equal(resultText({ query: "", updated: true, total: 445 }), "445 claims of the last update");
+  assert.equal(resultText({ query: "", updated: true, total: 0 }), "No claim of the last update");
+  assert.equal(resultText({ query: "", updated: false, total: 0 }), "");
+  assert.deepEqual(updateBadges({ update: ["new"] }, UPDATE_BADGES).map((badge) => badge.label), ["New"]);
 });
