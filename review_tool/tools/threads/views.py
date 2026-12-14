@@ -175,10 +175,12 @@ class ThreadViews:
             "size": len(thread["messages"]),
             "people": thread["num_unique_senders"],
             "partial": messages is not None,
-            "messages": [self._message(m) for m in (thread["messages"] if messages is None else messages)],
+            "messages": [self.message(m) for m in (thread["messages"] if messages is None else messages)],
         }
 
-    def _message(self, message: dict[str, Any]) -> dict[str, Any]:
+    def message(self, message: dict[str, Any]) -> dict[str, Any]:
+        """One message of the chat as the views show it (with its place, conversation and the
+        message it replies to)."""
         chat = self.chat
         wa_id = message["id"]
         out = {

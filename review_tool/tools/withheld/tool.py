@@ -6,8 +6,12 @@ least two different members back it (``withhold`` in ``config.json``). The same-
 making the same complaint. Here the owner sees what the check released, before the pages are
 written, and can keep any of those claims withheld; goes through the claims that stay withheld
 and releases any of them by hand (one decision per claim); and sees and undoes their own
-releases. Nothing here calls a model, and no person is ever shown: only how many back a claim.
-Endpoints, under ``/api/withheld``:
+releases. Nothing here calls a model. Until 2026-12-14 no person was shown, only how many back a
+claim; since the owner asked that day to see the supports on this page ("On the withheld tab
+main panel, I want to see the supports"), each claim card shows the chat messages that support
+or dispute it, with their senders exactly as the Conversations tab shows them, and the
+reactions as emoji and count (no reactor is named, no phone number, no other field of the
+audit; ``supports``). Endpoints, under ``/api/withheld``:
 
 - ``GET  /summary``                   counts (withheld by the rule, released by the check,
   released by you, still withheld, kept, groups, ``updated``: the claims the last update
@@ -31,6 +35,13 @@ Endpoints, under ``/api/withheld``:
   names (the one the fewest claims name) and ``filed_under_claims`` how many claims name that
   entity; ``published_siblings`` is how many claims that are not withheld rest on a message
   this claim rests on (above zero: the claim is one piece of a message the wiki tells in part)
+- ``GET  /supports?ids=``             ``{short_id: supports}`` for the claims named (the cards
+  the main panel shows; ``supports.ClaimSupports.view``: the supporting and opposing messages
+  with their reactions, the line that makes up the card's numbers, the messages no
+  conversation holds now); an unknown short id is left out
+- ``GET  /claims/{short_id}/around``  the claim's conversation around its messages
+  (``supports.ClaimSupports.around``, ``review.withheld.context_messages`` before and after) ->
+  404 for an unknown short id
 - ``POST /claims/{short_id}/keep``    ``{keep}`` -> ``{summary}``: set or take away the "keep
   withheld" mark (setting it takes a hand release away)
 - ``POST /claims/{short_id}/release`` ``{release}`` -> ``{summary}``: release the claim by hand,
@@ -50,7 +61,10 @@ claim, but one person made them all). An unknown short id -> 404; marking a clai
 409; the marks file locked by another writer -> 423.
 
 The page follows its files without a restart: the claims, entities and answers, the audit,
-step 5's record of runs and the update driver's state are watched (``StoreHandle``).
+step 5's record of runs and the update driver's state are watched (``StoreHandle``); the
+conversations are read through the Conversations tool's store (shared, it follows its own
+files). ``/summary`` also gives ``config``: ``{supports_shown, chat_cut}`` (how many supporting
+messages a card shows before "N more"; how long a chat around is before its middle is cut).
 """
 
 from __future__ import annotations
@@ -59,7 +73,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from review_tool.artifacts import ArtifactGraph
@@ -67,10 +81,18 @@ from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.withheld.overview import ClaimsData, WithheldView
 from review_tool.tools.claims.search import short_ids_in
+from review_tool.tools.threads.gold_windows import GoldWindows
+from review_tool.tools.threads.store import OldFormat, ThreadsStore
+from review_tool.tools.threads.views import ThreadViews
+from review_tool.tools.threads.tool import threads_handle
 from review_tool.tools.withheld.store import MarksTable
+from review_tool.tools.withheld.supports import ClaimSupports
 from step_5_same_complaint.withhold import withholds
 from update_run.last_update import LatestUpdate, latest_update
+from utils.config import section
 from utils.paths import AUDIT_PATH, SAME_COMPLAINT_CHANGES_PATH, UPDATE_STATE_PATH
+
+CARD_CONFIG = section("review")["withheld"]
 
 CLAIMS_KEY = "claims"
 ENTITIES_KEY = "entities"
@@ -95,7 +117,11 @@ class WithheldTool:
     def __init__(self, graph: ArtifactGraph, *, audit: Path = AUDIT_PATH,
                  changes: Path = SAME_COMPLAINT_CHANGES_PATH,
                  update_state: Path = UPDATE_STATE_PATH,
+                 threads: StoreHandle[ThreadsStore] | None = None,
                  lock_timeout: float | None = None) -> None:
+        """``threads``: the Conversations tool's store handle, shared so the conversations are
+        held once (``None``: a handle of its own over ``graph``'s files)."""
+        self._threads = threads or threads_handle(graph, GoldWindows.from_config())
         marks = graph.node(MARKS_KEY).original
         self._marks: StoreHandle[MarksTable] = StoreHandle(
             partial(MarksTable, marks), (marks,), lock_timeout=lock_timeout
@@ -111,6 +137,8 @@ class WithheldTool:
         router.add_api_route("/summary", self.summary, methods=["GET"])
         router.add_api_route("/released", self.released, methods=["GET"])
         router.add_api_route("/withheld", self.withheld, methods=["GET"])
+        router.add_api_route("/supports", self.supports, methods=["GET"])
+        router.add_api_route("/claims/{short_id}/around", self.around, methods=["GET"])
         router.add_api_route("/claims/{short_id}/keep", self.keep, methods=["POST"])
         router.add_api_route("/claims/{short_id}/release", self.release, methods=["POST"])
         self.spec = ToolSpec(
@@ -121,7 +149,33 @@ class WithheldTool:
         return WithheldView(self._data.get(), self._marks.get().marks, self._update.get())
 
     def summary(self) -> dict[str, Any]:
-        return self._view().summary()
+        return {**self._view().summary(),
+                "config": {key: CARD_CONFIG[key] for key in ("supports_shown", "chat_cut")}}
+
+    def _views(self) -> ThreadViews | None:
+        """The conversations' views, ``None`` when there are none to show (no file yet, or a
+        file of the old format)."""
+        try:
+            return self._threads.get().views
+        except (FileNotFoundError, OldFormat):
+            return None
+
+    def _supports(self, short_id: str) -> ClaimSupports:
+        data = self._data.get()
+        record = next((r for r in data.records if r["short_id"] == short_id), None)
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"No claim {short_id} (any more); reload the page.")
+        return ClaimSupports(data.audit.get(record["claim_id"]) or {}, self._views())
+
+    def supports(self, ids: list[str] = Query([])) -> dict[str, Any]:
+        data = self._data.get()
+        known = {r["short_id"]: r["claim_id"] for r in data.records}
+        views = self._views()
+        return {short_id: ClaimSupports(data.audit.get(known[short_id]) or {}, views).view(short_id)
+                for short_id in dict.fromkeys(ids) if short_id in known}
+
+    def around(self, short_id: str) -> dict[str, Any]:
+        return self._supports(short_id).around(CARD_CONFIG["context_messages"])
 
     def released(self) -> dict[str, Any]:
         view = self._view()

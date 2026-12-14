@@ -6,7 +6,10 @@ records and the check's answers.
 on the real files), loaded once per change of its files. ``WithheldView`` applies the owner's
 marks ("keep withheld", "released") to it per request (``step_5_same_complaint.release.Check``,
 whose ``withheld`` is what every step and page treats as withheld now), so a mark shows at once.
-The backers are identities: they stay in memory here, only their counts are served.
+The backers are identities: they stay in memory here, only their counts are served. The audit
+records are kept too, for what supports a claim (``supports``): from them only the messages are
+shown, with their senders as the Conversations tab shows them (the owner's request of
+2026-12-14), never an audit field or a reactor's name.
 
 A claim the rule withholds is filed under the most specific thing it names: of its entities, the
 one the fewest claims of the whole chat name. The page lists the claims by that entity, the most
@@ -68,8 +71,8 @@ WHY = (KEPT, WAITING, UNUSABLE, SHORT, SAME_PERSON, "unmatched", "alone")
 
 
 class ClaimsData:
-    """The claim records, their backers, the check's stored answers, what they release without
-    the owner's marks (``state``) and step 5's record of runs (``record``)."""
+    """The claim records, their backers and audit records, the check's stored answers, what they
+    release without the owner's marks (``state``) and step 5's record of runs (``record``)."""
 
     def __init__(self, claims: ArtifactNode, entities: ArtifactNode, audit: Path,
                  answers: Path, changes: Path) -> None:
@@ -77,6 +80,9 @@ class ClaimsData:
                                same_complaint=answers)
         self.records: list[Record] = load_claim_records(sources)
         self.backers = claim_backers(self.records, audit)
+        # Who backed or disputed each claim (private: only what the supports show leaves it).
+        self.audit: dict[str, dict[str, Any]] = {
+            entry["claim_id"]: entry for entry in read_json_file(audit).get("audit") or []}
         # The messages each claim rests on, in the order of its conversation.
         self.message_ids: dict[str, list[str]] = {
             claim["claim_id"]: list(claim.get("supporting_message_ids") or [])

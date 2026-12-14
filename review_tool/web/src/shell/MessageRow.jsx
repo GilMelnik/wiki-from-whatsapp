@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { formatDateTime, formatMoment } from "./format.js";
 import { Bidi, Ltr } from "./text.jsx";
 
@@ -16,6 +17,9 @@ export function ThreadTag({ info, threadId, className = "" }) {
     </span>
   );
 }
+
+// A text longer than this is clipped to a few lines when the row asks (`clamp`).
+const CLAMP_CHARS = 240;
 
 /** A labelled line across the stream; `tone` is a text colour class. */
 export function Divider({ tone = "text-slate-500", children, id }) {
@@ -88,9 +92,13 @@ function ReplyLink({ reply, own, colors, onJump }) {
  * conversation chip before the time (timeline); `highlight`: a search to mark; `marked`: a
  * lasting mark with the words of `markedLabel` (a link named this message, e.g. a claim rests
  * on it). A message the last update brought (`in_last_update`, from the server) says "New".
+ * Optional: `clamp` (a long text shows its first lines, with "more"), `reactions` (what to show
+ * in place of the plain line of reaction emojis, e.g. chips with counts).
  */
-export function MessageRow({ message, info, colors, selected, onToggle, outside, showTag, highlight, onJump, marked, markedLabel }) {
+export function MessageRow({ message, info, colors, selected, onToggle, outside, showTag, highlight, onJump, marked, markedLabel, clamp = false, reactions }) {
   const selectable = Boolean(onToggle);
+  const [open, setOpen] = useState(false);
+  const clipped = clamp && !open && (message.content?.length ?? 0) > CLAMP_CHARS;
   const activate = (event) => {
     if (!selectable || event.target.closest("a, button")) return;
     onToggle(event.shiftKey);
@@ -127,12 +135,18 @@ export function MessageRow({ message, info, colors, selected, onToggle, outside,
             {message.quote.text}
           </Bidi>
         )}
-        <Bidi as="p" text={message.content} className="whitespace-pre-wrap break-words text-sm text-slate-900">
+        <Bidi as="p" text={message.content} className={`whitespace-pre-wrap break-words text-sm text-slate-900 ${clipped ? "line-clamp-4" : ""}`}>
           <Highlighted text={message.content || ""} query={highlight} />
         </Bidi>
-        {message.reactions?.length > 0 && (
-          <div className="mt-0.5 text-xs text-slate-500">{message.reactions.map((reaction) => reaction.emoji).join(" ")}</div>
+        {clamp && (message.content?.length ?? 0) > CLAMP_CHARS && (
+          <button type="button" className="text-xs text-blue-700 hover:underline" onClick={() => setOpen(!open)}>
+            {open ? "less" : "more"}
+          </button>
         )}
+        {reactions ??
+          (message.reactions?.length > 0 && (
+            <div className="mt-0.5 text-xs text-slate-500">{message.reactions.map((reaction) => reaction.emoji).join(" ")}</div>
+          ))}
       </div>
     </div>
   );

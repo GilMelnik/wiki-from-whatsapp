@@ -49,7 +49,7 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     PiiTool(GRAPH).spec,
     EntitiesTool(GRAPH).spec,
     PLAN_TOOL.spec,
-    WithheldTool(GRAPH).spec,
+    WithheldTool(GRAPH, threads=THREADS_TOOL.store_handle).spec,
     OUTLINE_TOOL.spec,
     ProofreadingTool(OUTLINE_TOOL.store_handle, OUTLINE_TOOL.mover).spec,
     ClaimsTool(PLAN_TOOL.store_handle, THREADS_TOOL.store_handle).spec,
