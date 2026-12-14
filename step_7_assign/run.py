@@ -12,12 +12,17 @@ are not forced onto one: they are handed to the ``propose`` chat stage
 step never applies a proposal; only the owner does, in the plan tool.
 
 Re-runs (C14, custom merge): the run starts from the current EDITED assignments.
-``metadata.inputs`` holds a fingerprint per claim, keyed by short id (the text the classifier
-reads), and ``metadata.plan`` one per page and label (what the questions say about it: a
-page's title, description and scope). New and changed claims are asked in full; removed ones
-are dropped. A plan change: merged ids are followed, deleted ones cleared, and a new or
-re-worded label is asked of every claim on its own. What a page added, re-scoped (re-worded) or
-removed makes the run place again (both steps) is the mode ``assign.after_plan_change``, which
+``metadata.texts`` holds a fingerprint of each claim's text and ``metadata.inputs`` one of what
+the classifier read of it (text and entity names) when it was last new or its text last
+changed, both keyed by short id (``step_7_assign.fingerprints``); ``metadata.plan`` one per
+page and label (what the questions say about it: a page's title, description and scope). New
+claims and claims whose text changed are asked in full; an older claim whose entity names alone
+changed is left where it is with its stored fingerprints (the owner's rule for an update;
+counted in ``run.names_changed``); a claim without a ``texts`` entry (a file of before it) is
+compared by text and names. Removed claims are dropped. A plan change: merged ids are
+followed, deleted ones cleared, and a new or re-worded label is asked of every claim on its own.
+What a page added, re-scoped (re-worded) or removed makes the run place again (both steps, with
+the claim's text and names of today) is the mode ``assign.after_plan_change``, which
 ``--after-plan-change`` overrides for one run:
 
 - ``unplaced`` (the owner's rule): only the automatic claims on no page once merges and
@@ -57,8 +62,8 @@ Output: ``assignments.json`` == ``assignments_edited.json`` (C8)::
 
     {"assignments": {short_id: {pages, labels, p, label_p, manual?}},   # C6 record order
      "proposals": [{id, kind, claims, title_he, description, reason, status, ...}],
-     "metadata": {source, plan_source, inputs, plan, considered, params, classifier,
-                  git_commit, generated_at, run, summary}}
+     "metadata": {source, plan_source, inputs, texts, plan, considered, params,
+                  classifier, git_commit, generated_at, run, summary}}
 """
 
 from __future__ import annotations
@@ -73,10 +78,10 @@ from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.claim_records import Record as Claim
-from step_6_plan.coverage import claim_state
 from step_6_plan.model import PlanError, validation_errors
 from step_7_assign.asker import Asker, Questions, size_refusal
 from step_7_assign.estimate import report
+from step_7_assign.fingerprints import input_fingerprint, state_fingerprint, text_fingerprint
 from step_7_assign.proposals import PROPOSALS_CONFIG, Proposer, proposed_claims
 from step_7_assign.rules import (
     AFTER_PLAN_CHANGE,
@@ -100,11 +105,11 @@ from utils.paths import (
     resolve,
     resolve_claims_path,
 )
-from utils.reconcile import diff_inputs, fingerprint, guarded_write, unchanged
+from utils.reconcile import diff_inputs, guarded_write, unchanged
 from utils.timestamps import utc_now
 
 COMPARED = ("assignments", "proposals")
-COMPARED_METADATA = ("inputs", "plan", "considered")
+COMPARED_METADATA = ("inputs", "texts", "plan", "considered")
 
 
 def _update(record: Record | None, result: Mapping[str, Any], *, full: bool) -> Record:
@@ -158,9 +163,13 @@ class AssignmentRun:
         self.base = base.get("assignments") or {}
         self.proposals: list[dict[str, Any]] = copy.deepcopy(state.get("proposals") or [])
         self.old_inputs: dict[str, str] = meta.get("inputs") or {}
+        self.old_texts: dict[str, str] = meta.get("texts") or {}
         self.snapshot = meta.get("plan")
         self.considered: dict[str, str] = dict(meta.get("considered") or {})
-        self.inputs = {sid: fingerprint(claim_state(c)) for sid, c in self.claims.items()}
+        # A claim whose text is unchanged keeps the fingerprint it was read with (fingerprints).
+        self.inputs = {sid: input_fingerprint(c, self.old_inputs, self.old_texts)
+                       for sid, c in self.claims.items()}
+        self.texts = {sid: text_fingerprint(c) for sid, c in self.claims.items()}
         self.stats: dict[str, Any] = {"after_plan_change": after_plan_change}
 
     def in_scope(self, short_id: str) -> bool:
@@ -216,6 +225,11 @@ class AssignmentRun:
         self.stats["removed"] = len(diff.removed)
         reask, screen_pages, changed_labels = self.follow_plan()
         full = self.full_set((*diff.new, *diff.changed))
+        names_changed = sum(1 for sid, claim in self.claims.items() if self.in_scope(sid)
+                            and sid not in full and self.inputs[sid] != state_fingerprint(claim))
+        self.stats["names_changed"] = names_changed
+        self.logger.info(f"Entity names changed, text not: {names_changed} older claim(s) left "
+                         "where they are")
         page_only = set(self.automatic(reask)) - full
         rest = self.automatic(sid for sid in self.claims if sid not in full and sid not in page_only)
         label_ids = list(self.plan["labels"])
@@ -311,11 +325,16 @@ class AssignmentRun:
         self.considered.update({sid: self.inputs[sid] for sid in candidates})
         self.stats.update(proposal_calls=proposer.calls, new_proposals=[p["title_he"] for p in made])
 
-    def payload(self, source: Path, plan_source: Path, classifier: Classifier) -> dict[str, Any]:
-        inputs = {sid: fp for sid, fp in self.old_inputs.items()
+    def carried(self, stored: Mapping[str, str], fresh: Mapping[str, str]) -> dict[str, str]:
+        """Fingerprints to write, in record order: ``fresh`` for the claims in scope, the
+        ``stored`` ones for current claims out of scope of an ``--only`` run."""
+
+        merged = {sid: fp for sid, fp in stored.items()
                   if sid in self.claims and not self.in_scope(sid)}
-        inputs.update({sid: fp for sid, fp in self.inputs.items() if self.in_scope(sid)})
-        inputs = {sid: inputs[sid] for sid in self.claims if sid in inputs}
+        merged.update({sid: fp for sid, fp in fresh.items() if self.in_scope(sid)})
+        return {sid: merged[sid] for sid in self.claims if sid in merged}
+
+    def payload(self, source: Path, plan_source: Path, classifier: Classifier) -> dict[str, Any]:
         snapshot = (plan_snapshot(self.plan) if self.scope is None or self.snapshot is None
                     else self.snapshot)
         return {
@@ -324,7 +343,8 @@ class AssignmentRun:
             "metadata": {
                 "source": str(source),
                 "plan_source": str(plan_source),
-                "inputs": inputs,
+                "inputs": self.carried(self.old_inputs, self.inputs),
+                "texts": self.carried(self.old_texts, self.texts),
                 "plan": snapshot,
                 "considered": {sid: fp for sid, fp in self.considered.items() if sid in self.claims},
                 "params": ASSIGN_CONFIG,
@@ -367,8 +387,8 @@ def run(
     ``"unplaced"`` or ``"all"`` (``rules.follow_all``, which refuses any other value; default
     ``assign.after_plan_change``). ``proposals=False``: the claims left on no page are not
     sent to the proposer (``AssignmentRun.propose`` with ``ask=False``).
-    Returns the run counters (``full``, ``page_only``, ``label_only``, ``classifier_requests``,
-    ``proposal_calls``, ...), ``summary``, ``written`` and ``backup``.
+    Returns the run counters (``full``, ``page_only``, ``label_only``, ``names_changed``,
+    ``classifier_requests``, ``proposal_calls``, ...), ``summary``, ``written`` and ``backup``.
     """
 
     logger = setup_step_logging(STEP_7)

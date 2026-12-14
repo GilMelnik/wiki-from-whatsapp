@@ -25,9 +25,10 @@
 - ``excerpt``: how the dialog opens a long conversation (``plan.review.conversation``);
 - ``next_run``: for a corrected claim, what the next runs do with it, worked out from the
   files (``None`` for a claim not corrected): ``assignment`` = ``asked`` (step 7 asks it in
-  full: what it reads, the text and the names step 4 filed it under, is not what it last
-  read), ``unchanged`` (not yet: only the names changed, and step 4 has not filed it under
-  them), ``pinned`` (placed by hand: it stays) or ``no_assignments``; ``names_changed`` (its
+  full: its text is not the one it last read), ``unchanged`` (only the names changed: step 7
+  asks an older claim again only when its text changed, so it stays where it is; both by
+  ``step_7_assign.fingerprints.input_fingerprint``), ``pinned`` (placed by hand: it stays)
+  or ``no_assignments``; ``names_changed`` (its
   names differ from step 3's), ``entities_pending`` (step 4 has not read its wording yet),
   ``lonely_entities`` (the names of entities no other claim is filed under: step 4 removes
   them, with the owner's edits on them, when the new names leave them) and ``same_complaint``
@@ -58,10 +59,9 @@ from review_tool.tools.threads.views import ThreadViews
 from step_4_entities.run import claim_fingerprint
 from step_5_same_complaint.release import WAITING, Check
 from step_5_same_complaint.withhold import WITHHOLD_CONFIG
-from step_6_plan.coverage import claim_state
+from step_7_assign.fingerprints import input_fingerprint
 from utils.json_io import read_json_if_present
 from utils.paths import resolve_entities_path
-from utils.reconcile import fingerprint
 
 EXCERPT = REVIEW_CONFIG["conversation"]
 # The record fields the dialog shows besides the list row's (never ``by_month`` or people).
@@ -157,9 +157,11 @@ class ClaimConversation:
         stored = self.store.assignments.records.get(record["short_id"])
         if stored is not None and stored.get("manual"):
             return "pinned"
-        inputs = self.store.assignments.data["metadata"].get("inputs") or {}
+        metadata = self.store.assignments.data["metadata"]
+        inputs, texts = metadata.get("inputs") or {}, metadata.get("texts") or {}
         read = inputs.get(record["short_id"])
-        return "unchanged" if stored is not None and read == fingerprint(claim_state(record)) else "asked"
+        same = read == input_fingerprint(record, inputs, texts)
+        return "unchanged" if stored is not None and same else "asked"
 
     def _entities_pending(self, raw: dict[str, Any]) -> bool:
         entities = read_json_if_present(self.store.sources.entities or resolve_entities_path()) or {}

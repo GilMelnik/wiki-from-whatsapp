@@ -11,6 +11,7 @@ import pytest
 
 from step_3_extract.corrections import CORRECTION, clean_names
 from review_tool.tools.pii.store import PiiReviewStore
+from tests.assign_fixtures import drop_texts
 from tests.plan_fixtures import short_id_of
 from tests.review_tool_support import locked_elsewhere
 from tests.test_pii_tool import CLEAN, PHONE, PiiSetup
@@ -139,7 +140,7 @@ def test_rows_mark_a_corrected_claim_and_the_dialog_shows_what_it_was(plan: Conv
     assert plan.dialog(4)["next_run"] is None
 
 
-def test_a_pinned_claim_stays_and_names_alone_wait_for_the_entities_step(plan: ConversationSetup) -> None:
+def test_a_pinned_claim_stays_and_names_alone_leave_a_claim_where_it_is(plan: ConversationSetup) -> None:
     plan.edit([short_id_of(1)], {"action": "set_primary", "page_id": "hospital"})
     correct_claim(plan, 1, "Pinned claim reworded about topic 1.")
     assert plan.dialog(1)["next_run"]["assignment"] == "pinned"
@@ -167,3 +168,22 @@ def test_a_negative_claim_says_which_lists_the_check_must_ask_again(plan: Conver
     assert plan.dialog(9)["next_run"]["same_complaint"] == ["Entity1"]
     correct_claim(plan, 0, "A positive claim reworded about topic 0.")
     assert plan.dialog(0)["next_run"]["same_complaint"] == []
+
+
+def test_names_step_4_filed_leave_the_claim_where_it_is_while_its_text_is_the_same(
+        plan: ConversationSetup) -> None:
+    """Step 7 asks an older claim again only when its text changed: claim 5 corrected to new
+    names, which step 4 has filed (its entity renamed), stays; a new wording is asked; a file
+    of before ``metadata.texts`` still compares the names."""
+    correct_claim(plan, 5, names=["Another body"])
+    entities = json.loads(plan.sources.entities.read_text(encoding="utf-8"))
+    for entity in entities["entities"]:
+        if entity["canonical_name"] == "Entity1":
+            entity["canonical_name"] = "Another body"
+    write_json_file(entities, plan.sources.entities)
+    assert plan.dialog(5)["claim"]["entity_names"] == ["Another body"]
+    assert plan.dialog(5)["next_run"]["assignment"] == "unchanged"
+    correct_claim(plan, 9, "Another negative claim reworded about topic 1.")
+    assert plan.dialog(9)["next_run"]["assignment"] == "asked"
+    drop_texts(plan.artifact.original, plan.artifact.edited)
+    assert plan.dialog(5)["next_run"]["assignment"] == "asked"

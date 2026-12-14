@@ -32,7 +32,7 @@ const ASSIGNMENT_LINES = {
   asked: "The assignment step (7) asks this claim again at its next run: it reads the new wording.",
   pinned: "You placed this claim by hand, so the assignment step leaves it where you put it.",
   unchanged:
-    "The assignment step (7) does not ask this claim again yet: it reads the text and the entities step 4 filed the claim under, and only the names changed. It asks again after the Entities step's next run, if the claim's entities change.",
+    "The assignment step (7) does not ask this claim again: only the names changed, and it asks an older claim again only when its text changes. The claim stays where it is.",
   no_assignments: "The assignment step (7) has not run yet; it reads the new wording when it runs.",
 };
 
