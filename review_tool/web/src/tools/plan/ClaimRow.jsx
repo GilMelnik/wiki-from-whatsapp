@@ -16,7 +16,7 @@ function Quoted({ overview, id }) {
 }
 
 function Where({ row, overview, scope, itemId }) {
-  if (!row.record) return <span className="badge badge-amber">New: not assigned yet</span>;
+  if (!row.record) return <span className="badge badge-amber">Not assigned yet</span>;
   const pages = row.pages ?? [];
   if (pages.length === 0) return scope === "unplaced" ? null : <span className="badge badge-slate">On no page</span>;
   if (scope === "page") {
