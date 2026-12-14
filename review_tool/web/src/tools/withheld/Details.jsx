@@ -5,11 +5,12 @@ import { claimState, CONVERSATION_LINK_ID, groupPeopleText, piecesNote, whyText 
 // The main column. Released: the selected entity's groups, each with the English label the
 // model gave the complaint they share and its claims; or the claims the owner released by
 // hand. Still withheld: the selected claim, the entities it names, why nothing releases it,
-// and the owner's "Release" (or, once released, "Withhold again").
+// and the owner's "Release" (or, once released, "Withhold again"). `back`: a phone's way back
+// to the list, in the panel's header.
 
-export function EntityGroups({ entity, minSupporters, saving, onKeep }) {
+export function EntityGroups({ entity, minSupporters, saving, onKeep, back }) {
   return (
-    <Panel title={entity ? <Bidi>{entity.entity_name}</Bidi> : "No entity selected"} subtitle="The groups the check found: claims that make the same complaint">
+    <Panel title={entity ? <Bidi>{entity.entity_name}</Bidi> : "No entity selected"} subtitle="The groups the check found: claims that make the same complaint" actions={back}>
       <PanelState empty={!entity} emptyText="Pick an entity in the list">
         {entity && (
           <div className="space-y-6 p-4">
@@ -50,10 +51,10 @@ const CLAIM_ROWS = {
   },
 };
 
-export function ClaimsOfRow({ kind, claims, saving, onRelease }) {
+export function ClaimsOfRow({ kind, claims, saving, onRelease, back }) {
   const { title, subtitle, emptyText } = CLAIM_ROWS[kind];
   return (
-    <Panel title={title} subtitle={subtitle}>
+    <Panel title={title} subtitle={subtitle} actions={back}>
       <PanelState empty={claims.length === 0} emptyText={emptyText}>
         <ul className="space-y-2 p-4">
           {claims.map((claim) => (
@@ -76,9 +77,9 @@ function StateNote({ claim, minSupporters }) {
   }
 }
 
-export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, releaseKey }) {
+export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, releaseKey, back }) {
   return (
-    <Panel title="Withheld claim">
+    <Panel title="Withheld claim" actions={back}>
       <PanelState empty={!claim} emptyText="Pick a claim in the list">
         {claim && (
           <div className="space-y-4 p-4 text-sm">

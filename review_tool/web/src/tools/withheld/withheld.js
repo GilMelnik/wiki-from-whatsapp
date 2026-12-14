@@ -23,6 +23,15 @@ export const ORDERS = [
   { value: BY_ENTITY, label: "By entity" },
   { value: CHAT_ORDER, label: "Chat order" },
 ];
+// The two screens of a phone: the list (with the view tabs and filters), and the chosen item.
+export const LIST_SCREEN = "list";
+export const DETAIL_SCREEN = "detail";
+
+/** The phone screen to show: the chosen item only when one is chosen. */
+export function phoneScreen(screen, selectedKey) {
+  return screen === DETAIL_SCREEN && selectedKey ? DETAIL_SCREEN : LIST_SCREEN;
+}
+
 // The first row of the Released view's list: the claims released by the owner's hand.
 export const BY_YOU_KEY = "by-you";
 // Under "Changed by the last update", the row of the claims it changed that are in no released

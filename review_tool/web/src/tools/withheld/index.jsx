@@ -12,6 +12,7 @@ import {
   UpdateBadges,
   UpdateFilter,
   useBanner,
+  useNarrow,
   useResource,
   useShortcuts,
   useStoredState,
@@ -25,12 +26,15 @@ import {
   claimState,
   CONVERSATION_LINK_ID,
   countsText,
+  DETAIL_SCREEN,
   ELSEWHERE_KEY,
   entitySections,
   keepSelection,
   keepToast,
+  LIST_SCREEN,
   listsWarning,
   ORDERS,
+  phoneScreen,
   piecesOnly,
   reasonCounts,
   releasedRows,
@@ -57,7 +61,8 @@ import {
 // entity and per reason), or in the order of the chat. "Changed by the last update" narrows both
 // views to the claims the last update brought and the older ones whose state it changed (a badge
 // says which, in every view); the "Still withheld" search also takes short ids. The interface is
-// English, the claims and names are Hebrew; no person is ever shown.
+// English, the claims and names are Hebrew; no person is ever shown. On a phone the list (with
+// the view tabs and filters) and the chosen item are two screens, with "‹ List" to go back.
 
 const api = createApi(TOOL_ID);
 const entityKey = (entity) => entity.entity_id;
@@ -142,6 +147,8 @@ function WithheldTool({ tool }) {
   const [updated, setUpdated] = useStoredState(TOOL_ID, "updated", false);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
+  const narrow = useNarrow();
+  const [screen, setScreen] = useStoredState(TOOL_ID, "screen", LIST_SCREEN);
   // The claims released (or unmarked) in the "Still withheld" view since it was loaded: they
   // keep their place in its list, marked, until the view is opened again.
   const [releasedHere, setReleasedHere] = useState(() => new Set());
@@ -240,7 +247,10 @@ function WithheldTool({ tool }) {
           items={rows}
           getKey={entityKey}
           selectedKey={entityId}
-          onSelect={setEntityId}
+          onSelect={(id) => {
+            setEntityId(id);
+            setScreen(DETAIL_SCREEN);
+          }}
           renderItem={(item) => <EntityRow entity={item} />}
           header={
             <span className="flex flex-wrap items-center justify-end gap-2">
@@ -263,7 +273,10 @@ function WithheldTool({ tool }) {
           items={claims}
           getKey={claimKey}
           selectedKey={claimId}
-          onSelect={setClaimId}
+          onSelect={(id) => {
+            setClaimId(id);
+            setScreen(DETAIL_SCREEN);
+          }}
           renderItem={(item) => <ClaimRow claim={item} />}
           sectionOf={order === BY_ENTITY ? entitySections(claims) : undefined}
           header={
@@ -292,21 +305,31 @@ function WithheldTool({ tool }) {
       </PanelState>
     );
 
-  const main =
+  const main = (back) =>
     view === WITHHELD_VIEW ? (
-      <ClaimDetail claim={claim} minSupporters={minSupporters} saving={saving} onKeep={onKeep} onRelease={onRelease} releaseKey="Space" />
+      <ClaimDetail claim={claim} minSupporters={minSupporters} saving={saving} onKeep={onKeep} onRelease={onRelease} releaseKey="Space" back={back} />
     ) : entityId === BY_YOU_KEY || entityId === ELSEWHERE_KEY ? (
       <ClaimsOfRow
         kind={entityId === BY_YOU_KEY ? "by_you" : "elsewhere"}
         claims={(entityId === BY_YOU_KEY ? entity?.by_you : entity?.elsewhere) ?? []}
         saving={saving}
         onRelease={onRelease}
+        back={back}
       />
     ) : (
-      <EntityGroups entity={entity} minSupporters={minSupporters} saving={saving} onKeep={onKeep} />
+      <EntityGroups entity={entity} minSupporters={minSupporters} saving={saving} onKeep={onKeep} back={back} />
     );
 
-  return <Layout toolId={tool.id} toolbar={toolbar} list={list} main={main} listWidth={{ initial: 360 }} />;
+  if (!narrow) return <Layout toolId={tool.id} toolbar={toolbar} list={list} main={main(null)} listWidth={{ initial: 360 }} />;
+  if (phoneScreen(screen, view === WITHHELD_VIEW ? claimId : entityId) === DETAIL_SCREEN) {
+    const back = (
+      <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
+        ‹ List
+      </button>
+    );
+    return <Layout toolId={tool.id} main={main(back)} />;
+  }
+  return <Layout toolId={tool.id} toolbar={toolbar} main={list} />;
 }
 
 export default { id: TOOL_ID, title: "Withheld", Component: WithheldTool };
