@@ -56,7 +56,8 @@ with their estimated input tokens and dollars (request one and the screening req
 as they would be sent, less the cached ones; request two, whose shortlist is not known before
 asking, as the page question over ``assign.shortlist.size`` scopes of the plan's mean scope
 length), apart from them the upper bound of the page questions of the screened claims, and the
-same size checks, and gives an upper bound of the proposal calls (the step's only chat calls).
+same size checks, and gives an upper bound of the proposal calls (the step's only chat calls)
+and whether they go by the batch route (``assign.proposals.batch``).
 
 Output: ``assignments.json`` == ``assignments_edited.json`` (C8)::
 
@@ -82,7 +83,7 @@ from step_6_plan.model import PlanError, validation_errors
 from step_7_assign.asker import Asker, Questions, size_refusal
 from step_7_assign.estimate import report
 from step_7_assign.fingerprints import input_fingerprint, state_fingerprint, text_fingerprint
-from step_7_assign.proposals import PROPOSALS_CONFIG, Proposer, proposed_claims
+from step_7_assign.proposals import PROPOSALS_CONFIG, Proposer, proposal_batch, proposed_claims
 from step_7_assign.rules import (
     AFTER_PLAN_CHANGE,
     ASSIGN_CONFIG,
@@ -257,7 +258,7 @@ class AssignmentRun:
                           label_only=len(set(labels) - full - page_only),
                           classifier_requests=asker.requests)
 
-    def estimate(self, asker: Asker) -> dict[str, Any]:
+    def estimate(self, asker: Asker, batch: bool) -> dict[str, Any]:
         """What ``assign`` + ``propose`` would do, without asking anything.
 
         The classifier requests are those ``assign`` sends (``Asker.estimate``): counted
@@ -269,7 +270,8 @@ class AssignmentRun:
         A proposal candidate is an automatic claim, not named by a proposal and not shown to
         the proposer with its current text, that can be unplaced after the run: one asked in
         full, asked its page again or screened, or unplaced now (after the plan's merges and
-        deletions are followed)."""
+        deletions are followed). ``batch``: whether the proposal calls would go by
+        the batch route (reported as such)."""
 
         work = self.questions()
         changes = plan_changes(self.snapshot, self.plan)
@@ -293,6 +295,7 @@ class AssignmentRun:
                 "plan_changed": plan_changed, "claims_asked": len(work.full),
                 "claims_page_asked": len(work.page_only), "claims_screened": len(work.screened),
                 "proposal_candidates_max": len(candidates), "proposal_calls_max": calls,
+                "proposal_batch": batch,
                 "classifier_requests": sent["requests"],
                 "classifier_second_requests": sent["second_requests"],
                 "classifier_screen_requests": sent["screen_requests"],
@@ -323,7 +326,8 @@ class AssignmentRun:
         made = proposer.propose(self.plan, [self.claims[sid] for sid in candidates], self.proposals)
         self.proposals += made
         self.considered.update({sid: self.inputs[sid] for sid in candidates})
-        self.stats.update(proposal_calls=proposer.calls, new_proposals=[p["title_he"] for p in made])
+        self.stats.update(proposal_calls=proposer.calls, proposal_batch=proposer.batch,
+                          new_proposals=[p["title_he"] for p in made])
 
     def carried(self, stored: Mapping[str, str], fresh: Mapping[str, str]) -> dict[str, str]:
         """Fingerprints to write, in record order: ``fresh`` for the claims in scope, the
@@ -409,7 +413,8 @@ def run(
     checks = asker.size_checks(claims)
     refusal = size_refusal(checks)
     if estimate:
-        return report(job.estimate(asker), checks, refusal, classifier.model, logger)
+        return report(job.estimate(asker, proposal_batch(llm)), checks, refusal,
+                      classifier.model, logger)
     if refusal:
         raise ValueError(refusal)
     job.assign(asker)

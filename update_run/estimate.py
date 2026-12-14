@@ -11,7 +11,7 @@ reported usage, task 55): its Hebrew conversations are counted at their own
 ``cache_read_price_factor`` of the input price, and the claims it writes grow with the
 conversations it reads, not with the number of calls: output is ``extract_output_ratio``
 times the conversations' tokens. Prices are ``usd_per_million_tokens`` per model, with
-``batch_discount`` when step 3, step 8 or step 9 uses the batch API. Step 9's placement check
+``batch_discount`` when step 3, step 7's proposal calls, step 8 or step 9 use the batch API. Step 9's placement check
 prices itself (``step_9_review.run.placement_usd``): its Hebrew prompts are counted at the
 ratio measured on Hebrew prompts (``hebrew_chars_per_token``), output at the typical figure of
 ``output_tokens_per_call.placement`` per due request. Step 9 also asks the pages the owner's
@@ -164,11 +164,12 @@ class Estimator:
         result = run(estimate=True)
         classifier_model = CLASSIFIER_CONFIG["stages"][ASSIGN_CONFIG["stage"]]["model"]
         classifier_tokens = result["claims_asked"] * ESTIMATE_CONFIG["classifier_tokens_per_claim"]
-        calls = result["proposal_calls_max"]
+        calls, batch = result["proposal_calls_max"], result["proposal_batch"]
         proposal_cost = calls * usd(
             stage_model(PROPOSALS_CONFIG["stage"]),
             ESTIMATE_CONFIG["proposal_input_tokens"],
             ESTIMATE_CONFIG["output_tokens_per_call"]["propose"],
+            batch=batch,
         )
         plan_note = ("; the plan changed, so more claims may be asked"
                      if result["plan_changed"] else "")
@@ -178,7 +179,7 @@ class Estimator:
             f"calls (up to {result['proposal_candidates_max']} claims could stay unplaced)"
             f"{plan_note}",
             "classifier tokens at a typical figure per claim; proposal calls as an upper bound "
-            "at a typical size",
+            f"at a typical size{', batch price' if batch else ''}",
         )
 
     def _same_complaint(self, run: RunFunction, key: str) -> Estimate:

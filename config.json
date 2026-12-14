@@ -328,6 +328,7 @@
       "max_claims_per_call": 300,
       "max_proposals": 8,
       "max_output_tokens": 16000,
+      "batch": true,
       "id_prefix": "prop-",
       "id_hash_chars": 8
     }
