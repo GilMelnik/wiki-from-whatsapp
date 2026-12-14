@@ -88,8 +88,9 @@ function ChatAround({ claim, cut }) {
 }
 
 /** The supports of `claim` (`supports`: its answer of GET /supports, undefined while loading);
- * `config`: the page's {supports_shown, chat_cut} (GET /summary; undefined while loading). */
-export function ClaimSupports({ claim, supports, config }) {
+ * `config`: the page's {supports_shown, chat_cut} (GET /summary; undefined while loading);
+ * `note`: a sentence shown right under the line (why a claim backed by one person is released). */
+export function ClaimSupports({ claim, supports, config, note }) {
   if (!supports || !config) return <p className="text-xs text-slate-400">Loading what supports it…</p>;
   const { line } = supports;
   const disputed = disputeLine(line);
@@ -97,6 +98,7 @@ export function ClaimSupports({ claim, supports, config }) {
   return (
     <div className="space-y-2 border-t border-slate-100 pt-2">
       <p className="text-xs font-medium text-slate-700">{supportLine(line)}</p>
+      {note && <p className="note note-success text-xs">{note}</p>}
       {missing && <p className="note note-warning text-xs">{missing}</p>}
       <Messages messages={supports.supporting} limit={config.supports_shown} label="Wrote it" />
       {disputed && (

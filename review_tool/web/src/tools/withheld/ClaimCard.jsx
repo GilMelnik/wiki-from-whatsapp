@@ -1,6 +1,6 @@
 import { Bidi, Kbd, ToolLink, UpdateBadges, formatMonth, stanceOf } from "@shell";
 import { ClaimSupports } from "./Supports.jsx";
-import { canKeep, conversationParams, monthDate, peopleText, publishedNow, STATUS, THREADS_TOOL, UPDATE_BADGES } from "./withheld.js";
+import { canKeep, claimsBelow, conversationParams, groupPeopleText, monthDate, partnerGroups, peopleText, publishedNow, STATUS, THREADS_TOOL, UPDATE_BADGES } from "./withheld.js";
 
 // One claim as the owner judges it: the Hebrew text, its stance, how many people back it, its
 // month, where it stands, what the last update changed in it, the entities it names (one
@@ -8,7 +8,10 @@ import { canKeep, conversationParams, monthDate, peopleText, publishedNow, STATU
 // switch (on: the check never releases it; switching it off again is the undo) and the
 // "Release" / "Withhold again" button (the owner's hand release and its undo), and what supports
 // it: the messages and reactions behind "backed by N people" (Supports.jsx; senders as the
-// Conversations tab shows them, at the owner's request of 2026-12-14).
+// Conversations tab shows them, at the owner's request of 2026-12-14). A claim shown on its own
+// shows, under "Grouped with", the other claims the check grouped it with, each with what
+// supports it (task 113: the owner could not tell how a claim backed by one person had been
+// released); those cards are for reading: the owner decides a claim on its own card.
 
 export function KeepSwitch({ claim, saving, onKeep }) {
   return (
@@ -70,10 +73,38 @@ export function ClaimFacts({ claim }) {
   );
 }
 
+/** The other claims of a claim's groups (`claim.groups`), per group: the entity and the
+ * complaint they share (the model's English label), how many people back the group together,
+ * and each claim as a card with no switch or button; `supports`: short id -> GET /supports. */
+export function GroupPartners({ claim, minSupporters, supports, config }) {
+  const groups = partnerGroups(claim.groups);
+  if (groups.length === 0) return null;
+  return (
+    <section className="space-y-3 border-t border-slate-200 pt-3">
+      <h3 className="section-title">Grouped with</h3>
+      {groups.map((group) => (
+        <div key={group.entity_id} className="space-y-2">
+          <p className="text-xs text-slate-700">
+            The same complaint about “<Bidi>{group.entity_name}</Bidi>”: <span className="font-medium">{group.label || "(no label)"}</span>
+          </p>
+          <p className="text-xs text-slate-500">{groupPeopleText(group, minSupporters, `this claim and ${claimsBelow(group.claims.length)}`)}</p>
+          <ul className="space-y-2">
+            {group.claims.map((partner) => (
+              <ClaimCard key={partner.short_id} claim={partner} supports={supports[partner.short_id]} config={config} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** A card of the Released view: with `onKeep`, the check's switch; with `onRelease`, the
  * "Withhold again" button of a claim the owner released by hand (or "Release" for one that is
- * withheld); `supports`: what supports it (GET /supports), `config`: the page's numbers. */
-export function ClaimCard({ claim, saving, onKeep, onRelease, supports, config }) {
+ * withheld); neither: a card for reading (a claim of another claim's group); `supports`: what
+ * supports it (GET /supports), `config`: the page's numbers; `note`: what the card says by its
+ * supports; `children`: shown at the card's end (its own groups). */
+export function ClaimCard({ claim, saving, onKeep, onRelease, supports, config, note, children }) {
   return (
     <li className="space-y-2 rounded border border-slate-200 bg-white p-3">
       <Bidi as="p" className="leading-relaxed text-slate-900">
@@ -88,7 +119,8 @@ export function ClaimCard({ claim, saving, onKeep, onRelease, supports, config }
         <EntityNames claim={claim} />
         <ConversationLink claim={claim} />
       </div>
-      <ClaimSupports claim={claim} supports={supports} config={config} />
+      <ClaimSupports claim={claim} supports={supports} config={config} note={note} />
+      {children}
     </li>
   );
 }

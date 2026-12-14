@@ -66,7 +66,8 @@ import {
 // English, the claims and names are Hebrew. Each claim card shows what supports it: the
 // messages and reactions behind "backed by N people", with their senders as the Conversations
 // tab shows them (the owner's request of 2026-12-14; until then no person was shown), and on a
-// tap the chat around them. On a phone the list (with
+// tap the chat around them. A claim shown on its own also shows the other claims of its groups
+// with what supports them ("Grouped with"), so it is plain how a group releases it. On a phone the list (with
 // the view tabs and filters) and the chosen item are two screens, with "‹ List" to go back.
 
 const api = createApi(TOOL_ID);
@@ -328,6 +329,7 @@ function WithheldTool({ tool }) {
       <ClaimsOfRow
         kind={entityId === BY_YOU_KEY ? "by_you" : "elsewhere"}
         claims={(entityId === BY_YOU_KEY ? entity?.by_you : entity?.elsewhere) ?? []}
+        minSupporters={minSupporters}
         saving={saving}
         onRelease={onRelease}
         back={back}
