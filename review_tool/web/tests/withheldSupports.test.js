@@ -40,8 +40,8 @@ test("a long chat around is cut in the middle, and opens whole", () => {
 test("the supports are asked for the claims the main panel shows", () => {
   const claim = { short_id: "g-1" };
   assert.deepEqual(shownClaimIds("withheld", claim, null), ["g-1"]);
-  const entity = { groups: [{ claims: [{ short_id: "g-2" }, { short_id: "g-3" }] }, { claims: [{ short_id: "g-2" }] }] };
-  assert.deepEqual(shownClaimIds("released", null, entity), ["g-2", "g-3"]);
+  const group = { key: "e-1/g-2", claims: [{ short_id: "g-2" }, { short_id: "g-3" }] };
+  assert.deepEqual(shownClaimIds("released", null, group), ["g-2", "g-3"]);
   assert.deepEqual(shownClaimIds("released", null, { by_you: [{ short_id: "g-4" }] }), ["g-4"]);
   assert.deepEqual(shownClaimIds("released", null, null), []);
 });

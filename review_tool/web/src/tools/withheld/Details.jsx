@@ -1,46 +1,62 @@
+import { useState } from "react";
 import { Bidi, Panel, PanelState } from "@shell";
-import { ClaimCard, ClaimFacts, ConversationLink, EntityNames, GroupPartners, KeepSwitch, ReleaseButton } from "./ClaimCard.jsx";
+import { ChoiceSwitch, ClaimCard, ClaimFacts, ConversationLink, EntityNames, GroupPartners, KeepSwitch, ReleaseButton } from "./ClaimCard.jsx";
+import { changedByChoice, choiceText, heldBack, statusesOf } from "./groups.js";
 import { ClaimSupports } from "./Supports.jsx";
-import { checkReleaseText, claimState, CONVERSATION_LINK_ID, groupPeopleText, piecesNote, releasedByGroupText, whyText } from "./withheld.js";
+import { checkReleaseText, claimState, CONVERSATION_LINK_ID, groupPeopleText, piecesNote, publishedNow, releasedByGroupText, whyText } from "./withheld.js";
 
-// The main column. Released: the selected entity's groups, each with the English label the
-// model gave the complaint they share and its claims; or the claims the owner released by
-// hand. Still withheld: the selected claim, the entities it names, why nothing releases it,
-// and the owner's "Release" (or, once released, "Withhold again"). Every claim shows what supports
-// it (`supports`: short id -> GET /supports answer; `config`: the page's numbers). A claim shown
-// on its own (the selected claim; a claim released by hand, or withheld in no released group)
-// also shows the other claims of its groups with what supports them ("Grouped with"), and a card
-// the check releases through its group says so by its own supports. `back`: a phone's way back
-// to the list, in the panel's header.
+// The main column. Released: one group on its screen (the owner's request of 2026-12-14: "I
+// want to see the claims backing each other at the same screen, and there I could choose which
+// of them to release and which to withheld"): the English label the model gave the complaint
+// its claims share, how many people back them, and each claim with its two-way choice
+// "Released" / "Withheld", where it stands and why; a claim another choice changed says so. Or
+// the claims the owner released by hand. Still withheld: the selected claim, the entities it
+// names, why nothing releases it, and the owner's "Release" (or, once released, "Withhold
+// again"). Every claim shows what supports it (`supports`: short id -> GET /supports answer;
+// `config`: the page's numbers). A claim shown on its own (the selected claim; a claim released
+// by hand) also shows the other claims of its groups with what supports them ("Grouped with"),
+// with "Review this group" to open the group's screen; a card the check releases through its
+// group says so by its own supports. `back`: a phone's way back to the list, in the panel's header.
 
-export function EntityGroups({ entity, minSupporters, saving, onKeep, back, supports, config }) {
+export function GroupScreen({ group, minSupporters, saving, onChoose, back, supports, config }) {
+  // The owner's last choice on this screen: which claim, and every claim's status before it.
+  const [last, setLast] = useState(null);
+  const changed = group && last?.key === group.key ? changedByChoice(last.before, group, last.chosen) : new Set();
+  const choose = (shortId, value) => {
+    setLast({ key: group.key, chosen: shortId, before: statusesOf(group) });
+    onChoose(shortId, value);
+  };
   return (
-    <Panel title={entity ? <Bidi>{entity.entity_name}</Bidi> : "No entity selected"} subtitle="The groups the check found: claims that make the same complaint" actions={back}>
-      <PanelState empty={!entity} emptyText="Pick an entity in the list">
-        {entity && (
-          <div className="space-y-6 p-4">
-            {entity.groups.map((group) => (
-              <section key={group.claims.map((claim) => claim.short_id).join(" ")} className="space-y-2">
-                <h3 className="section-title">{group.label || "(no label)"}</h3>
-                <p className="text-xs text-slate-500">{groupPeopleText(group, minSupporters)}</p>
-                <ul className="space-y-2">
-                  {group.claims.map((claim) => (
-                    <ClaimCard
-                      key={claim.short_id}
-                      claim={claim}
-                      saving={saving}
-                      onKeep={onKeep}
-                      supports={supports[claim.short_id]}
-                      config={config}
-                      note={releasedByGroupText(claim, group, minSupporters)}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ))}
+    <Panel title={group ? <Bidi>{group.entity_name}</Bidi> : "No group selected"} subtitle={group ? group.label || "(no label)" : null} actions={back}>
+      <PanelState empty={!group} emptyText="Pick a group in the list">
+        {group && (
+          <div className="space-y-3 p-4">
+            <p className="text-xs text-slate-500">{groupPeopleText(group, minSupporters)}</p>
+            {heldBack(group) && (
+              <p className="note note-warning text-xs">Nothing in this group is released now: your marks keep its claims withheld. Choose “Released” on a claim to release it again.</p>
+            )}
+            <ul className="space-y-2">
+              {group.claims.map((claim) => (
+                <ClaimCard
+                  key={claim.short_id}
+                  claim={claim}
+                  action={<ChoiceSwitch claim={claim} saving={saving} onChoose={choose} />}
+                  state={
+                    <p className={`text-xs ${changed.has(claim.short_id) ? "font-medium text-slate-800" : "text-slate-600"}`}>
+                      {changed.has(claim.short_id) && <span className="badge badge-sky me-1">Changed by your last choice</span>}
+                      {choiceText(claim, minSupporters)}
+                    </p>
+                  }
+                  supports={supports[claim.short_id]}
+                  config={config}
+                  note={releasedByGroupText(claim, group, minSupporters)}
+                />
+              ))}
+            </ul>
             <p className="text-xs text-slate-500">
-              A claim is released when the claims of its group are backed by at least {minSupporters} different people. “Keep withheld” keeps it off every
-              page, and it no longer backs the other claims of its group.
+              Released: the pages may use the claim. The check releases a claim when the claims of its group are backed by at least {minSupporters} different
+              people; where it would not, “Released” releases it by hand. Withheld: you keep it off every page, and it no longer backs the other claims of its
+              group.
             </p>
           </div>
         )}
@@ -49,29 +65,20 @@ export function EntityGroups({ entity, minSupporters, saving, onKeep, back, supp
   );
 }
 
-// The claims of one row of the Released view that is no entity: the ones you released by hand,
-// or (under "Changed by the last update") the ones it changed that stay withheld in no group.
-const CLAIM_ROWS = {
-  by_you: {
-    title: "Released by you",
-    subtitle: "Claims the rule withholds that you released by hand: the pages may use them",
-    emptyText: "You released no claim by hand. Release one in the “Still withheld” view.",
-  },
-  elsewhere: {
-    title: "Withheld, in no released group",
-    subtitle: "Claims the last update brought or withheld again that the check does not release",
-    emptyText: "Every claim the last update changed is in a released group.",
-  },
-};
-
-export function ClaimsOfRow({ kind, claims, minSupporters, saving, onRelease, back, supports, config }) {
-  const { title, subtitle, emptyText } = CLAIM_ROWS[kind];
+// The row "Released by you" of the Released view: the claims the owner released by hand.
+export function HandReleases({ claims, minSupporters, saving, onRelease, back, supports, config }) {
   return (
-    <Panel title={title} subtitle={subtitle} actions={back}>
-      <PanelState empty={claims.length === 0} emptyText={emptyText}>
+    <Panel title="Released by you" subtitle="Claims the rule withholds that you released by hand: the pages may use them" actions={back}>
+      <PanelState empty={claims.length === 0} emptyText="You released no claim by hand. Release one in the “Still withheld” view.">
         <ul className="space-y-2 p-4">
           {claims.map((claim) => (
-            <ClaimCard key={claim.short_id} claim={claim} saving={saving} onRelease={onRelease} supports={supports[claim.short_id]} config={config}>
+            <ClaimCard
+              key={claim.short_id}
+              claim={claim}
+              action={<ReleaseButton claim={claim} published={publishedNow(claim)} saving={saving} onRelease={onRelease} />}
+              supports={supports[claim.short_id]}
+              config={config}
+            >
               <GroupPartners claim={claim} minSupporters={minSupporters} supports={supports} config={config} />
             </ClaimCard>
           ))}
@@ -92,7 +99,9 @@ function StateNote({ claim, minSupporters }) {
   }
 }
 
-export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, releaseKey, back, supports, config }) {
+/** `onReview(groupKey)`: opens a group of the claim on its screen in the Released view (absent:
+ * no "Review this group"). */
+export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, onReview, releaseKey, back, supports, config }) {
   return (
     <Panel title="Withheld claim" actions={back}>
       <PanelState empty={!claim} emptyText="Pick a claim in the list">
@@ -111,7 +120,7 @@ export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, r
               <ConversationLink claim={claim} id={CONVERSATION_LINK_ID} />
             </div>
             <ClaimSupports key={claim.short_id} claim={claim} supports={supports[claim.short_id]} config={config} />
-            <GroupPartners key={`groups-${claim.short_id}`} claim={claim} minSupporters={minSupporters} supports={supports} config={config} />
+            <GroupPartners key={`groups-${claim.short_id}`} claim={claim} minSupporters={minSupporters} supports={supports} config={config} onReview={onReview} />
           </div>
         )}
       </PanelState>

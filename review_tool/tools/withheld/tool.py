@@ -3,17 +3,21 @@
 The wiki publishes a negative claim about a named provider, place or public body only when at
 least two different members back it (``withhold`` in ``config.json``). The same-complaint check
 (``step_5_same_complaint.run``) releases a lone one when a model found a second person
-making the same complaint. Here the owner sees what the check released, before the pages are
-written, and can keep any of those claims withheld; goes through the claims that stay withheld
-and releases any of them by hand (one decision per claim); and sees and undoes their own
-releases. Nothing here calls a model. Until 2026-12-14 no person was shown, only how many back a
+making the same complaint. Here the owner reviews what the check released, before the pages are
+written, group by group: each claim of a group the rule withholds is "Released" or "Withheld"
+(the marks below); goes through the claims that stay withheld and releases any of them by hand
+(one decision per claim); and sees and undoes their own releases. Each list holds one kind
+only, released or withheld, also under "Changed by the last update". Nothing here calls a
+model. Until 2026-12-14 no person was shown, only how many back a
 claim; since the owner asked that day to see the supports on this page ("On the withheld tab
 main panel, I want to see the supports"), each claim card shows the chat messages that support
 or dispute it, with their senders exactly as the Conversations tab shows them, and the
 reactions as emoji and count (no reactor is named, no phone number, no other field of the
 audit; ``supports``). Endpoints, under ``/api/withheld``:
 
-- ``GET  /summary``                   counts (withheld by the rule, released by the check,
+- ``GET  /summary``                   ``tabs``: ``{released, withheld}``, each ``{all, updated}``
+  (``WithheldView.tabs``: the claims the rule withholds by where they stand now, of all and of
+  the last update's), counts (withheld by the rule, released by the check,
   released by you, still withheld, kept, groups, ``updated``: the claims the last update
   changed), the lists per state of the check (answered, waiting, unusable; a waiting list
   changed since its answer, or was never answered: until the check answers it again, the
@@ -22,11 +26,12 @@ audit; ``supports``). Endpoints, under ``/api/withheld``:
   ``last_update: {chat_until, problem}`` (the update "Changed by the last update" means; null
   when none is recorded)
 - ``GET  /released``                  ``{entities: [{entity_id, entity_name, released, groups:
-  [{label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status +
-  groups], elsewhere: [claim + status + groups]}``: the groups that release a claim, or would
-  without the owner's marks (those of a waiting list included), the most released first; the
-  claims the owner released by hand; and the claims the last update changed that are in
-  neither (withheld now: new, or withheld again)
+  [{key, label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status
+  + groups]}``: the groups that release a claim, or would without the owner's marks (those of a
+  waiting list included), the most released first, each reviewed on a screen of its own; and
+  the claims the owner released by hand. Nothing else: a claim withheld in no such group is in
+  the "Still withheld" view only (the owner's request of 2026-12-14: "I don't want both on the
+  same list")
 - ``GET  /withheld?q=``               ``{items: [claim + withheld + why + filed_under +
   filed_under_claims + published_siblings + groups], total, by_id}``: every claim the rule
   withholds (``q``: text or entity names; or nothing but short ids, ``by_id``: those claims), each
@@ -43,11 +48,13 @@ audit; ``supports``). Endpoints, under ``/api/withheld``:
   (``supports.ClaimSupports.around``, ``review.withheld.context_messages`` before and after) ->
   404 for an unknown short id
 - ``POST /claims/{short_id}/keep``    ``{keep}`` -> ``{summary}``: set or take away the "keep
-  withheld" mark (setting it takes a hand release away)
+  withheld" mark (setting it takes a hand release away); a group's "Withheld" choice is
+  ``{keep: true}``
 - ``POST /claims/{short_id}/release`` ``{release}`` -> ``{summary}``: release the claim by hand,
   or withhold it again (``WithheldView.release_marks``: the fewest marks that leave it published,
   or withheld; releasing a claim kept withheld that the check releases only takes the "keep
-  withheld" mark away)
+  withheld" mark away); a group's "Released" choice is ``{release: true}``: the "keep withheld"
+  mark taken away, and a hand release when the check would still not release the claim
 
 A claim is ``{short_id, thread_id, message_ids, text, stance, supporter_count, month,
 entity_names, kept, hand_released, update}`` (``thread_id`` and ``message_ids``, the messages
@@ -58,9 +65,10 @@ released | kept | by_you | short | published, ``why`` is kept | waiting | unusab
 same_person | unmatched | alone (``short``: the owner's "keep withheld" marks left the claim's
 group with too few people; ``same_person``: the check found the same complaint in another
 claim, but one person made them all). ``groups`` (a claim shown on its own: the "Still withheld"
-view, and the Released view's ``by_you`` and ``elsewhere``; task 113, the owner could not tell
+view, and the Released view's ``by_you``; task 113, the owner could not tell
 how a claim backed by one person had been released): every group of the check that holds the
-claim, ``[{entity_id, entity_name, label, people, people_unmarked, claims: [claim + status]}]``,
+claim, ``[{entity_id, entity_name, key, label, people, people_unmarked, claims: [claim +
+status]}]`` (``key``: the group's row in the Released view),
 ``claims`` being the group's OTHER claims, so the page shows what backs the claim through its
 group (``people``: the different people backing the group's claims not kept withheld;
 ``people_unmarked``: the same before the owner's "keep withheld" marks); ``[]`` when the check
@@ -186,8 +194,7 @@ class WithheldTool:
 
     def released(self) -> dict[str, Any]:
         view = self._view()
-        return {"entities": view.released_entities(), "by_you": view.by_you(),
-                "elsewhere": view.elsewhere()}
+        return {"entities": view.released_entities(), "by_you": view.by_you()}
 
     def withheld(self, q: str = "") -> dict[str, Any]:
         items = self._view().rule_withheld(q)

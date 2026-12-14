@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Bidi,
+  changedByUpdate,
   countText,
   createApi,
   formatCount,
@@ -21,7 +22,8 @@ import {
   LIST_SCREEN,
   phoneScreen,
 } from "@shell";
-import { ClaimDetail, ClaimsOfRow, EntityGroups } from "./Details.jsx";
+import { ClaimDetail, GroupScreen, HandReleases } from "./Details.jsx";
+import { CHOICES, groupFacts, groupMarksText, groupUpdate, heldBack, releasedRows, releasedSection, rowKey } from "./groups.js";
 import {
   BY_ENTITY,
   BY_YOU_KEY,
@@ -29,7 +31,6 @@ import {
   claimState,
   CONVERSATION_LINK_ID,
   countsText,
-  ELSEWHERE_KEY,
   entitySections,
   keepSelection,
   keepToast,
@@ -37,12 +38,12 @@ import {
   ORDERS,
   piecesOnly,
   reasonCounts,
-  releasedRows,
   releaseToast,
   RELEASED_VIEW,
   shownClaimIds,
   shownClaims,
   STATUS,
+  tabCounts,
   THREADS_TOOL,
   TOOL_ID,
   UPDATE_BADGES,
@@ -54,15 +55,21 @@ import {
 
 // Withheld: the wiki publishes a negative claim about a named provider, place or public body
 // only when at least two different members back it. The same-complaint check releases a lone
-// one when a model found a second person making the same complaint. Here the owner looks at
-// what the check released before the pages are written and keeps any of it withheld (a switch
-// per claim; switching it off is the undo); goes through what stays withheld and why, and
-// releases any claim by hand (one decision per claim; "Withhold again" is the undo); and sees
-// their own releases in one place. The withheld claims are listed by entity (each under the most
+// one when a model found a second person making the same complaint. Here the owner reviews what
+// the check released before the pages are written GROUP BY GROUP (the owner's request of
+// 2026-12-14): the Released list's rows are the groups, under their entity's name, and a group's
+// screen shows its claims together, each claim the rule withholds with one two-way choice,
+// "Released" / "Withheld" (the other choice is the undo); the owner goes through what stays
+// withheld and why, and releases any claim by hand (one decision per claim; "Withhold again" is
+// the undo); and sees their own releases in one place ("Released by you", the list's first row).
+// Each list holds one kind only: Released, the groups that release a claim (or would without the
+// owner's marks) and the hand releases; Still withheld, the claims withheld now. The tabs say how
+// many claims are in each. The withheld claims are listed by entity (each under the most
 // specific thing it names, the most talked-about entity first, with how many are withheld per
 // entity and per reason), or in the order of the chat. "Changed by the last update" narrows both
 // views to the claims the last update brought and the older ones whose state it changed (a badge
-// says which, in every view); the "Still withheld" search also takes short ids. The interface is
+// says which, in every view), each still in its own list, and the tabs then count those; the
+// "Still withheld" search also takes short ids. The interface is
 // English, the claims and names are Hebrew. Each claim card shows what supports it: the
 // messages and reactions behind "backed by N people", with their senders as the Conversations
 // tab shows them (the owner's request of 2026-12-14; until then no person was shown), and on a
@@ -72,10 +79,9 @@ import {
 
 const api = createApi(TOOL_ID);
 const NO_SUPPORTS = {};
-const entityKey = (entity) => entity.entity_id;
 const claimKey = (claim) => claim.short_id;
 
-function ViewTabs({ view, onView }) {
+function ViewTabs({ view, onView, counts }) {
   return (
     <div role="tablist" className="flex gap-1">
       {VIEWS.map((option) => (
@@ -84,10 +90,12 @@ function ViewTabs({ view, onView }) {
           type="button"
           role="tab"
           aria-selected={view === option.value}
+          title={option.title}
           className={`btn btn-sm ${view === option.value ? "btn-primary" : ""}`}
           onClick={() => onView(option.value)}
         >
           {option.label}
+          {counts[option.value] !== undefined && <span className="font-semibold tabular-nums">{formatCount(counts[option.value])}</span>}
           <Kbd>{option.key}</Kbd>
         </button>
       ))}
@@ -95,29 +103,27 @@ function ViewTabs({ view, onView }) {
   );
 }
 
-function EntityRow({ entity }) {
-  if (entity.entity_id === ELSEWHERE_KEY) {
-    return (
-      <span className="flex flex-col gap-0.5">
-        <span className="font-medium text-slate-900">Withheld, in no released group</span>
-        <span className="text-xs text-slate-500">{countText(entity.elsewhere.length, "claim")} of the last update</span>
-      </span>
-    );
-  }
-  if (entity.entity_id === BY_YOU_KEY) {
+function GroupRow({ row, updated }) {
+  if (row.key === BY_YOU_KEY) {
     return (
       <span className="flex flex-col gap-0.5">
         <span className="font-medium text-slate-900">Released by you</span>
-        <span className="text-xs text-slate-500">{countText(entity.by_you.length, "claim")} released by hand</span>
+        <span className="text-xs text-slate-500">{countText(row.by_you.length, "claim")} released by hand</span>
       </span>
     );
   }
+  const marks = groupMarksText(row);
   return (
     <span className="flex flex-col gap-0.5">
-      <Bidi className="font-medium text-slate-900">{entity.entity_name}</Bidi>
-      <span className="text-xs text-slate-500">
-        {formatCount(entity.released)} released · {countText(entity.groups.length, "group")}
-      </span>
+      <span className="font-medium text-slate-900">{row.label || "(no label)"}</span>
+      <span className="text-xs text-slate-500">{groupFacts(row)}</span>
+      {(marks || heldBack(row)) && (
+        <span className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
+          {heldBack(row) && <span className="badge badge-amber">Withheld by your marks</span>}
+          {marks}
+        </span>
+      )}
+      {updated && <UpdateBadges item={groupUpdate(row)} labels={UPDATE_BADGES} />}
     </span>
   );
 }
@@ -145,7 +151,7 @@ function WithheldTool({ tool }) {
   const toast = useToast();
   const searchRef = useRef(null);
   const [view, setView] = useStoredState(TOOL_ID, "view", RELEASED_VIEW);
-  const [entityId, setEntityId] = useStoredState(TOOL_ID, "entity", null);
+  const [groupKey, setGroupKey] = useStoredState(TOOL_ID, "group", null);
   const [claimId, setClaimId] = useStoredState(TOOL_ID, "claim", null);
   const [order, setOrder] = useStoredState(TOOL_ID, "order", BY_ENTITY);
   // Only the claims that are one piece of a message the wiki tells in part.
@@ -170,17 +176,17 @@ function WithheldTool({ tool }) {
   });
 
   const entities = released.data?.entities ?? [];
-  const rows = releasedRows(entities, released.data?.by_you ?? [], released.data?.elsewhere ?? [], updated);
+  const rows = releasedRows(entities, released.data?.by_you ?? [], updated);
   const all = shownClaims(withheld.data?.items ?? [], releasedHere, { updated, byId: withheld.data?.by_id });
   const shown = pieces ? piecesOnly(all) : all;
   const claims = order === BY_ENTITY ? byEntity(shown) : shown;
   const pieceCount = piecesOnly(all).filter((item) => item.withheld).length;
-  const entity = rows.find((item) => item.entity_id === entityId) ?? null;
+  const row = rows.find((item) => item.key === groupKey) ?? null;
   const claim = claims.find((item) => item.short_id === claimId) ?? null;
   const minSupporters = summary.data?.min_supporters ?? 2;
   // What supports each claim the main panel shows, fetched together (the conversations too
   // decide them: a change to the threads reloads them).
-  const supportIds = shownClaimIds(view, claim, entity);
+  const supportIds = shownClaimIds(view, claim, row);
   const supportsKey = supportIds.join(" ");
   const supportsFound = useResource(() => (supportIds.length ? api.get("/supports", { ids: supportIds }) : null), [supportsKey], {
     watch: [...watch, THREADS_TOOL],
@@ -189,7 +195,7 @@ function WithheldTool({ tool }) {
   const supports = supportsFound.data ?? NO_SUPPORTS;
   const cards = { supports, config: summary.data?.config };
   useEffect(() => {
-    if (released.data) setEntityId(keepSelection(rows, entityKey, entityId));
+    if (released.data) setGroupKey(keepSelection(rows, rowKey, groupKey));
   }, [released.data, updated]);
   useEffect(() => {
     if (withheld.data) setClaimId(keepSelection(claims, claimKey, claimId));
@@ -219,6 +225,17 @@ function WithheldTool({ tool }) {
   };
   const onKeep = (shortId, keep) => mark(shortId, "keep", { keep }, keepToast(keep));
   const onRelease = (shortId, release) => mark(shortId, "release", { release }, releaseToast(release));
+  // A group's two-way choice: "Released" or "Withheld" (groups.js, `CHOICES`).
+  const onChoose = (shortId, value) => {
+    const choice = CHOICES.find((option) => option.value === value);
+    mark(shortId, choice.route, choice.body, choice.toast);
+  };
+  // "Review this group" under a withheld claim: the group's screen in the Released view.
+  const onReview = (key) => {
+    setGroupKey(key);
+    setView(RELEASED_VIEW);
+    setScreen(DETAIL_SCREEN);
+  };
 
   useShortcuts([
     ...VIEWS.map((option) => ({ keys: option.key, label: `Show: ${option.label.toLowerCase()}`, run: () => setView(option.value) })),
@@ -234,7 +251,7 @@ function WithheldTool({ tool }) {
 
   const toolbar = (
     <>
-      <ViewTabs view={view} onView={setView} />
+      <ViewTabs view={view} onView={setView} counts={tabCounts(summary.data?.tabs, updated)} />
       {view === WITHHELD_VIEW && (
         <input
           ref={searchRef}
@@ -262,13 +279,14 @@ function WithheldTool({ tool }) {
       >
         <ItemList
           items={rows}
-          getKey={entityKey}
-          selectedKey={entityId}
-          onSelect={(id) => {
-            setEntityId(id);
+          getKey={rowKey}
+          selectedKey={groupKey}
+          onSelect={(key) => {
+            setGroupKey(key);
             setScreen(DETAIL_SCREEN);
           }}
-          renderItem={(item) => <EntityRow entity={item} />}
+          renderItem={(item) => <GroupRow row={item} updated={updated} />}
+          sectionOf={releasedSection}
           header={
             <span className="flex flex-wrap items-center justify-end gap-2">
               {updateFilter}
@@ -302,7 +320,7 @@ function WithheldTool({ tool }) {
               {updateFilter}
               {claims.length === 0 && (
                 <span className="w-full text-slate-500">
-                  {updated ? "The last update changed no claim the rule withholds that matches." : "No withheld claim is a piece of a published message."}
+                  {updated ? "No claim the last update changed is withheld now and matches." : "No withheld claim is a piece of a published message."}
                 </span>
               )}
               <label className="flex items-center gap-1" title="Claims that share a message with a published claim: the wiki tells the rest of that message without them">
@@ -324,23 +342,25 @@ function WithheldTool({ tool }) {
 
   const main = (back) =>
     view === WITHHELD_VIEW ? (
-      <ClaimDetail claim={claim} minSupporters={minSupporters} saving={saving} onKeep={onKeep} onRelease={onRelease} releaseKey="Space" back={back} {...cards} />
-    ) : entityId === BY_YOU_KEY || entityId === ELSEWHERE_KEY ? (
-      <ClaimsOfRow
-        kind={entityId === BY_YOU_KEY ? "by_you" : "elsewhere"}
-        claims={(entityId === BY_YOU_KEY ? entity?.by_you : entity?.elsewhere) ?? []}
+      <ClaimDetail
+        claim={claim}
         minSupporters={minSupporters}
         saving={saving}
+        onKeep={onKeep}
         onRelease={onRelease}
+        onReview={claim && (!updated || changedByUpdate(claim)) ? onReview : null}
+        releaseKey="Space"
         back={back}
         {...cards}
       />
+    ) : groupKey === BY_YOU_KEY ? (
+      <HandReleases claims={row?.by_you ?? []} minSupporters={minSupporters} saving={saving} onRelease={onRelease} back={back} {...cards} />
     ) : (
-      <EntityGroups entity={entity} minSupporters={minSupporters} saving={saving} onKeep={onKeep} back={back} {...cards} />
+      <GroupScreen group={row} minSupporters={minSupporters} saving={saving} onChoose={onChoose} back={back} {...cards} />
     );
 
   if (!narrow) return <Layout toolId={tool.id} toolbar={toolbar} list={list} main={main(null)} listWidth={{ initial: 360 }} />;
-  if (phoneScreen(screen, view === WITHHELD_VIEW ? claimId : entityId) === DETAIL_SCREEN) {
+  if (phoneScreen(screen, view === WITHHELD_VIEW ? claimId : groupKey) === DETAIL_SCREEN) {
     const back = (
       <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
         ‹ List

@@ -3,11 +3,9 @@ import { test } from "node:test";
 import {
   BY_YOU_KEY,
   byEntity,
-  canKeep,
   claimState,
   conversationParams,
   countsText,
-  ELSEWHERE_KEY,
   entitySections,
   groupPeopleText,
   keepSelection,
@@ -19,7 +17,6 @@ import {
   piecesOnly,
   publishedNow,
   reasonCounts,
-  releasedRows,
   releaseToast,
   shownClaims,
   STATUS,
@@ -27,6 +24,7 @@ import {
   whyText,
   WHY_LABELS,
 } from "../src/tools/withheld/withheld.js";
+import { releasedRows, rowKey } from "../src/tools/withheld/groups.js";
 import { updateBadges } from "@shell";
 
 test("people are counted, never named", () => {
@@ -47,13 +45,6 @@ test("every reason the server gives has a label and a sentence", () => {
   assert.match(whyText("waiting"), /python -m step_5_same_complaint\.run/);
   assert.match(whyText("short", 3), /fewer than 3 people/);
   assert.match(whyText("same_person", 3), /same member made both.*3 different people/);
-});
-
-test("only a claim the rule withholds can be kept withheld", () => {
-  assert.equal(canKeep({ status: "released" }), true);
-  assert.equal(canKeep({ status: "kept" }), true);
-  assert.equal(canKeep({ status: "short" }), true);
-  assert.equal(canKeep({ status: "published" }), false);
 });
 
 test("the toolbar counts and the warning about lists the check has not answered", () => {
@@ -106,11 +97,13 @@ test("a claim released in the view keeps its place until the view is loaded agai
   assert.equal(STATUS.by_you.label, "Released by you");
 });
 
-test("the Released view lists your own releases first, then the entities", () => {
+test("the Released view lists your own releases first, then one row per group", () => {
   const byYou = [{ short_id: "g-b" }];
-  const rows = releasedRows([{ entity_id: "e0001" }], byYou);
-  assert.deepEqual(rows.map((row) => row.entity_id), [BY_YOU_KEY, "e0001"]);
+  const entity = { entity_id: "e0001", entity_name: "Agency", released: 1, groups: [{ key: "e0001/g-a", claims: [] }, { key: "e0001/g-c", claims: [] }] };
+  const rows = releasedRows([entity], byYou);
+  assert.deepEqual(rows.map(rowKey), [BY_YOU_KEY, "e0001/g-a", "e0001/g-c"]);
   assert.equal(rows[0].by_you, byYou);
+  assert.equal(rows[1].entity_name, "Agency");
   assert.equal(releasedRows([], []).length, 1);
 });
 
@@ -175,34 +168,38 @@ test("every reason of the last update has its badge; a claim that leaves the wik
   );
 });
 
-test("under the filter the Still withheld view lists every changed claim, released or not", () => {
+test("the Still withheld view holds withheld claims only, with the filter or without", () => {
   const items = [
     { short_id: "g-a", withheld: true, update: ["new"] },
     { short_id: "g-b", withheld: false, update: ["released"] },
     { short_id: "g-c", withheld: true, update: [] },
     { short_id: "g-d", withheld: false, update: [] },
+    { short_id: "g-e", withheld: false, update: ["new"], hand_released: true },
   ];
   const ids = (claims) => claims.map((claim) => claim.short_id);
-  assert.deepEqual(ids(shownClaims(items, new Set(), { updated: true })), ["g-a", "g-b"]);
-  assert.deepEqual(ids(shownClaims(items, new Set(), { byId: true })), ["g-a", "g-b", "g-c", "g-d"]);
+  // a claim the update released is in the Released view, never here
+  assert.deepEqual(ids(shownClaims(items, new Set(), { updated: true })), ["g-a"]);
   assert.deepEqual(ids(shownClaims(items, new Set())), ["g-a", "g-c"]);
+  // released in this view since it was loaded: it keeps its place, with the filter too
+  assert.deepEqual(ids(shownClaims(items, new Set(["g-e"]), { updated: true })), ["g-a", "g-e"]);
+  // a search by short ids shows every claim found
+  assert.deepEqual(ids(shownClaims(items, new Set(), { byId: true })), ["g-a", "g-b", "g-c", "g-d", "g-e"]);
+  assert.deepEqual(ids(shownClaims(items, new Set(), { byId: true, updated: true })), ["g-a", "g-b", "g-c", "g-d", "g-e"]);
 });
 
-test("under the filter the Released view keeps only the rows and groups the update changed", () => {
+test("under the filter the Released view keeps only the groups and hand releases the update changed", () => {
   const changed = { short_id: "g-a", update: ["released"] };
   const quiet = { short_id: "g-b", update: [] };
   const entities = [
-    { entity_id: "e1", groups: [{ claims: [changed, quiet] }, { claims: [quiet] }] },
-    { entity_id: "e2", groups: [{ claims: [quiet] }] },
+    { entity_id: "e1", entity_name: "One", released: 1, groups: [{ key: "e1/g-a", claims: [changed, quiet] }, { key: "e1/g-b", claims: [quiet] }] },
+    { entity_id: "e2", entity_name: "Two", released: 1, groups: [{ key: "e2/g-b", claims: [quiet] }] },
   ];
   const byYou = [quiet, { short_id: "g-c", update: ["withheld_again"] }];
-  const elsewhere = [{ short_id: "g-d", update: ["new"] }];
-  const rows = releasedRows(entities, byYou, elsewhere, true);
-  assert.deepEqual(rows.map((row) => row.entity_id), [BY_YOU_KEY, ELSEWHERE_KEY, "e1"]);
+  const rows = releasedRows(entities, byYou, true);
+  assert.deepEqual(rows.map(rowKey), [BY_YOU_KEY, "e1/g-a"]);
   assert.deepEqual(rows[0].by_you.map((claim) => claim.short_id), ["g-c"]);
-  assert.equal(rows[2].groups.length, 1);
-  assert.deepEqual(releasedRows(entities, [quiet], [], true).map((row) => row.entity_id), ["e1"]);
-  assert.equal(releasedRows(entities, byYou, elsewhere, false).length, 3); // the filter off: as before
+  assert.deepEqual(releasedRows(entities, [quiet], true).map(rowKey), ["e1/g-a"]); // no hand release changed: no row
+  assert.deepEqual(releasedRows(entities, byYou, false).map(rowKey), [BY_YOU_KEY, "e1/g-a", "e1/g-b", "e2/g-b"]);
 });
 
 test("a card's button follows where the claim stands", () => {

@@ -113,7 +113,7 @@ def test_before_the_check_ran_every_lone_complaint_waits_or_is_alone(page: Setup
     assert summary["min_supporters"] == 2 and summary["answered_at"] is None
     assert page.why() == {"a": "waiting", "b": "waiting", "c": "waiting", "e": "alone",
                           "f": "waiting", "g": "waiting"}
-    assert page.get("/released") == {"entities": [], "by_you": [], "elsewhere": []}
+    assert page.get("/released") == {"entities": [], "by_you": []}
 
 
 def test_the_released_view_shows_each_group_with_its_claims(page: Setup) -> None:
@@ -186,7 +186,7 @@ def test_a_stale_answer_without_its_list_or_an_unusable_one_releases_nothing(pag
     page.answer("e0003", ["f", "g"], problem="the model's answer did not parse")
     assert page.get("/summary")["lists"] == {"answered": 0, "waiting": 1, "unusable": 1}
     assert page.why()["a"] == "waiting" and page.why()["f"] == "unusable"
-    assert page.get("/released") == {"entities": [], "by_you": [], "elsewhere": []}
+    assert page.get("/released") == {"entities": [], "by_you": []}
 
 
 def test_a_waiting_answer_that_remembers_its_list_keeps_its_groups_on_the_page(

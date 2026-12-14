@@ -39,8 +39,12 @@ def test_a_kept_claim_shows_the_claim_its_group_would_release_it_with(page: Setu
     a = row(page, "a")
     assert a["why"] == "kept"
     (group,) = a["groups"]
-    assert list(group) == ["entity_id", "entity_name", "label", "people", "people_unmarked",
-                           "claims"]
+    assert list(group) == ["entity_id", "entity_name", "key", "label", "people",
+                           "people_unmarked", "claims"]
+    # the key of its group's row in the Released view: the entity and the group's first claim
+    assert group["key"] == f"e0001/{page.ids['a']}"
+    released = page.get("/released")["entities"][0]["groups"][0]
+    assert released["key"] == group["key"]
     assert (group["entity_id"], group["entity_name"], group["label"]) == (
         "e0001", "Agency One", LABEL)
     # without the mark two people back the group; with it, only "b"'s one
@@ -105,5 +109,50 @@ def test_the_released_views_single_claims_carry_their_groups(page: Setup) -> Non
     assert partners(b["groups"], page) == [[("a", "kept")]]
     # the groups of an entity keep their shape: the entity is the row's
     (group,) = released["entities"][0]["groups"]
-    assert list(group) == ["label", "people", "people_unmarked", "claims"]
+    assert list(group) == ["key", "label", "people", "people_unmarked", "claims"]
     assert all("groups" not in claim for claim in group["claims"])
+
+
+# ------------------------------------------------------------------ a group's two-way choice
+
+
+def statuses(page: Setup) -> dict[str, str]:
+    """The Released view's group of "Agency One": each claim's status, by key."""
+
+    key_of = {short_id: key for key, short_id in page.ids.items()}
+    (group,) = page.get("/released")["entities"][0]["groups"]
+    return {key_of[c["short_id"]]: c["status"] for c in group["claims"]}
+
+
+def test_withheld_keeps_a_claim_back_and_its_partner_loses_its_backing(page: Setup) -> None:
+    page.answer("e0001", ["a", "b"])
+    assert statuses(page) == {"a": "released", "b": "released"}
+    page.keep("a", True)  # the "Withheld" choice
+    assert page.marks() == (["a"], [])
+    assert statuses(page) == {"a": "kept", "b": "short"}
+    page.release("a", True)  # "Released" again: only the mark goes, the check releases both
+    assert page.marks() == ([], [])
+    assert statuses(page) == {"a": "released", "b": "released"}
+
+
+def test_released_on_a_short_claim_is_a_release_by_hand(page: Setup) -> None:
+    page.answer("e0001", ["a", "b"])
+    page.keep("a", True)
+    page.release("b", True)  # its group falls short without "a": released by you
+    assert page.marks() == (["a"], ["b"])
+    assert statuses(page) == {"a": "kept", "b": "by_you"}
+    page.keep("b", True)  # "Withheld" takes the hand release away
+    assert sorted(page.marks()[0]) == ["a", "b"] and page.marks()[1] == []
+    assert statuses(page) == {"a": "kept", "b": "kept"}
+    # every claim withheld by the marks: the group stays in the Released list, so it can be undone
+    (group,) = page.get("/released")["entities"][0]["groups"]
+    assert (group["people"], group["people_unmarked"]) == (0, 2)
+
+
+def test_released_on_a_claim_kept_with_its_partner_is_a_release_by_hand(page: Setup) -> None:
+    page.answer("e0001", ["a", "b"])
+    page.keep("a", True)
+    page.keep("b", True)
+    page.release("a", True)  # "b" stays kept: the group alone would not release "a"
+    assert page.marks() == (["b"], ["a"])
+    assert statuses(page) == {"a": "by_you", "b": "kept"}

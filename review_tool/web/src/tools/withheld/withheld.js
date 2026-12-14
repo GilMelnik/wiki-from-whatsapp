@@ -11,10 +11,30 @@ export const CONVERSATION_LINK_ID = "withheld-conversation-link";
 
 export const RELEASED_VIEW = "released";
 export const WITHHELD_VIEW = "withheld";
+// Each view holds one kind only, also under "Changed by the last update"; its tab says how many
+// claims are in it (`tabs` of GET /summary: each claim the rule withholds counts once, by where
+// it stands now).
 export const VIEWS = [
-  { value: RELEASED_VIEW, label: "Released", key: "r" },
-  { value: WITHHELD_VIEW, label: "Still withheld", key: "w" },
+  {
+    value: RELEASED_VIEW,
+    label: "Released",
+    key: "r",
+    title: "Claims released now, by the check or by you; the list shows their groups and your hand releases",
+  },
+  {
+    value: WITHHELD_VIEW,
+    label: "Still withheld",
+    key: "w",
+    title: "Claims withheld now; a claim you kept withheld counts here, though its group stays in the Released list",
+  },
 ];
+
+/** The number on each view's tab: of all claims, or of the last update's under the filter. */
+export function tabCounts(tabs, updated = false) {
+  if (!tabs) return {};
+  const pick = updated ? "updated" : "all";
+  return { [RELEASED_VIEW]: tabs.released[pick], [WITHHELD_VIEW]: tabs.withheld[pick] };
+}
 // How the "Still withheld" view orders its list: by the entity each claim is filed under (the
 // most specific thing it names), or as the claims came in the chat.
 export const BY_ENTITY = "entity";
@@ -25,9 +45,6 @@ export const ORDERS = [
 ];
 // The first row of the Released view's list: the claims released by the owner's hand.
 export const BY_YOU_KEY = "by-you";
-// Under "Changed by the last update", the row of the claims it changed that are in no released
-// group and not released by hand (withheld now: new ones, and the ones withheld again).
-export const ELSEWHERE_KEY = "update-elsewhere";
 
 // Why the last update changed a claim (the server's `update`, step_5_same_complaint.changes):
 // the shell's badges. A claim that leaves the wiki stands out.
@@ -51,11 +68,6 @@ export const STATUS = {
  * "Withhold again", else "Release"). */
 export function publishedNow(claim) {
   return ["released", "by_you", "published"].includes(claim.status);
-}
-
-/** Whether a claim can carry the "keep withheld" mark (the rule withholds it). */
-export function canKeep(claim) {
-  return claim.status !== "published";
 }
 
 /** "backed by 1 person" / "backed by 3 people". */
@@ -227,32 +239,13 @@ export function claimState(claim) {
 
 /** The rows of the "Still withheld" view: the claims withheld now, and the ones released in
  * this view since it was loaded (`releasedHere`), so a card keeps its place under the cursor.
- * Under "Changed by the last update" (`updated`), only the claims it changed, released or not;
- * for a search by short ids (`byId`), every claim found. */
+ * Under "Changed by the last update" (`updated`), only those of them it changed (never a claim
+ * released before: the Released view holds those); for a search by short ids (`byId`), every
+ * claim found. */
 export function shownClaims(items, releasedHere, { updated = false, byId = false } = {}) {
-  if (updated) return items.filter(changedByUpdate);
-  return byId ? items : items.filter((claim) => claim.withheld || releasedHere.has(claim.short_id));
-}
-
-/** An entity of the Released view with only its groups that hold a claim the last update
- * changed (null when it has none). */
-function updatedEntity(entity) {
-  const groups = entity.groups.filter((group) => group.claims.some(changedByUpdate));
-  return groups.length > 0 ? { ...entity, groups } : null;
-}
-
-/** The Released view's list: the claims you released by hand first, then the entities. Under
- * "Changed by the last update" (`updated`): the claims it changed that you released by hand, the
- * ones it changed that stay withheld in no group (`elsewhere`), then the entities with a group
- * that holds a changed claim; a row with no claim is left out. */
-export function releasedRows(entities, byYou, elsewhere = [], updated = false) {
-  if (!updated) return [{ entity_id: BY_YOU_KEY, by_you: byYou }, ...entities];
-  const mine = byYou.filter(changedByUpdate);
-  return [
-    ...(mine.length > 0 ? [{ entity_id: BY_YOU_KEY, by_you: mine }] : []),
-    ...(elsewhere.length > 0 ? [{ entity_id: ELSEWHERE_KEY, elsewhere }] : []),
-    ...entities.map(updatedEntity).filter(Boolean),
-  ];
+  if (byId) return items;
+  const here = items.filter((claim) => claim.withheld || releasedHere.has(claim.short_id));
+  return updated ? here.filter(changedByUpdate) : here;
 }
 
 /** The claims by the entity each is filed under: the entity the most claims of the whole chat
@@ -375,11 +368,11 @@ function withPartners(claims) {
   return claims.flatMap((claim) => [claim, ...(claim.groups ?? []).flatMap((group) => group.claims)]);
 }
 
-/** The short ids of the claims the main panel shows, the other claims of their groups included
- * (their supports are fetched together). */
-export function shownClaimIds(view, claim, entity) {
+/** The short ids of the claims the main panel shows (`row`: a group, or the claims released by
+ * hand), the other claims of their groups included (their supports are fetched together). */
+export function shownClaimIds(view, claim, row) {
   if (view === WITHHELD_VIEW) return claim ? [...new Set(withPartners([claim]).map((item) => item.short_id))] : [];
-  if (!entity) return [];
-  const claims = entity.groups ? entity.groups.flatMap((group) => group.claims) : withPartners(entity.by_you ?? entity.elsewhere ?? []);
+  if (!row) return [];
+  const claims = row.by_you ? withPartners(row.by_you) : row.claims;
   return [...new Set(claims.map((item) => item.short_id))];
 }
