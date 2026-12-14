@@ -16,6 +16,7 @@ from typing import Any
 from page_engine.runs.page_files import PageFiles
 from step_9_review.run import run
 from tests.written_fixtures import count_tokens
+from tests.entities_fixtures import write_chat
 from utils.llm_client import BatchRequest
 from utils.paths import Artifact
 
@@ -71,11 +72,14 @@ class FakePlacer:
 def place(root: Path, pages: Artifact, plan_path: Path, llm: FakePlacer | None = None,
           **kwargs: Any) -> dict[str, Any]:
     """Step 9 on the files of a synthetic workspace, its record in ``root`` (and, unless
-    ``files`` says otherwise, the moves log and the fixes file it embeds moves from)."""
+    ``files`` says otherwise, the moves log and the fixes file it embeds moves from), dated by a
+    made-up chat, its record of asks in ``root`` too."""
     files = kwargs.pop("files", None) or PageFiles(
         pages=pages, plan_path=plan_path, moves=root / "section_moves.json",
         fixes=root / "page_fixes.json")
+    threads = kwargs.pop("threads_path", None) or write_chat(root / "threads_for_the_date.json")
     return run(path=root / "placement.json", suggestions_path=root / "section_suggestions.json",
                pages_artifact=pages, plan_path=plan_path, files=files,
                llm=llm or FakePlacer(), count_tokens=kwargs.pop("count_tokens", count_tokens),
+               threads_path=threads, asks_path=kwargs.pop("asks_path", root / "asks_step_9.json"),
                **kwargs)

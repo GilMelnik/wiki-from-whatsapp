@@ -138,7 +138,7 @@ def test_a_hand_fix_a_proofread_page_and_a_plan_change_make_no_page_due(
         ws: SectionWorkspace) -> None:
     check(ws)
     ws.edit_page("agencies", "משפט על שאלות.", "משפט מתוקן על שאלות.")  # a hand fix
-    proofread_run(pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
+    proofread_run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
                   sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                   assignments_path=resolve(ws.assignments_artifact),
                   llm=FakeProofreader(lambda page_id, body: [

@@ -84,6 +84,12 @@ re-run: prompts are deterministic and answers are in the LLM disk cache. Nothing
 when nothing changed, unless an input file is newer than the output (the review tool's stale
 notice then clears); the moves log is not one of them (a move makes step 9 due, not step 8).
 
+After the run (not ``--estimate``) the asks it added to the fixes file are appended to its
+record of asks per update (``PAGE_ASKS_PATH``, ``page_engine.runs.ask_record``), with the date
+of the chat's latest message (``step_4_entities.changes.chat_until_of`` on the conversations,
+found before any call; the run fails there with a clear error when it cannot). The Outline
+tab's "Changed by the last update" reads it; the run's own files do not change for it.
+
     python -m step_8_write_pages.run [--sync] [--rebuild] [--only PAGE_ID ...] [--estimate]
 
 Output: ``wiki_pages.json`` (C9) ``{pages: {page_id: {front_matter, body_md, points,
@@ -109,9 +115,11 @@ from page_engine.fixes.ask import FixAsker
 from page_engine.fixes.fixes_file import read_fixes
 from page_engine.model.inputs import PAGES_CONFIG, UPDATE_CONFIG, WRITE_CONFIG, Corpus
 from page_engine.model.text import PageText
+from page_engine.runs.ask_record import AskRecord, recorded_asks
 from page_engine.runs.engine import ask_updates, estimate_run, route, store_pages
 from page_engine.runs.page_run import PageRun
 from page_engine.runs.planner import CLAIMS, MOVES, WRITE, Job
+from step_4_entities.changes import chat_until_of
 from step_4_entities.match_judge import CALL_ERRORS
 from step_5_same_complaint.claim_records import ClaimSources
 from step_5_same_complaint.withhold import WITHHOLD_CONFIG
@@ -120,7 +128,15 @@ from step_8_write_pages.writer import PageWriter
 from utils.json_io import read_json_if_present
 from utils.llm_client import CacheSegment, LLMClient
 from utils.logging_setup import setup_step_logging
-from utils.paths import PAGE_FIXES_PATH, SECTION_MOVES_PATH, STEP_8, WIKI_PAGES, Artifact
+from utils.paths import (
+    PAGE_ASKS_PATH,
+    PAGE_FIXES_PATH,
+    SECTION_MOVES_PATH,
+    STEP_8,
+    WIKI_PAGES,
+    Artifact,
+    resolve_threads_path,
+)
 from utils.reconcile import load_previous
 from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
@@ -170,6 +186,8 @@ def run(
     count_tokens: TokenCounter | None = None,
     moves_path: Path = SECTION_MOVES_PATH,
     fixes_path: Path = PAGE_FIXES_PATH,
+    threads_path: Path | None = None,
+    asks_path: Path = PAGE_ASKS_PATH,
 ) -> dict[str, Any]:
     """Write, update or keep every planned page; see the module docstring.
 
@@ -187,6 +205,8 @@ def run(
     (``write``, ``asked``, ``fixes``, ``kept``, ``waiting``, ``settled``, ``dropped``,
     ``no_claims``, ``failed``, ``skipped_claims``), ``summary``, ``batch``, ``written``, ``backup`` and
     ``review_waiting`` (pages whose fixes wait for the owner: the update run stops for them).
+    ``threads_path`` (default: the effective conversations) dates the run's update, before any
+    call; ``asks_path``: the record of the asks of each update (``page_engine.runs.ask_record``).
     """
     logger = setup_step_logging(STEP_8)
     corpus = Corpus.load(sources, plan_path, assignments_path)
@@ -231,14 +251,19 @@ def run(
 
         return estimate_run(job, due, prompt_of,
                             count_tokens or AnthropicTokenCounter(llm.model), batch=batch)
+    # Which update this run belongs to, known before anything is asked.
+    chat_until = chat_until_of(threads_path or resolve_threads_path(), "step 8")
     logger.info(f"Pages: {len(due)} to write or ask for fixes, route: {route(batch)}")
-    texts = write_texts(job, writer, [planned for planned in due if planned.mode == WRITE],
-                        batch=batch)
-    ask_updates(job, asker, job.asked_for(CLAIMS), batch=batch)
-    return store_pages(job, texts, artifact=artifact, previous=previous, effective=effective,
-                       inputs=list(corpus.sources.values()), rebuild=full_rebuild,
-                       fixes_path=fixes_path,
-                       models={"write": llm.model, "update": update_llm.model}, batch=batch)
+    with recorded_asks(AskRecord(asks_path), chat_until, fixes_path):
+        texts = write_texts(job, writer, [planned for planned in due if planned.mode == WRITE],
+                            batch=batch)
+        ask_updates(job, asker, job.asked_for(CLAIMS), batch=batch)
+        result = store_pages(job, texts, artifact=artifact, previous=previous,
+                             effective=effective, inputs=list(corpus.sources.values()),
+                             rebuild=full_rebuild, fixes_path=fixes_path,
+                             models={"write": llm.model, "update": update_llm.model},
+                             batch=batch)
+    return result
 
 
 def main(argv: list[str] | None = None) -> None:

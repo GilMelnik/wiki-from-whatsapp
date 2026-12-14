@@ -22,7 +22,8 @@ mark as withheld from the wiki). Endpoints, under
 - ``POST /operations``            the same operation, saved → ``{overview, label, edit, focus}``
 - ``GET  /assignments/claims``     a list of claims (``scope`` page | label | unplaced |
   waiting, ``id``, ``role`` all | primary | mention, ``sort`` uncertain | certain | date |
-  support, ``q``, ``offset``, ``limit``) → ``{items, total, offset, limit, counts, manual}``
+  support, ``q``, ``offset``, ``limit``, ``updated``: only the claims of the last update) →
+  ``{items, total, offset, limit, counts, manual}``
 - ``POST /assignments/edit``       ``{claims, changes: [{action, page_id?, label_id?}]}``
   → ``{overview, label, changed}`` (see ``assignments.ClaimChange``)
 - ``GET  /proposals``              the step's proposals, pending first, with their claims
@@ -48,6 +49,13 @@ mark as withheld from the wiki). Endpoints, under
   repair changed: one page of its rewrites (all, or those that took a name off the claim) or of
   its drops, with both counts and the counts per fault
   (``repaired``; undo and restore are the Privacy tool's routes, the claims file's one writer)
+
+"Changed by the last update" (``update_run.last_update``; the driver's state is watched with
+the store's files): ``/plan`` gives ``last_update: {chat_until, problem} | null`` and, in its
+``assignments``, ``update`` (how many claims of the last update there are, unplaced, waiting,
+per page, per label, and the pending proposals that name one); every claim row has ``update``
+(``["new"]`` or ``[]``) and every proposal ``update`` (``["new_claims"]`` or ``[]``) with
+``update_count``.
 
 Unknown page / label / proposal → 404; a change that breaks the plan's rules, a move or a
 decision that does not fit (or nothing to undo) → 409 in English; missing plan, or no
@@ -91,7 +99,9 @@ from utils.paths import (
     PLAN_CHANGE_SETS_PATH,
     PLAN_COVERAGE_PATH,
     PLAN_MOVE_SUGGESTIONS_PATH,
+    UPDATE_STATE_PATH,
 )
+from update_run.last_update import latest_update
 
 PLAN_KEY = "plan"
 CLAIMS_KEY = "claims"
@@ -120,6 +130,7 @@ class PlanTool:
         change_sets_path: Path = PLAN_CHANGE_SETS_PATH,
         move_suggestions_path: Path = PLAN_MOVE_SUGGESTIONS_PATH,
         threads: StoreHandle[ThreadsStore] | None = None,
+        update_state: Path = UPDATE_STATE_PATH,
         lock_timeout: float | None = None,
     ) -> None:
         """``threads``: the Conversations tool's store handle, shared so the conversations are
@@ -135,18 +146,19 @@ class PlanTool:
             sources = ClaimSources(claims.effective, entities.effective, audit_path, answers,
                                    vetoes)
             return PlanStore(plan.original, plan.edited, sources, assignments.original,
-                             assignments.edited, coverage_path, self._history, change_sets_path)
+                             assignments.edited, coverage_path, self._history, change_sets_path,
+                             latest_update(update_state))
 
         # The coverage report is written by step 6 next to the plan; watched so a re-plan's
         # new numbers show up. The assignments (a write, optional) are watched too, and so are
         # the claim records' input that has no node of its own (the audit), and
         # the files that decide which claims are withheld now. The proposed changes and the
         # suggested moves are read fresh on every call (not watched); their status is written
-        # under the same locks.
+        # under the same locks. The update driver's state says what the last update brought.
         self.store_handle: StoreHandle[PlanStore] = StoreHandle(
             factory,
             (*graph.files(*self.READS, ASSIGNMENTS_KEY, *WITHHELD_KEYS), coverage_path,
-             audit_path),
+             audit_path, update_state),
             lock_paths=(*graph.files(*self.WRITES), change_sets_path, move_suggestions_path),
             lock_timeout=lock_timeout,
         )
@@ -220,10 +232,11 @@ class PlanTool:
         offset: int = Query(0, ge=0),
         limit: int = Query(REVIEW_CONFIG["claims_page_size"], ge=1,
                            le=REVIEW_CONFIG["max_claims_page_size"]),
+        updated: bool = False,
     ) -> dict[str, Any]:
         with _as_http_errors():
             return self.store_handle.get().claims_list(scope=scope, item_id=id, role=role, sort=sort,
-                                                  q=q, offset=offset, limit=limit)
+                                                  q=q, offset=offset, limit=limit, updated=updated)
 
     def conversation(self, short_id: str) -> dict[str, Any]:
         with _as_http_errors():

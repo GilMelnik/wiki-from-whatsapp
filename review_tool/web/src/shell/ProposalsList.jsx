@@ -4,11 +4,16 @@ import { Panel } from "./Panel.jsx";
 import { statusText, waitingPage } from "./proposals.js";
 import { PanelState } from "./states.jsx";
 import { Bidi } from "./text.jsx";
+import { UpdateBadges } from "./LastUpdate.jsx";
+
+// A page the last update asked, and how many of its proposals are of those asks.
+const PAGE_UPDATE_BADGES = { asked: "Asked by the last update" };
 
 // The list of a kind of proposal (`shown`: its useProposals) and the main panel while no page
 // of it is chosen. The rows: the pages whose proposals wait for a decision, each with its counts
 // and the badges its kind gives (`kind.rowBadges`: how many fixes wait; how many mistakes and
 // rewordings), the decided pages folded under one row; one line when there is nothing to decide.
+// A page the last update asked says so.
 
 function ProposalRow({ row, kind }) {
   if (row.kind === "fold") {
@@ -28,6 +33,7 @@ function ProposalRow({ row, kind }) {
       <span className="min-w-0 flex-1">
         <Bidi className="block">{page.title ?? page.page_id}</Bidi>
         <span className="text-xs text-slate-500">{statusText(page)}</span>
+        <UpdateBadges item={page} labels={PAGE_UPDATE_BADGES} className="mt-0.5" />
       </span>
       {badges.length > 0 && (
         <span className="flex shrink-0 flex-wrap gap-1">

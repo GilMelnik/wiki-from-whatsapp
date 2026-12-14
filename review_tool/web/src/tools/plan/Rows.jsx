@@ -1,29 +1,41 @@
-import { Bidi, countText, formatCount, Ltr } from "@shell";
+import { Bidi, countText, formatCount, Ltr, UpdateBadges } from "@shell";
 import { PROPOSAL_KINDS } from "./assign.js";
 import { ChangeBadge } from "./bits.jsx";
 import { SET_STATUS_LABELS } from "./changeSets.js";
 import { OrderBadge } from "./ChangeSetsView.jsx";
-import { warningsFor } from "./plan.js";
+import { PROPOSAL_UPDATE_BADGES, updateCount, warningsFor } from "./plan.js";
 
 // Rows of the list column: the tree (indented by depth, with the proposed changes on top (every
 // set under them while one is open), the assignment lists and, under the proposals, each
 // proposal still to decide, the suggested moves, the repaired claims, then the entity tags) and the labels (grouped by kind). A row
 // carries only what calls for a look: "New" / "Edited", a mark when a warning names it, the
-// size of a to-do list. Ids are in the tooltip.
+// size of a to-do list, how many claims of the last update a page, a label or a list holds.
+// Ids are in the tooltip.
 
 const ASSIGNMENT_ROWS = {
-  unplaced: { title: "Claims on no page", count: (summary) => summary.counts.unplaced },
-  waiting: { title: "Waiting for the assignment run", count: (summary) => summary.counts.waiting },
-  proposals: { title: "Proposals to change the plan", count: (summary) => summary.proposals.pending },
+  unplaced: { title: "Claims on no page", count: (summary) => summary.counts.unplaced, updated: (update) => update?.unplaced },
+  waiting: { title: "Waiting for the assignment run", count: (summary) => summary.counts.waiting, updated: (update) => update?.waiting },
+  proposals: { title: "Proposals to change the plan", count: (summary) => summary.proposals.pending, updated: (update) => update?.proposals },
 };
+
+/** "3 new": how many of the row's claims (or proposals) are of the last update. */
+function NewCount({ count, title = "Claims of the last update" }) {
+  if (!count) return null;
+  return (
+    <span className="badge badge-sky shrink-0" title={title}>
+      {formatCount(count)} new
+    </span>
+  );
+}
 
 function AssignmentRow({ overview, item }) {
   const row = ASSIGNMENT_ROWS[item.kind];
   const summary = overview.assignments;
   const count = summary?.exists && !summary.problem ? row.count(summary) : null;
   return (
-    <span className="flex items-center gap-2 text-slate-700">
+    <span className="flex flex-wrap items-center gap-2 text-slate-700">
       <span>{row.title}</span>
+      {count !== null && <NewCount count={row.updated(summary.update)} title={item.kind === "proposals" ? "Pending proposals that name a claim of the last update" : "Claims of the last update"} />}
       {count === null ? (
         <span className="ms-auto text-xs text-slate-500">Step 7 has not run</span>
       ) : (
@@ -42,6 +54,7 @@ function ProposalRow({ item }) {
     <span className="flex items-start gap-2 ps-4" title={item.proposal.id}>
       <span className="badge badge-slate shrink-0">{PROPOSAL_KINDS[item.proposal.kind] ?? item.proposal.kind}</span>
       <Bidi className="min-w-0">{item.proposal.title_he}</Bidi>
+      <NewCount count={item.proposal.update_count} />
     </span>
   );
 }
@@ -143,6 +156,7 @@ export function TreeRow({ overview, item }) {
       <Bidi className={isPage ? "" : "font-semibold text-slate-700"}>{item.title_he}</Bidi>
       <ChangeBadge overview={overview} id={item.id} />
       <WarningMark overview={overview} id={item.id} />
+      {isPage && <NewCount count={updateCount(overview, item.id)} />}
     </span>
   );
 }
@@ -160,6 +174,7 @@ export function LabelRow({ overview, item }) {
         <Bidi>{item.title_he}</Bidi>
         <ChangeBadge overview={overview} id={item.id} />
         <WarningMark overview={overview} id={item.id} />
+        <NewCount count={updateCount(overview, item.id)} />
         {finding && (
           <span className="badge badge-amber" title={finding.finding === "large" ? "On a very large share of the claims" : "On very few claims"}>
             {finding.finding === "large" ? "Very common" : countText(finding.count, "claim", formatCount)}

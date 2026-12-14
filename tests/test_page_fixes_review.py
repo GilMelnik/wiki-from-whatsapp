@@ -139,7 +139,7 @@ def test_a_run_does_not_overwrite_an_accept_made_while_it_ran(ws: SectionWorkspa
         accepted.update(FixStore(ws.mover()).accept("clinics"))
         return {"fixes": [edit_fix(f"פתיח על סוכנויות.[^{IDS[0]}]", "פתיח.")]}
 
-    run(sources=ws.sources, plan_path=ws.plan_path,
+    run(**ws.step_record(8), sources=ws.sources, plan_path=ws.plan_path,
         assignments_path=resolve(ws.assignments_artifact), artifact=ws.artifact,
         llm=FakeWriter(), update_llm=FakeWriter("fake-update", respond=respond),
         moves_path=ws.moves_path, fixes_path=ws.fixes_path, use_batch=False)
@@ -158,7 +158,7 @@ def test_a_page_changed_while_the_run_went_on_keeps_its_change_and_stays_due(
         ws.edit_page("agencies", *edit)
         return {"fixes": []}
 
-    run(sources=ws.sources, plan_path=ws.plan_path,
+    run(**ws.step_record(8), sources=ws.sources, plan_path=ws.plan_path,
         assignments_path=resolve(ws.assignments_artifact), artifact=ws.artifact,
         llm=FakeWriter(), update_llm=FakeWriter("fake-update", respond=respond),
         moves_path=ws.moves_path, fixes_path=ws.fixes_path, use_batch=False)
@@ -196,7 +196,7 @@ def test_a_page_written_in_full_is_not_asked_about_older_moves(ws: SectionWorksp
                     "claims": [IDS[2], IDS[6], IDS[9], IDS[10]]}],
         "left_out": [], "questions": [], "related": [],
         "body": f"פתיח.[^{IDS[2]}][^{IDS[6]}][^{IDS[9]}][^{IDS[10]}]\n"})
-    run(sources=ws.sources, plan_path=ws.plan_path,
+    run(**ws.step_record(8), sources=ws.sources, plan_path=ws.plan_path,
         assignments_path=resolve(ws.assignments_artifact), artifact=ws.artifact,
         llm=write, update_llm=FakeWriter("fake-update"), moves_path=ws.moves_path,
         fixes_path=ws.fixes_path, use_batch=False)

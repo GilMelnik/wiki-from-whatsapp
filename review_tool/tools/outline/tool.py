@@ -46,6 +46,15 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
 - ``POST /fixes/undo``   ``{id}`` → ``{result, list, page}``: the last accept put back
   (``FixStore.undo``)
 
+"Changed by the last update" (``last_asks.UpdateAsks``: the driver's state and the records steps
+8, 9 and 10 keep of their asks, watched with the snapshot's files): ``/outline`` gives
+``last_update: {chat_until, problem} | null``, a page's ``update`` (``["asked"]`` when the last
+update's step 8 or 9 asked it, else ``[]``), a suggested move's ``update`` (``["new"]`` when the
+last update's step 9 added it) and ``suggestions.updated`` (how many); ``/fixes`` gives
+``last_update``, ``updated`` and per page ``update`` and ``update_count``; every fix of
+``/fixes/page`` its ``update`` (``["new"]`` when it is of the last update's asks, proposed or
+decided).
+
 The fixes routes are a ``proposals.ProposalDesk``; the language edits step 10 proposes have
 their own tool (``review_tool.tools.proofreading``, task 107), which reads this tool's snapshot
 (``store_handle``) and decides on its page files (``mover``).
@@ -83,11 +92,13 @@ from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.outline.fixes import fixes_list, fixes_page
 from review_tool.tools.outline.highlights import highlights
+from review_tool.tools.outline.last_asks import NEW, RECORD_PATHS, UpdateAsks
 from review_tool.tools.outline.proposals import ProposalDesk, UndoBody, as_http_errors
 from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_9_review.section_move import MoveRequest, SectionMover
 from step_9_review.section_store import SectionStore
+from page_engine.fixes.fixes_file import FIXES
 from step_9_review.suggestions_file import (
     DISMISSED,
     Key,
@@ -96,6 +107,7 @@ from step_9_review.suggestions_file import (
     SuggestionsFile,
 )
 from utils.json_io import read_json_if_present
+from utils.paths import UPDATE_STATE_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -151,14 +163,18 @@ class OutlineTool:
     WRITES = ("assignments", "pages")
 
     def __init__(self, watched: Iterable[Path], suggestions: Path, moves: Path, *,
-                 mover: Callable[[], SectionMover] = SectionMover) -> None:
+                 mover: Callable[[], SectionMover] = SectionMover,
+                 update_state: Path = UPDATE_STATE_PATH,
+                 records: tuple[Path, Path, Path] = RECORD_PATHS) -> None:
         self.mover = mover
         self.suggestions = SuggestionsFile(suggestions)
         self.moves = moves
+        self.update_state = update_state
+        self.records = records
         # The one snapshot of the pages and the fixes for the server, also the Proofreading
-        # tool's.
+        # tool's; with what the last update asked (the driver's state and the steps' records).
         self.store_handle: StoreHandle[OutlineView] = StoreHandle(
-            self._load, (*watched, moves, mover().fixes), lock_paths=())
+            self._load, (*watched, moves, mover().fixes, update_state, *records), lock_paths=())
         router = APIRouter()
         router.add_api_route("/outline", self.outline, methods=["GET"])
         router.add_api_route("/unit", self.unit, methods=["GET"])
@@ -175,7 +191,8 @@ class OutlineTool:
     def _load(self) -> OutlineView:
         mover = self.mover()
         wiki = mover.load()
-        return OutlineView(wiki, mover.runner(wiki, wiki.corpus)[1])
+        return OutlineView(wiki, mover.runner(wiki, wiki.corpus)[1],
+                           UpdateAsks.load(self.update_state, self.records))
 
     def _get(self) -> OutlineView:
         with as_http_errors():
@@ -192,6 +209,8 @@ class OutlineTool:
             return {**answer, "problem": exc.args[0]}
         bodies = {page_id: view.body(page_id) for page_id in view.plan["pages"]}
         titles = {pid: page["title_he"] for pid, page in view.plan["pages"].items()}
+        last = view.asks.of(FIXES)
+        answer["updated"] = 0
         moved_blocks: dict[tuple[str, str, str | None], set[str]] = {}
         for entry in moves:
             request = entry["request"]
@@ -204,9 +223,13 @@ class OutlineTool:
             for item in group.items:
                 state, reason = item_state(item, view.plan, bodies, moved_blocks)
                 answer["counts"][state] += 1
-                items.append({**item.model_dump(), "state": state, "reason": reason,
+                stored = item.model_dump()
+                update = [NEW] if last.holds_suggestion(stored) else []
+                answer["updated"] += bool(update)
+                items.append({**stored, "state": state, "reason": reason,
                               "title": titles.get(item.page_id),
-                              "target_title": titles.get(item.target_page_id)})
+                              "target_title": titles.get(item.target_page_id),
+                              "update": update})
             shown.append({"id": group.id, "title": group.title, "why": group.why,
                           "items": items})
         return {**answer, "groups": shown}
@@ -221,7 +244,7 @@ class OutlineTool:
                 if item["state"] == WAITING:
                     marks.setdefault((item["page_id"], item["heading"], item["parent"]), []).append(
                         {**item, "group_id": group["id"]})
-        pages = [{**page, "sections": [
+        pages = [{**page, "update": view.asks.page(page["id"], FIXES), "sections": [
             {**section, "marks": marks.get((page["id"], section["heading"], section["parent"]), [])}
             for section in page["sections"]]} for page in view.pages()]
         last = next((entry for entry in reversed(moves) if not entry.get("undone")), None)
@@ -232,7 +255,7 @@ class OutlineTool:
             "target_title": titles.get(last["request"]["target"])}
         return {"pages": pages, "suggestions": suggestions,
                 "moves": sum(1 for entry in moves if not entry.get("undone")),
-                "last_move": last_move}
+                "last_move": last_move, "last_update": view.asks.update.summary()}
 
     def unit(self, page_id: str, heading: str | None = None,
              parent: str | None = None) -> dict[str, Any]:

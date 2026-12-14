@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { Bidi, countText, FIXES_ARTIFACT, formatCount, Layout, Panel, PanelState, ProposalsOverview, ProposalsPanel, useNarrow, useProposals, useResource, useStoredState, useToast } from "@shell";
+import { Bidi, countText, FIXES_ARTIFACT, formatCount, Layout, Panel, PanelState, ProposalsOverview, ProposalsPanel, UpdateFilter, useNarrow, useProposals, useResource, useStoredState, useToast } from "@shell";
 import { api } from "./api.js";
 import { FIXES_KIND } from "./fixes.js";
 import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
 import { OutlineList } from "./OutlineList.jsx";
-import { suggestionCounts, TOOL_ID } from "./outline.js";
+import { suggestionCounts, TOOL_ID, updatedCount } from "./outline.js";
 import { PageOutline } from "./PageOutline.jsx";
 import {
   DETAIL_SCREEN,
@@ -19,6 +19,7 @@ import {
   SUGGESTIONS_VIEW,
   suggestionRows,
   toggledFolds,
+  updatedSuggestions,
   VIEWS,
   waitingCount,
   waitingNeighbour,
@@ -101,7 +102,7 @@ function OutlineTool({ tool }) {
   const outline = useResource(() => api.get("/outline"), [], { watch: tool.reads });
   const data = outline.data;
   const pages = useMemo(() => data?.pages ?? [], [data]);
-  const suggestions = data?.suggestions ?? null;
+  const allSuggestions = data?.suggestions ?? null;
   const titles = useMemo(() => Object.fromEntries(pages.map((page) => [page.id, page.title])), [pages]);
   const [storedView, setView] = useStoredState(TOOL_ID, "view", null);
   const [storedKey, setSelectedKey] = useStoredState(TOOL_ID, "item", null);
@@ -110,6 +111,10 @@ function OutlineTool({ tool }) {
   const [openFolds, setOpenFolds] = useStoredState(TOOL_ID, "openFolds", []);
   const [screen, setScreen] = useStoredState(TOOL_ID, "screen", LIST_SCREEN);
   const [marks, setMarks] = useStoredState(TOOL_ID, "marksShown", true);
+  // Only what the last update asked: its pages, fixes and new suggestions.
+  const [updated, setUpdated] = useStoredState(TOOL_ID, "updated", false);
+  const only = (listed) => (updated ? updatedSuggestions(listed) : listed);
+  const suggestions = only(allSuggestions);
   const [query, setQuery] = useState("");
   const [hiddenMove, setHiddenMove] = useState(null);
   const [undoing, setUndoing] = useState(false);
@@ -118,7 +123,7 @@ function OutlineTool({ tool }) {
   // The fixes file is no read of the tool's (a wiki without it is whole), but a change to it
   // reloads the Fixes list.
   const fixesWatch = useMemo(() => [...tool.reads, FIXES_ARTIFACT], [tool.reads]);
-  const fixes = useProposals(FIXES_KIND, { api, toolId: TOOL_ID, watch: fixesWatch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), onDecided: () => outline.reload() });
+  const fixes = useProposals(FIXES_KIND, { api, toolId: TOOL_ID, watch: fixesWatch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), onDecided: () => outline.reload(), updated });
   const proposals = { [FIXES_VIEW]: fixes };
 
   const view = (VIEWS.includes(storedView) ? storedView : null) ?? (data ? initialView(suggestions) : SUGGESTIONS_VIEW);
@@ -156,7 +161,7 @@ function OutlineTool({ tool }) {
     setHiddenMove(null);
     const fresh = await api.get("/outline");
     outline.setData(fresh);
-    if (view === SUGGESTIONS_VIEW) setSelectedKey(nextAfterDecision(fresh.suggestions, selectedKey));
+    if (view === SUGGESTIONS_VIEW) setSelectedKey(nextAfterDecision(only(fresh.suggestions), selectedKey));
     else setFreeMove(null);
   };
   const onDecide = async (route, item) => {
@@ -165,7 +170,7 @@ function OutlineTool({ tool }) {
       const fresh = await api.post(`/suggestions/${route}`, { page_id: item.page_id, heading: item.heading, parent: item.parent ?? null, blocks: item.blocks ?? null });
       outline.setData(fresh);
       toast.success(route === "dismiss" ? "Suggestion dismissed" : "Suggestion restored");
-      if (route === "dismiss") setSelectedKey(nextAfterDecision(fresh.suggestions, itemKey(item)));
+      if (route === "dismiss") setSelectedKey(nextAfterDecision(only(fresh.suggestions), itemKey(item)));
     } catch (error) {
       toast.error(error);
     } finally {
@@ -222,6 +227,7 @@ function OutlineTool({ tool }) {
           onDecided={shownList.decided}
           titles={titles}
           marks={marks}
+          updated={updated}
         />
       );
     } else {
@@ -269,6 +275,7 @@ function OutlineTool({ tool }) {
         query={query}
         onQuery={setQuery}
         proposals={proposals}
+        updated={updated}
       />
     </PanelState>
   );
@@ -288,6 +295,7 @@ function OutlineTool({ tool }) {
         <input type="checkbox" checked={marks} onChange={(event) => setMarks(event.target.checked)} />
         Reference marks
       </label>
+      <UpdateFilter checked={updated} onChange={setUpdated} lastUpdate={data?.last_update} count={updatedCount(data, fixes.resource.data)} />
     </>
   );
 

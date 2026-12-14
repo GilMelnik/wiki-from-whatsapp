@@ -1,5 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ItemList, kindOf, labelItems, Layout, nodeById, PanelState, takeLinkParam, useBanner, useJobs, useResource, useShortcuts, useStoredState, useToast } from "@shell";
+import {
+  DETAIL_SCREEN,
+  ItemList,
+  kindOf,
+  labelItems,
+  Layout,
+  LIST_SCREEN,
+  nodeById,
+  PanelState,
+  phoneScreen,
+  takeLinkParam,
+  useBanner,
+  useJobs,
+  useNarrow,
+  useResource,
+  useShortcuts,
+  useStoredState,
+  useToast,
+} from "@shell";
 import { ActionsPanel } from "./ActionsPanel.jsx";
 import { api } from "./api.js";
 import {
@@ -29,7 +47,7 @@ import { acceptChanges, decisionPath, decisionText, SUGGESTIONS_ID, suggestionRo
 import { MoveSuggestionsView } from "./MoveSuggestionsView.jsx";
 import { listPath, REPAIRED_ID, repairedRows, REWRITTEN } from "./repairedClaims.js";
 import { RepairedClaimsView } from "./RepairedClaimsView.jsx";
-import { LABELS_VIEW, OVERVIEW_ID, reorderOp, TOOL_ID, TREE_VIEW, treeItems, WITHHELD_KEYS } from "./plan.js";
+import { LABELS_VIEW, OVERVIEW_ID, reorderOp, TOOL_ID, TREE_VIEW, treeItems, updatedItems, WITHHELD_KEYS } from "./plan.js";
 import { ProposalDetail, ProposalsView } from "./ProposalsView.jsx";
 import { LabelRow, TreeRow } from "./Rows.jsx";
 import { Toolbar } from "./Toolbar.jsx";
@@ -51,7 +69,11 @@ import { Toolbar } from "./Toolbar.jsx";
 // Every plan change is one validated operation on the server, previewed in a dialog first
 // when it changes the structure or a scope; claim moves pin the claims; the last changes of
 // both kinds can be undone. A re-plan or an assignment run underneath shows up without a
-// reload.
+// reload. "Changed by the last update" narrows the tree (or the labels) to the pages and labels
+// that got a claim the last update brought (each with how many), the proposals to those that
+// name one, and every claim list to those claims; such a claim says "New" everywhere. On a phone
+// the list (with the toolbar) and the chosen item (its actions below it) are two screens, with
+// "‹ List" to go back.
 
 const ID = TOOL_ID;
 
@@ -61,6 +83,9 @@ function PlanTool({ tool }) {
   const [nodeId, setNodeId] = useStoredState(ID, "node", OVERVIEW_ID);
   const [labelId, setLabelId] = useStoredState(ID, "label", null);
   const [tab, setTab] = useStoredState(ID, "itemTab", DETAILS_TAB);
+  const [updated, setUpdated] = useStoredState(ID, "updated", false);
+  const narrow = useNarrow();
+  const [screen, setScreen] = useStoredState(ID, "screen", LIST_SCREEN);
   const [dialog, setDialog] = useState(null);
   const [saving, setSaving] = useState(false);
   const [offer, setOffer] = useState(null);
@@ -95,11 +120,12 @@ function PlanTool({ tool }) {
   const repaired = useResource(() => api.get(listPath(REWRITTEN, "", 0, 1)), [], { watch, keepPrevious: true });
   const repairedRow = repairedRows(repaired.data);
   const labelsView = view === LABELS_VIEW;
-  const items = labelsView
+  const allItems = labelsView
     ? labelItems(overview)
     : ready
       ? [treeItems(overview)[0], ...changeSetRows(sets.data, nodeId), ...assignmentRows(overview, proposalItems), ...suggestionsRow, ...repairedRow, tagsRow, ...overview.nodes]
       : [];
+  const items = updated ? updatedItems(allItems, overview) : allItems;
   const selectedId = labelsView ? labelId : nodeId;
   const kind = kindOf(overview, selectedId);
   const proposal = labelsView ? null : proposalOfRow(proposalItems, selectedId);
@@ -129,6 +155,7 @@ function PlanTool({ tool }) {
   }, [overview, proposals.data, sets.data, suggestions.data]);
 
   const select = (id) => {
+    setScreen(DETAIL_SCREEN);
     if (id && overview.labels[id]) {
       setView(LABELS_VIEW);
       setLabelId(id);
@@ -333,13 +360,16 @@ function PlanTool({ tool }) {
         items={items}
         getKey={(item) => item.id}
         selectedKey={selectedId}
-        onSelect={labelsView ? setLabelId : setNodeId}
+        onSelect={(id) => {
+          (labelsView ? setLabelId : setNodeId)(id);
+          setScreen(DETAIL_SCREEN);
+        }}
         renderItem={(item) => (labelsView ? <LabelRow overview={overview} item={item} /> : <TreeRow overview={overview} item={item} />)}
       />
     </PanelState>
   );
 
-  const claims = { overview, watch, locked, saving, editClaims };
+  const claims = { overview, watch, locked, saving, editClaims, updated };
   let main = null;
   if (overview?.unreadable) main = <PanelState error={{ message: `The file ${overview.file} does not have the shape of a plan (C7).` }} />;
   else if (!ready) main = <PanelState loading={plan.loading} error={plan.error} onRetry={plan.reload} />;
@@ -357,7 +387,7 @@ function PlanTool({ tool }) {
   } else if (!labelsView && selectedId === ENTITY_TAGS_ID) {
     main = <EntityTagsView tags={tags} busy={saving} onDecide={decideTag} />;
   } else if (!labelsView && selectedId === PROPOSALS_ID) {
-    main = <ProposalsView overview={overview} proposals={proposals} busy={saving || locked} offer={offer} on={on} />;
+    main = <ProposalsView overview={overview} proposals={proposals} busy={saving || locked} offer={offer} on={on} updated={updated} />;
   } else if (proposal) {
     main = <ProposalDetail proposal={proposal} overview={overview} offer={offer} claims={claims} onMoved={proposals.reload} on={on} />;
   } else if (kind === "page") {
@@ -366,39 +396,54 @@ function PlanTool({ tool }) {
   else if (kind === "label") main = <LabelView overview={overview} labelId={selectedId} saving={saving} tab={tab} claims={claims} on={on} />;
   else main = <PanelState empty emptyText="Select an item in the list" />;
 
+  const toolbar = (
+    <Toolbar
+      overview={overview}
+      view={view}
+      onView={setView}
+      onUndo={undo}
+      saving={saving || locked}
+      pendingSets={sets.data?.pending ?? 0}
+      onChangeSets={() => select(CHANGE_SETS_ID)}
+      updated={updated}
+      onUpdated={setUpdated}
+    />
+  );
+  const side = ready && (
+    <ActionsPanel
+      overview={overview}
+      selectedId={selectedId}
+      proposal={proposal}
+      labelsView={labelsView}
+      saving={saving || locked}
+      lockedBy={lockedBy}
+      tab={tab}
+      on={on}
+    />
+  );
+  let layout;
+  if (!narrow) {
+    layout = <Layout toolId={tool.id} toolbar={toolbar} list={list} main={main} side={side} listWidth={{ initial: 340 }} />;
+  } else if (ready && phoneScreen(screen, selectedId) === DETAIL_SCREEN) {
+    const phone = (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="border-b border-slate-200 px-3 py-1">
+          <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
+            ‹ List
+          </button>
+        </div>
+        {main}
+        <div className="border-t border-slate-200">{side}</div>
+      </div>
+    );
+    layout = <Layout toolId={tool.id} main={phone} />;
+  } else {
+    layout = <Layout toolId={tool.id} toolbar={toolbar} main={list} />;
+  }
+
   return (
     <ClaimConversationProvider overview={overview}>
-      <Layout
-        toolId={tool.id}
-        toolbar={
-          <Toolbar
-            overview={overview}
-            view={view}
-            onView={setView}
-            onUndo={undo}
-            saving={saving || locked}
-            pendingSets={sets.data?.pending ?? 0}
-            onChangeSets={() => select(CHANGE_SETS_ID)}
-          />
-        }
-        list={list}
-        main={main}
-        side={
-          ready && (
-            <ActionsPanel
-              overview={overview}
-              selectedId={selectedId}
-              proposal={proposal}
-              labelsView={labelsView}
-              saving={saving || locked}
-              lockedBy={lockedBy}
-              tab={tab}
-              on={on}
-            />
-          )
-        }
-        listWidth={{ initial: 340 }}
-      />
+      {layout}
       <DialogHost dialog={dialog} overview={overview} close={() => setDialog(null)} save={save} accept={accept} />
     </ClaimConversationProvider>
   );

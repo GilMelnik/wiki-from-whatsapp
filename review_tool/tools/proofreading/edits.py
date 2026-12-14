@@ -12,6 +12,7 @@ of their own and in two groups since task 107). Read from the Outline's snapshot
 - ``edits_page``: one page's language edits ``{page_id, title, digest, fixes, last_accept}``
   (the shape of the Outline's page of fixes), each edit with its ``group``, ``edits`` (its one
   ``{old, new}``, so it is drawn as a fix is), its ``warning`` and, while proposed,
+  ``update`` (``["new"]`` when it is of step 10's asks in the last update, ``view.asks``), and
   ``acceptable`` / ``problem`` (``language.LanguageCheck.alone`` on the page as it stands, as
   the store checks it) and its passage (``fix_passages(around=False)``: the paragraph it
   stands in, then, as context, the start of what follows: the headings up to the next
@@ -74,7 +75,8 @@ def edits_page(view: OutlineView, page_id: str) -> dict[str, Any]:
                                      around=False)
         shown.append({**edit, "group": edit_group(edit),
                       "edits": [{"old": edit["old"], "new": edit["new"]}],
-                      "acceptable": acceptable, "problem": problem, **drawn})
+                      "acceptable": acceptable, "problem": problem, **drawn,
+                      "update": view.asks.proposal(page_id, edit, LANGUAGE)})
     return {"page_id": page_id, "title": titles.get(page_id),
             "digest": page_digest(view.wiki.page(page_id), edits), "fixes": shown,
             "last_accept": shown_accept(payload, titles, LANGUAGE)}

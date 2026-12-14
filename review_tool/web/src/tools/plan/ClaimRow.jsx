@@ -1,14 +1,14 @@
-import { Bidi, CorrectedBadge, countText, formatCount, Ltr, RepairedBadge, stanceOf, titleOf } from "@shell";
+import { Bidi, CorrectedBadge, countText, formatCount, Ltr, RepairedBadge, stanceOf, titleOf, UpdateBadges } from "@shell";
 import { closestPages } from "./assign.js";
 import { ConversationButton } from "./ConversationDialog.jsx";
-import { percent } from "./plan.js";
+import { CLAIM_UPDATE_BADGES, percent } from "./plan.js";
 
 // One claim in an assignment list: its text, stance, support, last date, labels, the
 // classifier's probability for this page / label, where else it is (for a claim on no page:
 // the pages the classifier found closest), a mark for claims the owner pinned by hand and for
 // ids the next assignment run will change. A probability under the step's own bar (its
 // decision rules, from the server) is marked. Clicking the row (or its box) picks it for a
-// bulk move; a row without `onToggle` has no box (its actions are its own, in `children`, shown
+// bulk move; a claim of the last update says "New"; a row without `onToggle` has no box (its actions are its own, in `children`, shown
 // under the claim). "Conversation" opens the claim in its conversation (ConversationDialog.jsx).
 
 function Quoted({ overview, id }) {
@@ -16,7 +16,7 @@ function Quoted({ overview, id }) {
 }
 
 function Where({ row, overview, scope, itemId }) {
-  if (!row.record) return <span className="badge badge-amber">New: not assigned yet</span>;
+  if (!row.record) return <span className="badge badge-amber">Not assigned yet</span>;
   const pages = row.pages ?? [];
   if (pages.length === 0) return scope === "unplaced" ? null : <span className="badge badge-slate">On no page</span>;
   if (scope === "page") {
@@ -99,6 +99,7 @@ export function ClaimRow({ row, overview, scope, itemId, picked, onToggle, picka
               {percent(certainty)}
             </span>
           )}
+          <UpdateBadges item={row} labels={CLAIM_UPDATE_BADGES} />
           {row.stance && <span className={`badge ${stance.badge}`}>{stance.label}</span>}
           {!row.missing && (
             <span>

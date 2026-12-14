@@ -59,6 +59,7 @@ from step_6_plan.model import (
 )
 from step_6_plan.operation_requests import Delete, Merge, Operation, quote, title_of
 from step_6_plan.operations import PlanEdit, kind_of
+from update_run.last_update import LatestUpdate
 from utils.json_io import read_json_file, write_json_file
 from utils.paths import resolve_claims_path
 from utils.reconcile import backup_file
@@ -118,6 +119,7 @@ class PlanStore:
         coverage_path: Path,
         history: PlanHistory,
         change_sets_path: Path,
+        update: LatestUpdate = LatestUpdate(),
     ) -> None:
         self.plan_edited = plan_edited
         self.source = plan_edited if plan_edited.is_file() else plan_original
@@ -138,6 +140,7 @@ class PlanStore:
         self.assignments = AssignmentsFile(assignments_original, assignments_edited)
         self.history = history
         self.change_sets = ChangeSetFile(change_sets_path)
+        self.update = update
         self._view: AssignmentView | None = None
 
     # --- reads ------------------------------------------------------------------
@@ -166,6 +169,16 @@ class PlanStore:
         return frozenset(sid for sid, record in (self.claims or {}).items()
                          if by_repair(self.raw_claims.get(record["claim_id"], {})))
 
+    @property
+    def new_ids(self) -> frozenset[str]:
+        """The short ids of the claims that rest on a message the last update brought."""
+
+        if not self.update.message_ids:
+            return frozenset()
+        return frozenset(sid for sid, record in (self.claims or {}).items()
+                         if self.update.brought(self.raw_claims.get(record["claim_id"], {})
+                                                .get("supporting_message_ids") or []))
+
     def _latest(self) -> UndoEntry | None:
         return self.history.latest((self.plan, self.assignments.fingerprint))
 
@@ -177,7 +190,7 @@ class PlanStore:
         self.assignments.require()
         if self._view is None:
             self._view = AssignmentView(self.plan, self.assignments.data, self.claims,
-                                        self.withheld, self.corrected, self.repaired)
+                                        self.withheld, self.corrected, self.repaired, self.new_ids)
         return self._view
 
     def overview(self) -> dict[str, Any]:
@@ -193,6 +206,7 @@ class PlanStore:
             "undo": {"label": latest.label, "at": latest.at, "change_set": latest.change_set}
             if latest else None,
             "claims_available": self.claims is not None,
+            "last_update": self.update.summary(),
         }
         try:
             coverage = self._coverage()
@@ -290,7 +304,7 @@ class PlanStore:
         }
 
     def claims_list(self, *, scope: str, item_id: str | None, role: str, sort: str, q: str,
-                    offset: int, limit: int) -> dict[str, Any]:
+                    offset: int, limit: int, updated: bool = False) -> dict[str, Any]:
         """One page of the claims on a page / with a label / on no page / waiting."""
 
         view = self.view
@@ -299,7 +313,7 @@ class PlanStore:
             if item_id not in items:
                 raise ItemNotFound(f"The plan has no {scope} with the id {item_id}.")
         return view.claims_list(scope=scope, item_id=item_id, role=role, sort=sort, q=q,
-                                offset=offset, limit=limit)
+                                offset=offset, limit=limit, updated=updated)
 
     def proposals(self) -> dict[str, Any]:
         return self.view.proposals_view(self.check_id)

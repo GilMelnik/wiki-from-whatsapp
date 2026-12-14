@@ -78,6 +78,7 @@ class PlanSetup:
         """A fresh tool (new store handle, empty history) on the same files, as after a restart."""
         tool = PlanTool(self.graph, coverage_path=self.coverage, audit_path=self.sources.audit,
                         decisions_path=self.root / "entity_tag_decisions.json",
+                        update_state=self.root / "update_state.json",
                         lock_timeout=SHORT_LOCK_TIMEOUT)
         app = build_app(self.root, specs=(tool.spec,), graph=self.graph)
         return TestClient(app, base_url=BASE_URL)
