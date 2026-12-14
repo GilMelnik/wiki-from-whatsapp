@@ -23,16 +23,19 @@ had decided before that update reached step 5 (later slices and re-runs never mo
 state at its END; ``--estimate`` writes nothing, ``--rebuild`` only appends (the record of
 before is kept). The state before an update is the last run of an older ``chat_until``
 (``ChangeRecord.last_run_before``): a slice and the full run of one update never touch it.
-Comparing the old answers with the new records instead would be wrong: a list whose
-fingerprint changed counts as waiting, so everything it had released would look withheld.
+Comparing the old answers with the new records instead would be wrong: on the new records an
+earlier group left with fewer than two claims of its list, or every group of a stored answer
+without its list (``claims``, written before that key existed) whose list changed, releases
+nothing, so what it had released would look withheld already before the update.
 
 ``update_reasons`` says, per claim the rule withholds, why the last update changed it (an
 OLDER claim the owner had marked before the update, ``marked``, gets no reason: for the owner
 nothing changed there):
 ``new`` (it rests on a message the last update brought), ``released`` (an older claim that was
 withheld before and the check releases now), ``withheld_again`` (an older claim the check
-released before and that is withheld now: its group was dropped when its list was asked
-again) or ``withheld`` (an older claim that was neither withheld nor released before, i.e.
+released before and that is withheld now: its group lost the claims or the people that
+backed it, or the answer was taken whole, under ``--rebuild`` or for a stored answer without
+its list) or ``withheld`` (an older claim that was neither withheld nor released before, i.e.
 published, and is withheld now). Without a run before the update only ``new`` is known; without
 a run of the update that holds marks, no older claim is left out for its marks.
 """

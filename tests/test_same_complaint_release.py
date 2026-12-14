@@ -43,16 +43,20 @@ class Setup:
         return load_claim_records(self.sources)
 
     def answer(self, entity_id: str, *groups: list[str], problem: str | None = None,
-               fingerprint: str | None = None) -> None:
-        """Store an answer for the entity's current list (or the given fingerprint)."""
+               fingerprint: str | None = None, with_list: bool = False) -> None:
+        """Store an answer for the entity's current list (or the given fingerprint); with
+        ``with_list``, the answer remembers that list (``claims``)."""
 
         records = load_claim_records(self.sources)
         stored = load_answers(self.answers)
+        claims = entity_lists(records)[entity_id]
         stored[entity_id] = {
-            "fingerprint": fingerprint or list_fingerprint(entity_lists(records)[entity_id]),
+            "fingerprint": fingerprint or list_fingerprint(claims),
             "groups": [{"label": "same problem", "claims": list(g)} for g in groups],
             "problem": problem, "answered_at": "2026-11-19T00:00:00+00:00",
         }
+        if with_list:
+            stored[entity_id]["claims"] = [claim["short_id"] for claim in claims]
         write_json_file({"entities": stored, "metadata": {}}, self.answers)
 
     def check(self) -> Check:
@@ -134,7 +138,8 @@ def test_a_claim_already_published_releases_the_lone_one(setup: Setup) -> None:
     assert setup.released() == {lone}  # the other one was never withheld
 
 
-def test_a_changed_list_releases_nothing_until_it_is_answered_again(setup: Setup) -> None:
+def test_a_changed_list_without_its_stored_list_releases_nothing_until_answered_again(
+        setup: Setup) -> None:
     a = setup.world.add(["e0001"], [1], text="First text.")
     b = setup.world.add(["e0001"], [2])
     setup.records()
@@ -148,6 +153,56 @@ def test_a_changed_list_releases_nothing_until_it_is_answered_again(setup: Setup
     setup.world.add(["e0001"], [3])  # a new claim joins the list
     setup.records()
     assert setup.released() == frozenset()
+
+
+def test_a_changed_list_keeps_the_groups_of_its_earlier_answer_in_force(setup: Setup) -> None:
+    a = setup.world.add(["e0001"], [1], text="First text.")
+    b = setup.world.add(["e0001"], [2])
+    setup.records()
+    setup.answer("e0001", [a, b], with_list=True)
+    setup.world.records[0]["claim_text"] = "Edited text."
+    setup.world.add(["e0001"], [3])  # a new claim joins the list
+    records = setup.records()
+    assert setup.check().states == {"e0001": WAITING}  # still waits for the check
+    assert setup.released() == {a, b}
+    assert withheld_ids(records, setup.sources) == {records[-1]["short_id"]}  # the new claim
+
+
+def test_a_waiting_group_whose_partner_left_the_list_stops_releasing(setup: Setup) -> None:
+    a = setup.world.add(["e0001"], [1])
+    b = setup.world.add(["e0001"], [2])
+    c = setup.world.add(["e0001"], [3])
+    d = setup.world.add(["e0001"], [4])
+    setup.records()
+    setup.answer("e0001", [a, b], [c, d], with_list=True)
+    assert setup.released() == {a, b, c, d}
+    setup.world.records = [r for r in setup.world.records if r["short_id"] != b]
+    setup.records()
+    assert setup.check().states == {"e0001": WAITING}
+    assert setup.released() == {c, d}
+
+
+def test_a_waiting_answer_that_does_not_fit_its_list_releases_nothing(
+        setup: Setup, caplog: pytest.LogCaptureFixture) -> None:
+    a = setup.world.add(["e0001"], [1])
+    b = setup.world.add(["e0001"], [2])
+    setup.records()
+    setup.answer("e0001", [a, b], with_list=True)
+    stored = load_answers(setup.answers)
+    stored["e0001"]["claims"] = [a]  # b is not in the list the answer remembers
+    write_json_file({"entities": stored, "metadata": {}}, setup.answers)
+    setup.world.add(["e0001"], [3])
+    setup.records()
+    with caplog.at_level(logging.WARNING):
+        assert setup.released() == frozenset()
+    assert "do not fit" in caplog.text
+
+
+def test_the_stored_list_of_an_answer_must_be_short_ids(setup: Setup) -> None:
+    write_json_file({"entities": {"e0001": {"fingerprint": "x", "claims": "g-1", "groups": []}},
+                     "metadata": {}}, setup.answers)
+    with pytest.raises(ValueError, match="e0001 is broken"):
+        load_answers(setup.answers)
 
 
 @pytest.mark.parametrize("groups, problem", [

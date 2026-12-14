@@ -29,17 +29,30 @@ short id found in both (a hand-edited file) counts as "keep withheld" only, with
 
 Every doubt ends in "stays withheld":
 - an entity's list (``entity_lists``) is its negative claims, in the order of the claims file;
-  a stored answer counts only while the list has the fingerprint it was given for
-  (``list_fingerprint``: short ids and texts, in order); a missing file or a stale answer
-  releases nothing of that entity;
+  a stored answer is the answer about today's list while the list has the fingerprint it was
+  given for (``list_fingerprint``: short ids and texts, in order); a missing file releases
+  nothing;
+- a stale answer (the list changed: it waits to be asked again, ``WAITING``) keeps its groups in
+  force when it remembers its list (``claims``): each group, restricted to the claims still in
+  the list, releases as usual while it keeps two claims (``merged_groups`` with no new answer),
+  so what an entity's groups released does not fall back to withheld between the arrival of a
+  new claim and the next good answer. A stale answer without ``claims`` (written before that key
+  existed) releases nothing of that entity;
 - a stored answer with a ``problem`` (the model's answer was unusable) or one that does not
   fit the list (an unknown id, a claim in two groups, a group of fewer than two claims) releases
   nothing of that entity and is logged.
 
+When a list with a stored answer is asked again, the run keeps the earlier groups and takes
+from the new answer only what a claim new to the list brings (``merged_groups``, the owner's
+rule: new claims may be withheld or release earlier withheld ones; older claims are not judged
+again).
+
 Files (private, 2-space JSON):
-- answers: ``{"entities": {entity_id: {"fingerprint": sha1, "groups": [{"label": English
-  text, "claims": [short_id, ...]}], "problem": str | null, "answered_at": iso}},
-  "metadata": {...}}``; no claim text, no person;
+- answers: ``{"entities": {entity_id: {"fingerprint": sha1, "claims": [short_id, ...],
+  "groups": [{"label": English text, "claims": [short_id, ...]}], "problem": str | null,
+  "answered_at": iso}}, "metadata": {...}}``; ``claims`` is the list the answer was about, in
+  the list's order (an entry written before that key existed has none); no claim text, no
+  person;
 - the owner's marks: ``{"keep_withheld": [short_id, ...], "released": [short_id, ...],
   "metadata": {"keep_withheld_count", "released_count", "updated_at"}}``, written by the
   Withheld page only (``save_marks``), never by a run; a file without ``released`` (written
@@ -134,8 +147,60 @@ def groups_problem(groups: Any, ids: Collection[str]) -> str | None:
     return None
 
 
+def merged_groups(earlier_groups: Sequence[Mapping[str, Any]], earlier_claims: Sequence[str],
+                  answer_groups: Sequence[Mapping[str, Any]], list_ids: Sequence[str]
+                  ) -> list[dict[str, Any]]:
+    """The groups of a list asked again: the earlier answer's groups kept, plus what the new
+    answer says about the claims new to the list (the owner's rule; plain data, no file).
+
+    ``earlier_groups`` (``[{"label", "claims": [short_id]}]``) were the answer about the list
+    ``earlier_claims``; ``answer_groups`` are the new answer about today's list ``list_ids``.
+    A claim is NEW to the list when it is not in ``earlier_claims``.
+
+    - Every earlier group stays with its label, restricted to the claims still in the list; it
+      is dropped when fewer than two of its claims remain at the end.
+    - A group of the new answer counts only when it holds a new claim. It brings its new claims
+      and its older claims that were in no earlier group: to the earlier group it shares the
+      most claims with (the first in stored order on a tie; that group keeps its label, no
+      other earlier group changes, two earlier groups are never merged); when it shares no
+      claim with an earlier group, they make a new group with the answer's label, if they are
+      two or more.
+    - A group of the new answer made of older claims only is ignored.
+
+    Order: the earlier groups in their stored order, then the new ones in the answer's order;
+    the claims of a group in the list's order. With no new answer (``answer_groups`` empty) the
+    result is the earlier groups still in force on today's list. ``ValueError`` when the
+    earlier groups do not fit ``earlier_claims`` or the answer does not fit ``list_ids``
+    (``groups_problem``)."""
+
+    for groups, ids, what in ((earlier_groups, earlier_claims, "earlier"),
+                              (answer_groups, list_ids, "new")):
+        problem = groups_problem(groups, ids)
+        if problem:
+            raise ValueError(f"The {what} same-complaint groups do not fit their list: {problem}")
+    order = {short_id: k for k, short_id in enumerate(list_ids)}
+    earlier = set(earlier_claims)
+    kept = [(group["label"], {c for c in group["claims"] if c in order}) for group in earlier_groups]
+    in_earlier = set().union(*(claims for _, claims in kept))
+    added: list[tuple[str, set[str]]] = []
+    for group in answer_groups:
+        claims = set(group["claims"])
+        if claims <= earlier:  # older claims only: they are not judged again
+            continue
+        joining = claims - in_earlier  # its new claims and its older ones in no earlier group
+        shared = [len(claims & members) for _, members in kept]
+        best = max(range(len(kept)), key=shared.__getitem__, default=None)
+        if best is not None and shared[best] > 0:
+            kept[best][1].update(joining)
+        elif len(joining) >= 2:
+            added.append((group["label"], joining))
+    return [{"label": label, "claims": sorted(claims, key=order.__getitem__)}
+            for label, claims in (*kept, *added) if len(claims) >= 2]
+
+
 def load_answers(path: Path = SAME_COMPLAINT_PATH) -> dict[str, Any]:
-    """The stored answers per entity id; ``{}`` when the check never ran."""
+    """The stored answers per entity id; ``{}`` when the check never ran. An entry's
+    ``claims``, when present, must be a list of short ids."""
 
     payload = read_json_if_present(path)
     if payload is None:
@@ -143,7 +208,13 @@ def load_answers(path: Path = SAME_COMPLAINT_PATH) -> dict[str, Any]:
     entities = payload.get("entities") if isinstance(payload, dict) else None
     if not isinstance(entities, dict):
         raise ValueError(f'{path} is not the same-complaint answers file: expected {{"entities": '
-                         '{entity_id: {fingerprint, groups, problem}}, "metadata": {...}}')
+                         '{entity_id: {fingerprint, claims, groups, problem, answered_at}}, '
+                         '"metadata": {...}}')
+    for entity_id, entry in entities.items():
+        claims = entry.get("claims", []) if isinstance(entry, dict) else []
+        if not isinstance(claims, list) or not all(isinstance(c, str) for c in claims):
+            raise ValueError(f'{path}: the answer about {entity_id} is broken: "claims" must be '
+                             'the list of short ids the answer was about')
     return entities
 
 
@@ -249,18 +320,40 @@ class Check:
         return {e: claims for e, claims in self.lists.items() if needs_call(claims, self.backers)}
 
     def _judge(self, entity_id: str, claims: Sequence[Record], entry: Any) -> str:
+        ids = [claim["short_id"] for claim in claims]
         fresh = isinstance(entry, dict) and entry.get("fingerprint") == list_fingerprint(claims)
         if not fresh:
-            return WAITING if needs_call(claims, self.backers) else NO_CALL
-        problem = entry.get("problem") or groups_problem(entry.get("groups"),
-                                                         [c["short_id"] for c in claims])
+            if not needs_call(claims, self.backers):
+                return NO_CALL
+            self._add_groups(entity_id, ids, self._in_force(entity_id, entry, ids))
+            return WAITING
+        problem = entry.get("problem") or groups_problem(entry.get("groups"), ids)
         if problem:
             self.problems[entity_id] = str(problem)
             logger.warning(f"Same-complaint answer for entity {entity_id} is unusable "
                            f"({problem}); none of its claims is released")
             return UNUSABLE
-        order = {claim["short_id"]: k for k, claim in enumerate(claims)}
-        for raw in entry["groups"]:
+        self._add_groups(entity_id, ids, entry["groups"])
+        return ANSWERED
+
+    @staticmethod
+    def _in_force(entity_id: str, entry: Any, ids: Sequence[str]) -> list[dict[str, Any]]:
+        """The groups of a stale answer that stay in force while its list waits: the ones of an
+        answer that remembers its list (``claims``), restricted to today's list ``ids``."""
+
+        if not isinstance(entry, dict) or "claims" not in entry or entry.get("problem"):
+            return []
+        try:
+            return merged_groups(entry.get("groups"), entry["claims"], [], ids)
+        except ValueError as exc:
+            logger.warning(f"Same-complaint answer for entity {entity_id}: {exc}; none of its "
+                           "claims is released until its list is answered again")
+            return []
+
+    def _add_groups(self, entity_id: str, ids: Sequence[str],
+                    groups: Iterable[Mapping[str, Any]]) -> None:
+        order = {short_id: k for k, short_id in enumerate(ids)}
+        for raw in groups:
             members = tuple(sorted(raw["claims"], key=order.__getitem__))
             kept = [short_id for short_id in members if short_id not in self.marks.keep_withheld]
             people = len(people_of(kept, self.backers))
@@ -268,7 +361,6 @@ class Check:
                              ) if people >= MIN_SUPPORTERS else ()
             self.groups.append(Group(entity_id, raw["label"], members, people,
                                      len(people_of(members, self.backers)), released))
-        return ANSWERED
 
 
 def withheld_ids(records: Sequence[Record], sources: ClaimSources = ClaimSources()

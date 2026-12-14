@@ -116,13 +116,15 @@ export function countsText(counts) {
   ].join(" · ");
 }
 
-/** The warning about lists the check has not answered (or answered unusably), or null. */
+/** The warning about lists the check has not answered (or answered unusably), or null. A
+ * waiting list keeps the groups of its earlier answer in force until the check answers it. */
 export function listsWarning(lists) {
   if (!lists) return null;
+  const one = (count, single, plural) => (count === 1 ? single : plural);
   const parts = [];
-  if (lists.waiting > 0) parts.push(`${countText(lists.waiting, "entity", formatCount, "entities")} ${lists.waiting === 1 ? "waits" : "wait"} for the check (run ${RUN_COMMAND})`);
-  if (lists.unusable > 0) parts.push(`the answer about ${countText(lists.unusable, "entity", formatCount, "entities")} was unusable`);
-  return parts.length > 0 ? `${parts.join("; ")}: nothing of them is released.` : null;
+  if (lists.waiting > 0) parts.push(`${countText(lists.waiting, "entity", formatCount, "entities")} ${one(lists.waiting, "waits", "wait")} for the check (run ${RUN_COMMAND}): until it answers, only what ${one(lists.waiting, "its", "their")} earlier answer grouped is released`);
+  if (lists.unusable > 0) parts.push(`the answer about ${countText(lists.unusable, "entity", formatCount, "entities")} was unusable: nothing of ${one(lists.unusable, "it", "them")} is released`);
+  return parts.length > 0 ? `${parts.join("; ")}.` : null;
 }
 
 /** "2024-03" -> "2024-03-15", a date the shell's month format reads (mid-month: no time zone

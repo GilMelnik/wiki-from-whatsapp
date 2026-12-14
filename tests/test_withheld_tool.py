@@ -53,7 +53,9 @@ class Setup:
         self.client = TestClient(build_app(root, specs=(tool.spec,), graph=graph), base_url=BASE_URL)
 
     def answer(self, entity_id: str, *groups: list[str], fingerprint: str | None = None,
-               problem: str | None = None) -> None:
+               problem: str | None = None, remembered: Sequence[str] | None = None) -> None:
+        """Store an answer; ``remembered``: the keys of the list it says it was about."""
+
         stored = read_json_file(self.answers)["entities"] if self.answers.exists() else {}
         claims = entity_lists(load_claim_records(self.sources))[entity_id]
         stored[entity_id] = {
@@ -61,6 +63,8 @@ class Setup:
             "groups": [{"label": "did not return the deposit", "claims": [self.ids[k] for k in g]}
                        for g in groups],
             "answered_at": "2026-11-19T00:00:00+00:00"}
+        if remembered is not None:
+            stored[entity_id]["claims"] = [self.ids[k] for k in remembered]
         write_json_file({"entities": stored, "metadata": {}}, self.answers)
 
     def get(self, path: str, **params: Any) -> Any:
@@ -177,12 +181,23 @@ def test_the_same_complaint_twice_from_one_person_stays_withheld_and_says_so(pag
     assert world.get("/summary")["counts"]["released"] == 0
 
 
-def test_a_stale_or_unusable_answer_releases_nothing(page: Setup) -> None:
+def test_a_stale_answer_without_its_list_or_an_unusable_one_releases_nothing(page: Setup) -> None:
     page.answer("e0001", ["a", "b"], fingerprint="0" * 40)
     page.answer("e0003", ["f", "g"], problem="the model's answer did not parse")
     assert page.get("/summary")["lists"] == {"answered": 0, "waiting": 1, "unusable": 1}
     assert page.why()["a"] == "waiting" and page.why()["f"] == "unusable"
     assert page.get("/released") == {"entities": [], "by_you": [], "elsewhere": []}
+
+
+def test_a_waiting_answer_that_remembers_its_list_keeps_its_groups_on_the_page(
+        page: Setup) -> None:
+    page.answer("e0001", ["a", "b"], fingerprint="0" * 40, remembered="abcd")
+    page.answer("e0003")
+    assert page.get("/summary")["lists"] == {"answered": 1, "waiting": 1, "unusable": 0}
+    (entity,) = page.get("/released")["entities"]
+    assert [[c["short_id"] for c in g["claims"]] for g in entity["groups"]] == [
+        [page.ids["a"], page.ids["b"]]]
+    assert "a" not in page.why() and page.why()["c"] == "waiting"
 
 
 def test_search_finds_text_and_entity_names_in_any_case(page: Setup) -> None:

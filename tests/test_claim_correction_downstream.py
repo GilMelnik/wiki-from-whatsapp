@@ -247,7 +247,7 @@ def test_step_5_asks_again_about_every_list_the_corrected_claim_is_in(tmp_path: 
     sources = replace(sources, claims=edited)
     waiting = Check.load(load_claim_records(sources), sources)
     assert waiting.states["e0001"] == WAITING and waiting.states["e0002"] != WAITING
-    assert not {kept, lost} & set(waiting.released)  # withheld again until the check runs
+    assert {kept, lost} <= set(waiting.released)  # the earlier group stays in force meanwhile
     result = run_check(sources, model)
     assert result["due"] == 1 and model.calls[-1].request_id == "e0001" and len(model.calls) == 3
     assert set(Check.load(load_claim_records(sources), sources).released) >= {kept, lost}
