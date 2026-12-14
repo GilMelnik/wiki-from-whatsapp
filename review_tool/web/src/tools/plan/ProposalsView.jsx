@@ -1,5 +1,6 @@
-import { Bidi, changedByUpdate, claimCount, DryRun, formatCount, formatDateTime, JOB_STATE_LABELS, Ltr, Panel, PanelState, Section, titleOf, UpdateBadges, useJobs, usePicking } from "@shell";
+import { ADDED_CLASS, Bidi, changedByUpdate, claimCount, DELETED_CLASS, DryRun, formatCount, formatDateTime, JOB_STATE_LABELS, Ltr, Panel, PanelState, Section, titleOf, UpdateBadges, useJobs, usePicking } from "@shell";
 import { ASSIGNMENTS_KEY, placedCount, PROPOSAL_KINDS, proposalOperation, proposalRowId, STATUS_LABELS } from "./assign.js";
+import { DiffText } from "./ChangeSetCards.jsx";
 import { NotRunYet, RunAssignButton } from "./AssignmentViews.jsx";
 import { ClaimActions } from "./ClaimActions.jsx";
 import { ClaimRow } from "./ClaimRow.jsx";
@@ -19,6 +20,35 @@ import { PROPOSAL_UPDATE_BADGES } from "./plan.js";
 
 const KIND_BADGES = { page: "badge-emerald", label: "badge-sky", scope: "badge-amber" };
 const STATUS_BADGES = { pending: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
+
+/** The scope a proposal asks for. A wider scope is compared word by word with the page's
+ * scope now, as the "Proposed changes" cards do: added words bold in green, deleted words
+ * struck through in red. Once the page has that scope (the proposal was accepted as it is),
+ * and for a new page, the text is shown plain. */
+function Scope({ proposal }) {
+  const now = proposal.kind === "scope" ? proposal.target.scope : null;
+  if (now && now !== proposal.scope) {
+    return (
+      <div>
+        <p className="text-xs text-slate-500">
+          The page's scope with the change: <ins className={ADDED_CLASS}>added</ins>,{" "}
+          <del className={DELETED_CLASS}>deleted</del>
+        </p>
+        <DiffText before={now} after={proposal.scope} />
+      </div>
+    );
+  }
+  return (
+    <div>
+      <p className="text-xs text-slate-500">
+        {proposal.kind !== "scope" ? "The page's scope" : now ? "The wider scope (the page has it now)" : "The wider scope"}
+      </p>
+      <Bidi as="p" className="whitespace-pre-line leading-relaxed">
+        {proposal.scope}
+      </Bidi>
+    </div>
+  );
+}
 
 /** Every claim of the proposal, to read and to move by hand (as in the claim lists). */
 function ProposalClaims({ proposal, overview, claims, onMoved }) {
@@ -145,24 +175,7 @@ export function ProposalDetail({ proposal, overview, offer, claims, onMoved, on 
           <div className="card space-y-2">
             {proposal.description && <Bidi as="p">{proposal.description}</Bidi>}
             <Target proposal={proposal} overview={overview} />
-            {proposal.scope && (
-              <div className={proposal.kind === "scope" && proposal.target.scope ? "grid gap-4 md:grid-cols-2" : ""}>
-                {proposal.kind === "scope" && proposal.target.scope && (
-                  <div>
-                    <p className="text-xs text-slate-500">The scope now</p>
-                    <Bidi as="p" className="whitespace-pre-line leading-relaxed text-slate-600">
-                      {proposal.target.scope}
-                    </Bidi>
-                  </div>
-                )}
-                <div>
-                  <p className="text-xs text-slate-500">{proposal.kind === "scope" ? "The wider scope" : "The page's scope"}</p>
-                  <Bidi as="p" className="whitespace-pre-line leading-relaxed">
-                    {proposal.scope}
-                  </Bidi>
-                </div>
-              </div>
-            )}
+            {proposal.scope && <Scope proposal={proposal} />}
           </div>
         </Section>
         <Section title={`The claims it is for: ${claimCount(proposal.claims.length, formatCount)}`}>
