@@ -120,5 +120,5 @@ test("what happens next, from the server's facts", () => {
     `The same-complaint check (step 5) has no answer for today's list of negative claims about ${quote("Good Body")}, so nothing of that list is released until its next run asks about it again.`,
   ]);
   assert.match(nextRunLines({ assignment: "unchanged", names_changed: true, entities_pending: false })[1], /has read the new names/);
-  assert.match(nextRunLines({ assignment: "unchanged", names_changed: true, entities_pending: true })[0], /does not ask this claim again yet/);
+  assert.match(nextRunLines({ assignment: "unchanged", names_changed: true, entities_pending: true })[0], /does not ask this claim again: only the names changed/);
 });

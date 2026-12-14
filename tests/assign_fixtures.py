@@ -27,6 +27,7 @@ from utils.llm_client.providers.typesafe import TypeSafeClassifierProvider
 from utils.paths import Artifact
 
 PageRule = Callable[[str, Sequence[str]], dict[str, float]]
+NEW_ENTITY = ("e0042", "Made-up new body")
 
 
 def wide_plan(extra: int = 2) -> dict[str, Any]:
@@ -136,3 +137,35 @@ class Workspace:
         return run(sources=self.sources, plan_path=self.plan_path,
                    artifact=self.artifact, classifier=classifier or FakeClassifier(),
                    llm=llm or FakeLLM([]), **kwargs)
+
+
+def with_new_name(claims: list[Record], *numbers: int) -> list[Record]:
+    """``claims`` with one more entity (``NEW_ENTITY``) filed for each claim of ``numbers``;
+    their text is unchanged."""
+
+    for n in numbers:
+        claims[n]["entity_ids"] = [*claims[n]["entity_ids"], NEW_ENTITY[0]]
+        claims[n]["entity_names"] = [*claims[n]["entity_names"], NEW_ENTITY[1]]
+    return claims
+
+
+def reworded(claims: list[Record], n: int) -> list[Record]:
+    """``claims`` with the text of claim ``n`` changed (same topic)."""
+
+    claims[n]["claim_text"] = f"Synthetic claim number {n} about topic {n % 4}, reworded."
+    return claims
+
+
+def drop_texts(*paths: Path) -> None:
+    """Make stored assignments files look written before ``metadata.texts`` existed."""
+
+    for path in paths:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        del payload["metadata"]["texts"]
+        write_json_file(payload, path)
+
+
+def asked_numbers(clf: FakeClassifier, kind: str = "page") -> list[int]:
+    """The numbers of the made-up claims that got a question of ``kind``, sorted."""
+
+    return sorted(int(state.split("number ")[1].split(" ")[0]) for state in clf.asked(kind))
