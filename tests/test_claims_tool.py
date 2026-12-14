@@ -33,7 +33,8 @@ class ClaimsSetup(ConversationSetup):
         threads = threads_handle(self.graph, GoldWindows.from_config())
         plan = PlanTool(self.graph, coverage_path=self.coverage, audit_path=self.sources.audit,
                         decisions_path=self.root / "entity_tag_decisions.json",
-                        threads=threads, lock_timeout=SHORT_LOCK_TIMEOUT)
+                        threads=threads, update_state=self.root / "update_state.json",
+                        lock_timeout=SHORT_LOCK_TIMEOUT)
         claims = ClaimsTool(plan.store_handle, threads, self.root / "update_state.json")
         app = build_app(self.root, specs=(plan.spec, claims.spec), graph=self.graph)
         return TestClient(app, base_url=BASE_URL)

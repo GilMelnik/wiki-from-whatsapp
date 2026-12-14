@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FIXES_ARTIFACT, Layout, ProposalsList, ProposalsOverview, ProposalsPanel, useNarrow, useProposals, useStoredState } from "@shell";
+import { FIXES_ARTIFACT, Layout, ProposalsList, ProposalsOverview, ProposalsPanel, UpdateFilter, useNarrow, useProposals, useStoredState } from "@shell";
 import { api } from "./api.js";
 import { DETAIL_SCREEN, LANGUAGE_KIND, LIST_SCREEN, phoneScreen, TOOL_ID } from "./proofreading.js";
 
@@ -11,7 +11,8 @@ import { DETAIL_SCREEN, LANGUAGE_KIND, LIST_SCREEN, phoneScreen, TOOL_ID } from 
 // numbers), "Reject all rewordings" its waiting rewordings; "Undo the last accept" puts the page
 // back. After a decision the next edit that waits is chosen, then the next page whose edits
 // wait. The choice is remembered in the browser. On a phone the list and the chosen page are
-// two screens, with a way back.
+// two screens, with a way back. "Changed by the last update" keeps the pages step 10 asked in the
+// last update and their edits of those asks, proposed and decided (each marked in every view).
 
 // The proofreading record says when step 10 last read the pages: every accept changes a page,
 // so its "out of date, run step 10" notice would follow each decision; this tool keeps quiet
@@ -23,10 +24,11 @@ function ProofreadingTool({ tool }) {
   const narrow = useNarrow();
   const [screen, setScreen] = useStoredState(TOOL_ID, "screen", LIST_SCREEN);
   const [marks, setMarks] = useStoredState(TOOL_ID, "marksShown", true);
+  const [updated, setUpdated] = useStoredState(TOOL_ID, "updated", false);
   const [busy, setBusy] = useState(false);
   // The fixes file holds the edits: a change to it reloads the list.
   const watch = useMemo(() => [...tool.reads, FIXES_ARTIFACT], [tool.reads]);
-  const shown = useProposals(LANGUAGE_KIND, { api, toolId: TOOL_ID, watch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN) });
+  const shown = useProposals(LANGUAGE_KIND, { api, toolId: TOOL_ID, watch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), updated });
 
   const back = narrow ? (
     <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
@@ -51,6 +53,7 @@ function ProofreadingTool({ tool }) {
       onDecided={shown.decided}
       titles={shown.list?.titles ?? NO_TITLES}
       marks={marks}
+      updated={updated}
     />
   ) : (
     <ProposalsOverview shown={shown} back={back} />
@@ -68,6 +71,7 @@ function ProofreadingTool({ tool }) {
         <input type="checkbox" checked={marks} onChange={(event) => setMarks(event.target.checked)} />
         Reference marks
       </label>
+      <UpdateFilter checked={updated} onChange={setUpdated} lastUpdate={shown.list?.last_update} count={shown.list?.updated} />
     </>
   );
 

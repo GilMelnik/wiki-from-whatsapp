@@ -1,4 +1,4 @@
-import { Bidi, formatCount, ItemList, ProposalsList } from "@shell";
+import { Bidi, changedByUpdate, formatCount, ItemList, ProposalsList, UpdateBadges } from "@shell";
 import { pageMarkCount, pageSizeText, PAGES_VIEW, SUGGESTIONS_VIEW, FIXES_VIEW, foldText, itemKind } from "./selection.js";
 import { shownPages } from "./outline.js";
 import { FIXES_KIND } from "./fixes.js";
@@ -12,6 +12,8 @@ import { FIXES_KIND } from "./fixes.js";
 // heading), the waiting ones first, the others folded under one row per group (opened with a
 // click; j / k pass over it). Pages: the
 // plan's pages under their categories, each with its size and how many suggestions name it.
+// "Changed by the last update" (`updated`) keeps the pages it asked, its fixes and its new
+// suggestions (each marked in every view).
 
 const VIEWS = [
   { id: SUGGESTIONS_VIEW, label: "Suggestions" },
@@ -20,6 +22,9 @@ const VIEWS = [
 ];
 
 const STATE_BADGES = { moved: "badge-emerald", dismissed: "badge-slate", unusable: "badge-rose" };
+// What the last update did (an item's or a page's `update`).
+const SUGGESTION_UPDATE_BADGES = { new: "New" };
+const PAGE_UPDATE_BADGES = { asked: "Asked by the last update" };
 const STATE_LABELS = { moved: "Moved", dismissed: "Dismissed", unusable: "Cannot be used" };
 
 /** The view switch (tabs); `proposals`: the Fixes view by id (useProposals). */
@@ -76,6 +81,7 @@ function SuggestionRow({ row }) {
       <span className="text-xs text-slate-600">
         <Bidi>{item.title ?? item.page_id}</Bidi> <span aria-label="to">→</span> <Bidi>{item.target_title ?? item.target_page_id}</Bidi>
       </span>
+      <UpdateBadges item={item} labels={SUGGESTION_UPDATE_BADGES} />
     </span>
   );
 }
@@ -87,6 +93,7 @@ function PageRow({ page }) {
       <span className="min-w-0 flex-1">
         <Bidi className="block">{page.title}</Bidi>
         <span className="text-xs text-slate-500">{pageSizeText(page)}</span>
+        <UpdateBadges item={page} labels={PAGE_UPDATE_BADGES} className="mt-0.5" />
       </span>
       {page.due && <span className="badge badge-sky shrink-0">Due</span>}
       {count > 0 && (
@@ -102,8 +109,9 @@ function PageRow({ page }) {
  *  row), `onPage(id)` for a page; `proposals`: the Fixes view by id (useProposals: its list,
  *  rows and choices); `busy`: a move or a decision is on its way,
  *  nothing in the list can be chosen meanwhile. */
-export function OutlineList({ view, onView, suggestions, rows, selectedKey, onSelect, pages, pageId, onPage, query, onQuery, busy, proposals }) {
-  const shown = view === PAGES_VIEW ? shownPages(pages, { query }) : [];
+export function OutlineList({ view, onView, suggestions, rows, selectedKey, onSelect, pages, pageId, onPage, query, onQuery, busy, proposals, updated = false }) {
+  const found = view === PAGES_VIEW ? shownPages(pages, { query }) : [];
+  const shown = updated ? found.filter(changedByUpdate) : found;
   return (
     <div className={`flex min-h-0 flex-1 flex-col ${busy ? "pointer-events-none opacity-60" : ""}`} aria-busy={busy}>
       <div className="shrink-0 space-y-2 border-b border-slate-200 p-2">
@@ -117,7 +125,7 @@ export function OutlineList({ view, onView, suggestions, rows, selectedKey, onSe
       ) : view === SUGGESTIONS_VIEW ? (
         <SuggestionsList suggestions={suggestions} rows={rows} selectedKey={selectedKey} onSelect={onSelect} />
       ) : shown.length === 0 ? (
-        <p className="p-6 text-center text-sm text-slate-500">No page matches.</p>
+        <p className="p-6 text-center text-sm text-slate-500">{updated ? "The last update asked no page that matches." : "No page matches."}</p>
       ) : (
         <ItemList items={shown} getKey={(page) => page.id} selectedKey={pageId} onSelect={onPage} sectionOf={(page) => page.path.join(" › ")} renderItem={(page) => <PageRow page={page} />} />
       )}

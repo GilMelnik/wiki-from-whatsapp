@@ -128,7 +128,7 @@ class SectionWorkspace(PagesWorkspace):
     def step_8(self, **kwargs: Any) -> dict[str, Any]:
         """Step 8 on the effective assignments, with a writer that must not be called."""
         llm, update = FakeWriter(), FakeWriter("fake-update")
-        result = run(sources=self.sources, plan_path=self.plan_path,
+        result = run(**self.step_record(8), sources=self.sources, plan_path=self.plan_path,
                      assignments_path=resolve(self.assignments_artifact), artifact=self.artifact,
                      llm=llm, update_llm=update, count_tokens=lambda *args: 0,
                      moves_path=self.moves_path, fixes_path=self.fixes_path, **kwargs)

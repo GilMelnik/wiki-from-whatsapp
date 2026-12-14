@@ -140,6 +140,12 @@ SECTION_SUGGESTIONS_PATH = step_path(STEP_8, section("pages")["sections"]["sugge
 # The fixes the update call proposes for written pages and the owner's decisions on them
 # (``page_engine.fixes.fixes_file``): ids, short ids and the model's edits; private.
 PAGE_FIXES_PATH = step_path(STEP_8, section("pages")["fixes"]["file"])
+# What steps 8, 9 and 10 asked in each update (``page_engine.runs.ask_record``): the asks per
+# page (step 9 also its new suggestions); the Outline and Proofreading tabs' "Changed by the last
+# update" read them.
+PAGE_ASKS_PATH = step_path(STEP_8, "page_asks.json")
+PLACEMENT_ASKS_PATH = step_path(STEP_9, "placement_asks.json")
+PROOFREAD_ASKS_PATH = step_path(STEP_10, "proofread_asks.json")
 
 # --------------------------------------------------------------- step 11 site
 # The published site lives in the repository, not under data_dir: step 11 owns ``docs/`` and

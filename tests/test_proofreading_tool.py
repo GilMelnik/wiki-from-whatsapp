@@ -66,14 +66,15 @@ class Setup:
                          upstream=("pages",)),
         ))
         outline = OutlineTool(graph.files(*OutlineTool.READS), root / "section_suggestions.json",
-                              ws.moves_path, mover=ws.mover)
+                              ws.moves_path, mover=ws.mover, **ws.update_paths())
         self.outline = outline
         tools = (outline.spec, ProofreadingTool(outline.store_handle, outline.mover).spec)
         self.client = TestClient(build_app(root, specs=tools, graph=graph), base_url=BASE_URL)
         proposals = {"clinics": [edit(*THE_QUEUE), edit(*OPENING, "calque"),
                                  edit(*CHECKS, "other")],
                      "hospital": [edit(*BIRTH)]}
-        run(pages_artifact=ws.artifact, record_path=root / "proofread.json", sources=ws.sources,
+        run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=root / "proofread.json",
+            sources=ws.sources,
             plan_path=ws.plan_path, fixes_path=ws.fixes_path,
             assignments_path=resolve(ws.assignments_artifact),
             llm=FakeProofreader(lambda page_id, body: proposals.get(page_id, [])))

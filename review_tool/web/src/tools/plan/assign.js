@@ -76,8 +76,8 @@ export function nextProposalRow(proposals, proposalId) {
 }
 
 /** The query of GET /assignments/claims (unset values left out by the api client). */
-export function claimsQuery(scope, itemId, view, offset) {
-  return { scope, id: itemId ?? undefined, role: scope === "page" ? view.role : undefined, sort: view.sort, q: view.q.trim() || undefined, offset };
+export function claimsQuery(scope, itemId, view, offset, updated = false) {
+  return { scope, id: itemId ?? undefined, role: scope === "page" ? view.role : undefined, sort: view.sort, q: view.q.trim() || undefined, offset, ...(updated ? { updated: "true" } : {}) };
 }
 
 /** Page ids in tree order. */

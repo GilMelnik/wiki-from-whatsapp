@@ -12,6 +12,46 @@ export const TREE_VIEW = "tree";
 export const LABELS_VIEW = "labels";
 
 export const KIND_LABELS = { page: "page", category: "category", label: "label" };
+
+// "Changed by the last update" (the server's `assignments.update`, and a row's or a proposal's
+// `update`): the badges.
+export const CLAIM_UPDATE_BADGES = { new: "New" };
+export const PROPOSAL_UPDATE_BADGES = { new_claims: "Names claims of the last update" };
+
+/** How many claims of the last update the page or label got (0 when none, or no update). */
+export function updateCount(overview, id) {
+  const update = overview?.assignments?.update;
+  return update?.pages?.[id] ?? update?.labels?.[id] ?? 0;
+}
+
+/**
+ * The list under "Changed by the last update": the rows that are not plan items stay (the
+ * claims on no page come first already), a proposal row only when it names a claim of the
+ * update; of the tree, the pages and labels that got such a claim, with the categories above
+ * them.
+ */
+export function updatedItems(items, overview) {
+  const parents = new Map((overview?.nodes ?? []).map((node) => [node.id, node.parent_id]));
+  const kept = new Set();
+  for (const item of items) {
+    if ((item.kind === "page" || item.kind === "label") && updateCount(overview, item.id) > 0) {
+      for (let id = item.id; id && !kept.has(id); id = parents.get(id)) kept.add(id);
+    }
+  }
+  const shown = items.filter((item) => {
+    if (item.kind === "proposal") return (item.proposal.update ?? []).length > 0;
+    if (item.kind === "page" || item.kind === "category" || item.kind === "label") return kept.has(item.id);
+    return true;
+  });
+  // A label's kind heads the first label of that kind that is still listed.
+  const headed = new Set();
+  return shown.map((item) => {
+    if (item.kind !== "label") return item;
+    const first = !headed.has(item.labelKind);
+    headed.add(item.labelKind);
+    return { ...item, first };
+  });
+}
 /** The rows of the tree list: the overview row, then every node in display order. */
 export function treeItems(overview) {
   return [{ id: OVERVIEW_ID, kind: "overview" }, ...(overview?.nodes ?? [])];

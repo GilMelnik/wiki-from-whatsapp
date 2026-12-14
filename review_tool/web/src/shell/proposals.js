@@ -35,6 +35,22 @@ export const DONE_FOLD = "fold:done";
  * kind: "page", page, section}), in the list's order, then one row folding the decided pages
  * away ({key: DONE_FOLD, kind: "fold", count, open}) and, when `open`, those pages under it.
  */
+/** The list (GET <route>) with only the pages the last update asked, when `updated` ("Changed by
+ * the last update"; a page's `update`), else as it is. */
+export function updatedList(list, updated) {
+  if (!updated || !list) return list;
+  return { ...list, pages: (list.pages ?? []).filter((page) => (page.update ?? []).length > 0) };
+}
+
+/** A page's sections (`kind.sections`) with only the proposals of the last update's asks, when
+ * `updated`; a section left with none is left out. */
+export function updatedSections(sections, updated) {
+  if (!updated) return sections;
+  return sections
+    .map((section) => ({ ...section, fixes: section.fixes.filter((fix) => (fix.update ?? []).length > 0) }))
+    .filter((section) => section.fixes.length > 0);
+}
+
 export function fixRows(list, open = false, waitingSection = "Fixes to decide") {
   const pages = list?.pages ?? [];
   const row = (page, section) => ({ key: page.page_id, kind: "page", page, section });

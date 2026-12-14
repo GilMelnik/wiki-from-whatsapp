@@ -1,8 +1,9 @@
-import { Bidi, claimCount, DryRun, formatCount, formatDateTime, JOB_STATE_LABELS, Ltr, Panel, PanelState, Section, titleOf, useJobs, usePicking } from "@shell";
+import { Bidi, changedByUpdate, claimCount, DryRun, formatCount, formatDateTime, JOB_STATE_LABELS, Ltr, Panel, PanelState, Section, titleOf, UpdateBadges, useJobs, usePicking } from "@shell";
 import { ASSIGNMENTS_KEY, placedCount, PROPOSAL_KINDS, proposalOperation, proposalRowId, STATUS_LABELS } from "./assign.js";
 import { NotRunYet, RunAssignButton } from "./AssignmentViews.jsx";
 import { ClaimActions } from "./ClaimActions.jsx";
 import { ClaimRow } from "./ClaimRow.jsx";
+import { PROPOSAL_UPDATE_BADGES } from "./plan.js";
 
 // The proposals of the assignment step for claims that fit no page: a new page, a new label
 // or a wider scope. The list column holds every proposal still to decide; one proposal shows,
@@ -13,7 +14,8 @@ import { ClaimRow } from "./ClaimRow.jsx";
 // owner fixes the id, the category or the text) and saves the plan change and the decision
 // together; the claims are then placed by the next assignment run, which is offered here (the
 // frame asks before a paid run). Rejected proposals are never made again; they can be put
-// back to pending from the list of all proposals.
+// back to pending from the list of all proposals. A proposal that names a claim of the last update
+// says so; "Changed by the last update" (`updated`) keeps only those.
 
 const KIND_BADGES = { page: "badge-emerald", label: "badge-sky", scope: "badge-amber" };
 const STATUS_BADGES = { pending: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
@@ -125,6 +127,7 @@ export function ProposalDetail({ proposal, overview, offer, claims, onMoved, on 
         <span className="flex flex-wrap items-center gap-2">
           <span className={`badge ${KIND_BADGES[proposal.kind] ?? "badge-slate"}`}>{PROPOSAL_KINDS[proposal.kind] ?? proposal.kind}</span>
           <span className={`badge ${STATUS_BADGES[proposal.status]}`}>{STATUS_LABELS[proposal.status] ?? proposal.status}</span>
+          <UpdateBadges item={proposal} labels={PROPOSAL_UPDATE_BADGES} />
           <span>Proposed by the assignment step</span>
         </span>
       }
@@ -203,7 +206,8 @@ function ProposalLine({ proposal, busy, on }) {
   return (
     <li className="card flex flex-wrap items-center gap-2">
       <span className={`badge ${KIND_BADGES[proposal.kind] ?? "badge-slate"}`}>{PROPOSAL_KINDS[proposal.kind] ?? proposal.kind}</span>
-      <Bidi className="min-w-0 flex-1">{proposal.title_he}</Bidi>
+      <Bidi className="min-w-[10rem] flex-1">{proposal.title_he}</Bidi>
+      <UpdateBadges item={proposal} labels={PROPOSAL_UPDATE_BADGES} />
       <span className="text-xs text-slate-500">
         {claimCount(proposal.claims.length, formatCount)}
         {placed > 0 && ` · ${formatCount(placed)} on a page`}
@@ -227,9 +231,10 @@ function ProposalLine({ proposal, busy, on }) {
 }
 
 /** Every proposal: those to decide (each opens), then the decided ones, folded. */
-export function ProposalsView({ overview, proposals, busy, offer, on }) {
+export function ProposalsView({ overview, proposals, busy, offer, on, updated = false }) {
   const summary = overview.assignments;
-  const items = proposals.data?.items ?? [];
+  const all = proposals.data?.items ?? [];
+  const items = updated ? all.filter(changedByUpdate) : all;
   const pending = items.filter((item) => item.status === "pending");
   const decided = items.filter((item) => item.status !== "pending");
   return (
@@ -245,7 +250,7 @@ export function ProposalsView({ overview, proposals, busy, offer, on }) {
             hasData={Boolean(proposals.data)}
             onRetry={proposals.reload}
             empty={Boolean(proposals.data) && items.length === 0}
-            emptyText="The assignment step proposed no changes: it found no shared subject among the claims it did not place."
+            emptyText={updated ? "No proposal names a claim of the last update." : "The assignment step proposed no changes: it found no shared subject among the claims it did not place."}
           >
             <section>
               <h3 className="section-title">To decide</h3>

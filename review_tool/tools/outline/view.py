@@ -8,6 +8,8 @@ decision per page (``PageFiles.runner``); the text is the EFFECTIVE page (the ow
 edited copy when there is one). Words are those a reader sees (``checks.prose_words``),
 claims the distinct claims the text cites. A section's paragraphs are the blocks of its own
 text (``page_engine.model.paragraphs``), each with the id a paragraph move names it by.
+``asks``: what the last update asked of the pages (``last_asks.UpdateAsks``), read with the
+same snapshot.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from page_engine.model.sections import (
 )
 from page_engine.runs.page_files import Wiki
 from page_engine.runs.planner import Job
+from review_tool.tools.outline.last_asks import UpdateAsks
 from step_6_plan.model import find_node, iter_nodes
 
 
@@ -45,10 +48,12 @@ def _section(body: str, section: Section) -> dict[str, Any]:
 class OutlineView:
     """The outline of one snapshot (see the module docstring)."""
 
-    def __init__(self, wiki: Wiki, jobs: Mapping[str, Job]) -> None:
+    def __init__(self, wiki: Wiki, jobs: Mapping[str, Job], asks: UpdateAsks = UpdateAsks()
+                 ) -> None:
         self.wiki = wiki
         self.jobs = jobs
         self.plan = wiki.corpus.plan
+        self.asks = asks
 
     def body(self, page_id: str) -> str | None:
         page = self.wiki.page(page_id)

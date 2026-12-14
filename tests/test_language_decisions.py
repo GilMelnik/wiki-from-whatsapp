@@ -45,7 +45,7 @@ def ws(tmp_path: Path) -> WrittenWorkspace:
 
 def proofread(ws: WrittenWorkspace, edits: list[dict[str, str]]) -> dict[str, Any]:
     """Step 10 with a fake editor that proposes ``edits`` for costs and nothing elsewhere."""
-    return run(pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
+    return run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
                sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                assignments_path=ws.assignments_path,
                llm=FakeProofreader(lambda page_id, body: edits if page_id == "costs" else []))

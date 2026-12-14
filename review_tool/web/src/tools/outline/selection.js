@@ -52,6 +52,16 @@ function groupSection(group) {
  * is in `openFolds`, those items under it. Each row: {key, kind: "item" | "fold", group,
  * section (the group's heading), item | count + open}.
  */
+/** The suggestions with only the items step 9 added in the last update (an item's `update`),
+ * a group left with none left out. */
+export function updatedSuggestions(suggestions) {
+  if (!suggestions) return suggestions;
+  const groups = (suggestions.groups ?? [])
+    .map((group) => ({ ...group, items: group.items.filter((item) => (item.update ?? []).length > 0) }))
+    .filter((group) => group.items.length > 0);
+  return { ...suggestions, groups };
+}
+
 export function suggestionRows(suggestions, openFolds = []) {
   return (suggestions?.groups ?? []).flatMap((group) => {
     const section = groupSection(group);

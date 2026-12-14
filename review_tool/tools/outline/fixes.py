@@ -8,7 +8,10 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
 
 - ``fixes_list`` (``kind``: ``FIXES``, or ``LANGUAGE`` for the language edits): ``{file,
   exists, counts: {proposed, accepted, rejected}, pages_waiting, pages: [{page_id, title,
-  proposed, accepted, rejected, done}], last_accept}``, the pages in the plan's order;
+  proposed, accepted, rejected, done, update, update_count}], last_accept, last_update,
+  updated}``, the pages in the plan's order (``update``: ``["asked"]`` when the last update asked
+  the page, ``update_count`` its proposals of those asks, ``updated`` their total;
+  ``view.asks``);
   ``last_accept``: ``{id, at, page_id, title, fixes}`` of the last accept that is not undone,
   when it is of that kind (``null``: none, or one of the other kind), the one an undo puts
   back.
@@ -55,6 +58,8 @@ from review_tool.tools.outline.highlights import fix_passages
 from review_tool.tools.outline.view import OutlineView
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
+# How many proposals of the listing are of the last update's asks.
+UPDATED = "updated"
 
 
 def shown_accept(payload: Mapping[str, Any], titles: Mapping[str, str], kind: str = FIXES
@@ -79,16 +84,21 @@ def fixes_list(view: OutlineView, path: Path, kind: str = FIXES) -> dict[str, An
     order = [*(pid for pid in view.page_ids() if pid in stored),
              *(pid for pid in stored if pid not in titles)]
     pages, total = [], Counter()
+    asks = view.asks
     for page_id in order:
-        counts = Counter(fix["status"] for fix in page_proposals(payload, page_id, kind))
+        proposals = page_proposals(payload, page_id, kind)
+        counts = Counter(fix["status"] for fix in proposals)
         if not counts:
             continue
         total.update(counts)
+        updated = sum(1 for fix in proposals if asks.proposal(page_id, fix, kind))
+        total[UPDATED] += updated
         pages.append({"page_id": page_id, "title": titles.get(page_id),
                       **{status: counts[status] for status in STATUSES},
-                      "done": counts[PROPOSED] == 0})
-    return {"file": str(path), "exists": path.is_file(),
-            "counts": {status: total[status] for status in STATUSES},
+                      "done": counts[PROPOSED] == 0, "update": asks.page(page_id, kind),
+                      "update_count": updated})
+    return {"file": str(path), "exists": path.is_file(), "last_update": asks.update.summary(),
+            "updated": total[UPDATED], "counts": {status: total[status] for status in STATUSES},
             "pages_waiting": sum(1 for page in pages if not page["done"]), "pages": pages,
             "last_accept": shown_accept(payload, titles, kind)}
 
@@ -115,7 +125,8 @@ def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
                 acceptable, problem = result.acceptable, result.problem
                 drawn = fix_passages(base.body, fix["edits"],
                                      lambda link: link_text(link, view.plan))
-        shown.append({**fix, "acceptable": acceptable, "problem": problem, **drawn})
+        shown.append({**fix, "acceptable": acceptable, "problem": problem, **drawn,
+                      "update": view.asks.proposal(page_id, fix, FIXES)})
     ask = latest_ask(payload, page_id) or {}
     return {"page_id": page_id, "title": titles.get(page_id),
             "digest": page_digest(view.wiki.page(page_id), fixes), "fixes": shown,

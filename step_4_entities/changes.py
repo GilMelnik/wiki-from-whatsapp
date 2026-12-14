@@ -165,6 +165,12 @@ class ChangeRecord:
         newest = max((self._day(run) for run in runs), default=None)
         return newest, [run for run in runs if self._day(run) == newest]
 
+    def runs_of(self, chat_until: str) -> list[dict[str, Any]]:
+        """Every run of the update ``chat_until``, in the order they ran."""
+
+        day = _checked_day(chat_until, "runs of")
+        return [run for run in self.runs() if self._day(run) == day]
+
     def first_run_of(self, chat_until: str) -> dict[str, Any] | None:
         """The first run of the update ``chat_until`` (None when none is recorded)."""
 
