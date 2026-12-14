@@ -134,6 +134,17 @@ def test_the_system_prompt_carries_the_owners_rules() -> None:
     assert "An empty list is the right answer for a page that needs nothing." in UPDATE_SYSTEM
 
 
+def test_a_caution_names_the_time_never_an_age() -> None:
+    """The owner's word of 2026-12-14: a caution that information may be out of date says the
+    time it is from. The prompt version stays, so no page is written again for it."""
+    assert PAGES_CONFIG["prompt_version"] == 8
+    for system in (WRITE_SYSTEM, UPDATE_SYSTEM):
+        rule_5 = system.split("\n5. ")[1].split("\n6. ")[0]
+        assert ("say it may be out of date. Say that with the time the information is from, "
+                'never with its age: "נכון לאוגוסט 2023, וייתכן שהמידע כבר אינו עדכני", never '
+                '"המידע בן כשנתיים". Everything else carries no date') in rule_5
+
+
 def test_revision_8_no_relative_time_nothing_local_and_the_pregnancy_spelling() -> None:
     """The owner's rules of 2026-12-05 (``pages.prompt_version`` 8), in both system prompts."""
     assert PAGES_CONFIG["prompt_version"] == 8

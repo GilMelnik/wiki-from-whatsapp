@@ -210,7 +210,10 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     a fix is one problem with everything its solution needs, a fix may restructure a sentence
     that takes a change in, and the kinds ``repeat`` and ``new_claim`` merge a detail into the
     sentence that stays. And once after the first three pages (OWNER-REQUESTS 124): a claim
-    that gets a sentence of its own is a new point, not a join."""
+    that gets a sentence of its own is a new point, not a join. The two system prompts were
+    retaken on 2026-12-14 on the owner's word (OWNER-REQUESTS 170): rule 5 says a caution
+    names the time the information is from, never its age; ``pages.prompt_version`` stays 8,
+    so no page is written again for it."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
@@ -223,8 +226,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     edits = edits_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry), _flatten(edits))] == [
-        "b030e03aab91beead40f46cee20946b5b43f6aeb308904814fb202e3619ba42e",
-        "8c266be9df7866b493292d0c9da82e6abb80caf6a4b0529d1b5ba66ffd26ee56",
+        "ea9029106722fecabef1d10e8d798f525052e079fcf61b0ab34551cbaf0027f9",
+        "32dce2d8798b2953d07f8e92b271012354af3d320ae44215149d5530f226705b",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "81a44eae38928fcce3873d1297d1c4198fd94db4897be36eaad9d85f1ca4ec69",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548",

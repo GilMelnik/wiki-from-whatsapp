@@ -179,7 +179,9 @@ costs, rules, laws and procedures, the quality of a provider (agency, clinic, la
 doctor, hospital, insurer...) and things that changed over time. There, lead with the \
 newest state and say when ("נכון למרץ 2025", from `last backed`, with Hebrew month names), \
 present the older as earlier ("בעבר, ב-2023, ..."), and when the newest information on such \
-a point is about two years older than <as_of> or more, say it may be out of date. \
+a point is about two years older than <as_of> or more, say it may be out of date. Say that \
+with the time the information is from, never with its age: "נכון לאוגוסט 2023, וייתכן שהמידע \
+כבר אינו עדכני", never "המידע בן כשנתיים". \
 Everything else carries no date: no "in July 2023 three members said". A view repeated over \
 the years may say so once, in words ("חזרה שוב ושוב בין 2022 ל-2025"), when that makes it \
 more trustworthy. Vary the sentences: lead with the subject. Never write a relative time \
