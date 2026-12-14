@@ -66,7 +66,11 @@ test("the toolbar counts and the warning about lists the check has not answered"
   assert.match(listsWarning({ answered: 0, waiting: 1, unusable: 0 }), /^1 entity waits for the check/);
   assert.equal(
     listsWarning({ answered: 0, waiting: 2, unusable: 1 }),
-    "2 entities wait for the check (run python -m step_5_same_complaint.run); the answer about 1 entity was unusable: nothing of them is released."
+    "2 entities wait for the check (run python -m step_5_same_complaint.run): until it answers, only what their earlier answer grouped is released; the answer about 1 entity was unusable: nothing of it is released."
+  );
+  assert.equal(
+    listsWarning({ answered: 0, waiting: 0, unusable: 2 }),
+    "the answer about 2 entities was unusable: nothing of them is released."
   );
 });
 

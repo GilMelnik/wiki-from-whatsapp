@@ -11,14 +11,18 @@ Endpoints, under ``/api/withheld``:
 
 - ``GET  /summary``                   counts (withheld by the rule, released by the check,
   released by you, still withheld, kept, groups, ``updated``: the claims the last update
-  changed), the lists per state of the check (answered, waiting, unusable), ``min_supporters``,
-  ``answered_at`` (when the check last wrote its answers) and ``last_update: {chat_until, problem}``
-  (the update "Changed by the last update" means; null when none is recorded)
+  changed), the lists per state of the check (answered, waiting, unusable; a waiting list
+  changed since its answer, or was never answered: until the check answers it again, the
+  groups of its earlier answer still release, restricted to the claims still in the list),
+  ``min_supporters``, ``answered_at`` (when the check last wrote its answers) and
+  ``last_update: {chat_until, problem}`` (the update "Changed by the last update" means; null
+  when none is recorded)
 - ``GET  /released``                  ``{entities: [{entity_id, entity_name, released, groups:
   [{label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status],
   elsewhere: [claim + status]}``: the groups that release a claim, or would without the
-  owner's marks, the most released first; the claims the owner released by hand; and the
-  claims the last update changed that are in neither (withheld now: new, or withheld again)
+  owner's marks (those of a waiting list included), the most released first; the claims the
+  owner released by hand; and the claims the last update changed that are in neither (withheld
+  now: new, or withheld again)
 - ``GET  /withheld?q=``               ``{items: [claim + withheld + why + filed_under +
   filed_under_claims + published_siblings], total, by_id}``: every claim the rule withholds
   (``q``: text or entity names; or nothing but short ids, ``by_id``: those claims), each

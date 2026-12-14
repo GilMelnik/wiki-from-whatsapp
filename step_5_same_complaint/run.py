@@ -16,10 +16,23 @@ entity:
   about every list again (the LLM disk cache answers repeats); ``--only`` asks about the given
   entities only and leaves every other stored answer as it is. A list longer than
   ``max_claims_per_call`` stops the run before any call (a list is never cut).
-- The answers are stored in ``ClaimSources.same_complaint`` (``SAME_COMPLAINT_PATH``) as short ids (shape: see
-  ``step_5_same_complaint.release``), with the run's metadata (model, prompt version, config, git
-  commit). An answer that does not fit its list is stored with its ``problem`` and releases
-  nothing; a call without an answer stores nothing (the next run asks again).
+- A list asked again is sent whole (only so can a new claim be matched with an older one), but
+  its earlier groups stay: the owner's rule, ``step_5_same_complaint.release.merged_groups``. A
+  new claim may join an earlier group or make a new one with new claims and older claims in no
+  earlier group; a group of the answer made of older claims only is ignored; an earlier group
+  is dropped only when fewer than two of its claims are still in the list. The prompt and the
+  request do not change: only what the run keeps of the answer. A list answered for the first
+  time, and every list under ``--rebuild`` (that is what rebuild means), take the answer whole;
+  so does a list whose stored answer has no ``claims`` (written before that key existed), with
+  one warning per run giving their number.
+- The answers are stored in ``ClaimSources.same_complaint`` (``SAME_COMPLAINT_PATH``) as short
+  ids, each with ``claims``, the list it is about (shape: see ``step_5_same_complaint.release``),
+  with the run's metadata (model, prompt version, config, git commit). For a list with a stored
+  answer (not under ``--rebuild``), an unusable answer or a call without an answer leaves the
+  stored answer as it is: the list waits and is asked again by the next run, and its earlier
+  groups stay in force meanwhile. For a list without one, an answer that does not fit its list
+  is stored with its ``problem`` and releases nothing, and a call without an answer stores
+  nothing (the next run asks again). The run's counts still name them ``unusable`` / ``failed``.
 - ``--estimate``: the calls a run would make that the LLM disk cache cannot answer, their
   input tokens (characters / ``estimate.chars_per_token``) and a price range from
   ``update.estimate.usd_per_million_tokens``: output at a low and a high figure per call
@@ -60,6 +73,7 @@ from step_5_same_complaint.release import (
     list_fingerprint,
     load_answers,
     load_marks,
+    merged_groups,
 )
 from utils.config import LLM_CONFIG, section
 from utils.json_io import write_json_file
@@ -234,18 +248,20 @@ class SameComplaintRun:
         else:
             entries = {} if rebuild else {e: entry for e, entry in stored.items() if e in asked}
         counts = {"lists": len(asked), "due": len(due), "answered": 0, "unusable": 0, "failed": 0}
+        taken_whole = 0  # lists asked again whose stored answer has no ``claims``
         for entity_id, claims in due.items():
-            if entity_id not in answers:
-                entries.pop(entity_id, None)
-                counts["failed"] += 1
+            earlier = None if rebuild else stored.get(entity_id)
+            entry = self._entry(entity_id, claims, answers.get(entity_id), earlier, counts)
+            if entry is None:  # no new answer to store: a stored answer stays as it is
+                if earlier is None:
+                    entries.pop(entity_id, None)
                 continue
-            groups, problem = parse_answer(answers[entity_id], local_ids(claims))
-            if problem:
-                self.logger.warning(f"Entity {entity_id}: the answer is unusable ({problem}); "
-                                    "none of its claims is released")
-            counts["unusable" if problem else "answered"] += 1
-            entries[entity_id] = {"fingerprint": list_fingerprint(claims), "groups": groups,
-                                  "problem": problem, "answered_at": utc_now()}
+            entries[entity_id] = entry
+            taken_whole += earlier is not None and "claims" not in earlier
+        if taken_whole:
+            self.logger.warning(f"{taken_whole} list(s) asked again had a stored answer without "
+                                "'claims' (written before that key existed): their new answers "
+                                "were taken whole, their earlier groups not kept")
         written = self._write(entries, stored, counts)
         # After the answers: a crash in between loses at worst a run, never records a wrong one.
         marks = load_marks(self.marks_path)
@@ -256,6 +272,32 @@ class SameComplaintRun:
         counts["released"] = len(check.released)
         self.logger.info(f"Same-complaint check done: {counts}; written: {written}")
         return {**counts, "written": written}
+
+    def _entry(self, entity_id: str, claims: Sequence[Record], answer: Any,
+               earlier: Mapping[str, Any] | None, counts: dict[str, int]
+               ) -> dict[str, Any] | None:
+        """The answer to store about a list asked about, counted in ``counts``: the model's
+        groups, kept with the ``earlier`` stored answer (None: first time, or ``--rebuild``) by
+        ``merged_groups`` when it remembers its list; ``None`` when nothing new is stored (no
+        answer, or an unusable one about a list with a stored answer)."""
+
+        if answer is None:
+            counts["failed"] += 1
+            return None
+        groups, problem = parse_answer(answer, local_ids(claims))
+        counts["unusable" if problem else "answered"] += 1
+        if problem:
+            self.logger.warning(f"Entity {entity_id}: the answer is unusable ({problem}); "
+                                + ("none of its claims is released" if earlier is None else
+                                   "its stored answer stays and the next run asks again"))
+            if earlier is not None:
+                return None
+        ids = [claim["short_id"] for claim in claims]
+        if earlier is not None and "claims" in earlier:
+            groups = merged_groups([] if earlier.get("problem") else earlier["groups"],
+                                   earlier["claims"], groups, ids)
+        return {"fingerprint": list_fingerprint(claims), "claims": ids, "groups": groups,
+                "problem": problem, "answered_at": utc_now()}
 
     def _ask(self, requests: Sequence[BatchRequest], *, batch: bool) -> dict[str, Any]:
         if not requests:
@@ -306,7 +348,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--only", nargs="+", metavar="ENTITY_ID",
                         help="ask about these entities only; every other answer stays")
     parser.add_argument("--rebuild", action="store_true",
-                        help="ask about every list again (the LLM disk cache answers repeats)")
+                        help="ask about every list again and take each answer whole, earlier "
+                             "groups not kept (the LLM disk cache answers repeats)")
     args = parser.parse_args(argv)
     run(rebuild=args.rebuild, only=args.only, estimate=args.estimate)
 

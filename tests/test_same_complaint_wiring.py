@@ -33,7 +33,7 @@ from tests.site_fixtures import issues_of, make_page, make_site_plan, run_site
 from tests.test_plan_tool_assignments import AssignSetup
 from tests.update_support import PAID_STEPS, newer_chat
 from tests.update_support import World as UpdateWorld
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.llm_client import _flatten
 from utils.paths import STEP_4, STEP_5, STEP_6, STEP_7
 
@@ -147,16 +147,32 @@ def test_a_claim_released_by_hand_reaches_the_writer_without_the_check(
     assert withheld(ws) == [SECOND]
 
 
-def test_a_stale_answer_releases_nothing_until_the_check_asks_again(ws: PagesWorkspace) -> None:
-    check(ws.sources)
+def edit_second_complaint(ws: PagesWorkspace) -> None:
+    """Change the text of the second complaint: the agency's list waits for the check."""
     claims = ws.claims()
     claims[6] = deposit_complaint(claims[6], claim_text="Synthetic: the deposit was kept (6).")
     write_claims(ws, claims)
+
+
+def test_a_stale_answer_keeps_its_groups_until_the_check_asks_again(ws: PagesWorkspace) -> None:
+    check(ws.sources)
+    edit_second_complaint(ws)
     ws.run()
-    assert withheld(ws) == [FIRST, SECOND]  # the stored answer was given for the old texts
+    assert withheld(ws) == []  # the list waits; the group of its earlier answer stays in force
     assert check(ws.sources)["due"] == 1
     ws.run(FakeWriter(), FakeWriter("fake-update"))
     assert withheld(ws) == []
+
+
+def test_a_stale_answer_without_its_list_releases_nothing(ws: PagesWorkspace) -> None:
+    check(ws.sources)
+    answers = read_json_file(ws.sources.same_complaint)
+    for entry in answers["entities"].values():  # written before answers stored their list
+        del entry["claims"]
+    write_json_file(answers, ws.sources.same_complaint)
+    edit_second_complaint(ws)
+    ws.run()
+    assert withheld(ws) == [FIRST, SECOND]  # the stored answer was given for the old texts
 
 
 def test_the_same_person_twice_releases_nothing(ws: PagesWorkspace) -> None:

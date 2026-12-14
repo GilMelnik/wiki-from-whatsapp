@@ -103,7 +103,11 @@ def test_an_unchanged_list_is_not_asked_again_and_a_changed_one_is(setup: Setup)
     changed = setup.run()
     assert changed["due"] == 1 and changed["written"]
     assert setup.model.calls[-1].request_id == "e0001"
-    assert setup.released() >= {ids["a"], ids["b"], ids["c"]}
+    # The answer now groups "c" with the deposit claims, but "c" is not new to the list: it is
+    # not judged again, and the earlier group stays as it was.
+    assert setup.released() >= {ids["a"], ids["b"]} and ids["c"] not in setup.released()
+    assert setup.stored()["entities"]["e0001"]["groups"] == [
+        {"label": LABELS[DEPOSIT], "claims": [ids["a"], ids["b"]]}]
 
 
 def test_rebuild_asks_every_list_again(setup: Setup) -> None:

@@ -36,8 +36,9 @@ SLOW = {"slow": "answers very slowly"}
 
 class Story:
     """Before the update the check grouped two deposit complaints about the agency; the update
-    brings a second slow-answer complaint, the agency's list is asked again, and the new answer
-    groups the slow answers and drops the deposit group."""
+    brings a second slow-answer complaint and deletes the deposit complaint "b", the agency's
+    list is asked again, and the new answer groups the slow answers: the new claim and "c". The
+    deposit group, left with "a" alone, is dropped."""
 
     def __init__(self, root: Path) -> None:
         self.world = World(root)
@@ -56,6 +57,7 @@ class Story:
 
     def bring_new_claim(self) -> str:
         self.ids["n"] = self.world.add(["e0001"], [5], text="Slow, slow answers.")
+        self.world.records = [r for r in self.world.records if r["short_id"] != self.ids["b"]]
         self.sources = self.world.write()
         return self.ids["n"]
 
@@ -93,14 +95,13 @@ def test_the_last_update_finds_new_released_and_withheld_again_claims(story: Sto
     before = story.record.last_run_before(NOW)
     assert before is not None and before["chat_until"] == BEFORE
     reasons = update_reasons([new], before, story.state())
-    assert story.keys(reasons) == {"n": NEW, "c": RELEASED_BY_UPDATE,
-                                   "a": WITHHELD_AGAIN, "b": WITHHELD_AGAIN}
+    assert story.keys(reasons) == {"n": NEW, "c": RELEASED_BY_UPDATE, "a": WITHHELD_AGAIN}
 
 
 def test_comparing_the_old_answers_on_the_new_records_is_the_trap(story: Story) -> None:
-    """The old answer does not fit the agency's new list (its fingerprint changed), so on the
-    new records it releases nothing: the deposit claims would look withheld before the update
-    and their loss would go unseen. The recorded state of before finds it."""
+    """On the new records the old answer's deposit group has lost "b", so "a" would look
+    withheld before the update and its loss would go unseen. The recorded state of before
+    finds it."""
 
     story.before()
     old_answers = load_answers(story.sources.same_complaint)
@@ -111,7 +112,7 @@ def test_comparing_the_old_answers_on_the_new_records_is_the_trap(story: Story) 
     assert story.keys(update_reasons([new], wrong, story.state())) == {
         "n": NEW, "c": RELEASED_BY_UPDATE}
     right = story.keys(update_reasons([new], story.record.last_run_before(NOW), story.state()))
-    assert right["a"] == right["b"] == WITHHELD_AGAIN
+    assert right["a"] == WITHHELD_AGAIN
 
 
 def test_a_slice_and_the_full_run_of_one_update_add_up(story: Story, tmp_path: Path) -> None:
@@ -225,7 +226,7 @@ def test_a_claim_the_owner_marked_before_the_update_gets_no_badge(marked: Marked
     assert marked.ids["e"] in marked.state()[RELEASED]  # the check alone would release it now
     reasons = marked.reasons()
     assert "c" not in reasons and "e" not in reasons  # both were the owner's decision
-    assert reasons == {"n": NEW, "a": WITHHELD_AGAIN, "b": WITHHELD_AGAIN}
+    assert reasons == {"n": NEW, "a": WITHHELD_AGAIN}
 
 
 def test_a_mark_set_after_the_first_run_of_the_update_keeps_the_badge(marked: Marked) -> None:
