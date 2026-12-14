@@ -1,12 +1,14 @@
 import { Bidi, Kbd, ToolLink, UpdateBadges, formatMonth, stanceOf } from "@shell";
+import { ClaimSupports } from "./Supports.jsx";
 import { canKeep, conversationParams, monthDate, peopleText, publishedNow, STATUS, THREADS_TOOL, UPDATE_BADGES } from "./withheld.js";
 
 // One claim as the owner judges it: the Hebrew text, its stance, how many people back it, its
 // month, where it stands, what the last update changed in it, the entities it names (one
 // decision covers it in every entity's list), a link to its conversation, the "Keep withheld"
 // switch (on: the check never releases it; switching it off again is the undo) and the
-// "Release" / "Withhold again" button (the owner's hand release and its undo). No person is
-// ever shown, only how many.
+// "Release" / "Withhold again" button (the owner's hand release and its undo), and what supports
+// it: the messages and reactions behind "backed by N people" (Supports.jsx; senders as the
+// Conversations tab shows them, at the owner's request of 2026-12-14).
 
 export function KeepSwitch({ claim, saving, onKeep }) {
   return (
@@ -70,8 +72,8 @@ export function ClaimFacts({ claim }) {
 
 /** A card of the Released view: with `onKeep`, the check's switch; with `onRelease`, the
  * "Withhold again" button of a claim the owner released by hand (or "Release" for one that is
- * withheld). */
-export function ClaimCard({ claim, saving, onKeep, onRelease }) {
+ * withheld); `supports`: what supports it (GET /supports), `config`: the page's numbers. */
+export function ClaimCard({ claim, saving, onKeep, onRelease, supports, config }) {
   return (
     <li className="space-y-2 rounded border border-slate-200 bg-white p-3">
       <Bidi as="p" className="leading-relaxed text-slate-900">
@@ -86,6 +88,7 @@ export function ClaimCard({ claim, saving, onKeep, onRelease }) {
         <EntityNames claim={claim} />
         <ConversationLink claim={claim} />
       </div>
+      <ClaimSupports claim={claim} supports={supports} config={config} />
     </li>
   );
 }

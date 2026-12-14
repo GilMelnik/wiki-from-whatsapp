@@ -40,8 +40,10 @@ import {
   releasedRows,
   releaseToast,
   RELEASED_VIEW,
+  shownClaimIds,
   shownClaims,
   STATUS,
+  THREADS_TOOL,
   TOOL_ID,
   UPDATE_BADGES,
   VETOES_KEY,
@@ -61,10 +63,14 @@ import {
 // entity and per reason), or in the order of the chat. "Changed by the last update" narrows both
 // views to the claims the last update brought and the older ones whose state it changed (a badge
 // says which, in every view); the "Still withheld" search also takes short ids. The interface is
-// English, the claims and names are Hebrew; no person is ever shown. On a phone the list (with
+// English, the claims and names are Hebrew. Each claim card shows what supports it: the
+// messages and reactions behind "backed by N people", with their senders as the Conversations
+// tab shows them (the owner's request of 2026-12-14; until then no person was shown), and on a
+// tap the chat around them. On a phone the list (with
 // the view tabs and filters) and the chosen item are two screens, with "‹ List" to go back.
 
 const api = createApi(TOOL_ID);
+const NO_SUPPORTS = {};
 const entityKey = (entity) => entity.entity_id;
 const claimKey = (claim) => claim.short_id;
 
@@ -171,6 +177,16 @@ function WithheldTool({ tool }) {
   const entity = rows.find((item) => item.entity_id === entityId) ?? null;
   const claim = claims.find((item) => item.short_id === claimId) ?? null;
   const minSupporters = summary.data?.min_supporters ?? 2;
+  // What supports each claim the main panel shows, fetched together (the conversations too
+  // decide them: a change to the threads reloads them).
+  const supportIds = shownClaimIds(view, claim, entity);
+  const supportsKey = supportIds.join(" ");
+  const supportsFound = useResource(() => (supportIds.length ? api.get("/supports", { ids: supportIds }) : null), [supportsKey], {
+    watch: [...watch, THREADS_TOOL],
+    keepPrevious: true,
+  });
+  const supports = supportsFound.data ?? NO_SUPPORTS;
+  const cards = { supports, config: summary.data?.config };
   useEffect(() => {
     if (released.data) setEntityId(keepSelection(rows, entityKey, entityId));
   }, [released.data, updated]);
@@ -307,7 +323,7 @@ function WithheldTool({ tool }) {
 
   const main = (back) =>
     view === WITHHELD_VIEW ? (
-      <ClaimDetail claim={claim} minSupporters={minSupporters} saving={saving} onKeep={onKeep} onRelease={onRelease} releaseKey="Space" back={back} />
+      <ClaimDetail claim={claim} minSupporters={minSupporters} saving={saving} onKeep={onKeep} onRelease={onRelease} releaseKey="Space" back={back} {...cards} />
     ) : entityId === BY_YOU_KEY || entityId === ELSEWHERE_KEY ? (
       <ClaimsOfRow
         kind={entityId === BY_YOU_KEY ? "by_you" : "elsewhere"}
@@ -315,9 +331,10 @@ function WithheldTool({ tool }) {
         saving={saving}
         onRelease={onRelease}
         back={back}
+        {...cards}
       />
     ) : (
-      <EntityGroups entity={entity} minSupporters={minSupporters} saving={saving} onKeep={onKeep} back={back} />
+      <EntityGroups entity={entity} minSupporters={minSupporters} saving={saving} onKeep={onKeep} back={back} {...cards} />
     );
 
   if (!narrow) return <Layout toolId={tool.id} toolbar={toolbar} list={list} main={main(null)} listWidth={{ initial: 360 }} />;

@@ -238,3 +238,63 @@ export function conversationParams(claim) {
 export function keepSelection(items, getKey, key) {
   return items.some((item) => getKey(item) === key) ? key : items[0] ? getKey(items[0]) : null;
 }
+
+// ------------------------------------------------------------------ the supports of a claim
+// (GET /api/withheld/supports: the messages that support or dispute it, and the line that makes
+// up "backed by N people")
+
+/** How the people of one side are made up: "1 wrote, 2 reacted 👍" (reactors by emoji). */
+function madeOf(wrote, reacted) {
+  const parts = [];
+  if (wrote > 0) parts.push(`${formatCount(wrote)} wrote`);
+  for (const { emoji, people } of reacted ?? []) parts.push(`${formatCount(people)} reacted${emoji ? ` ${emoji}` : ""}`);
+  return parts.join(", ");
+}
+
+/** "Backed by 2 people: 1 wrote, 1 reacted 👍" — the same number as the card's. */
+export function supportLine(line) {
+  const people = countText(line.supporters, "person", formatCount, "people");
+  const made = madeOf(line.wrote, line.reacted);
+  return `Backed by ${people}${made ? `: ${made}` : ""}`;
+}
+
+/** "Disputed by 1 person: 1 wrote", or null when nobody disputes it. */
+export function disputeLine(line) {
+  if (!line.opposers) return null;
+  const made = madeOf(line.opposers_wrote, line.opposers_reacted);
+  return `Disputed by ${countText(line.opposers, "person", formatCount, "people")}${made ? `: ${made}` : ""}`;
+}
+
+/** The note on messages the conversations no longer hold, or null. */
+export function missingNote(missing) {
+  if (!missing?.length) return null;
+  return `${countText(missing.length, "message")} this claim rests on ${missing.length === 1 ? "is" : "are"} in no conversation now (the split changed after the claim was written); the numbers above still count ${missing.length === 1 ? "it" : "them"}.`;
+}
+
+/** The messages a card shows: the first `limit` until "N more" is opened. */
+export function shownMessages(messages, limit, open = false) {
+  if (open || messages.length <= limit + 1) return { shown: messages, more: 0 };
+  return { shown: messages.slice(0, limit), more: messages.length - limit };
+}
+
+/** A long chat around cut in the middle: the first and last halves of `cut` messages, and how
+ * many are hidden between them (none while `open`, or when it is short enough). */
+export function cutMiddle(messages, cut, open = false) {
+  if (open || messages.length <= cut + 1) return { head: messages, hidden: 0, tail: [] };
+  const half = Math.ceil(cut / 2);
+  return { head: messages.slice(0, half), hidden: messages.length - 2 * half, tail: messages.slice(-half) };
+}
+
+// A reaction the audit counted for this claim, told apart from the others.
+export const REACTION_MARKS = {
+  support: { badge: "badge-emerald ring-1 ring-emerald-500", label: "counts", title: "Counted as support for this claim" },
+  oppose: { badge: "badge-rose ring-1 ring-rose-500", label: "against", title: "Counted against this claim" },
+};
+
+/** The short ids of the claims the main panel shows (their supports are fetched together). */
+export function shownClaimIds(view, claim, entity) {
+  if (view === WITHHELD_VIEW) return claim ? [claim.short_id] : [];
+  if (!entity) return [];
+  const claims = entity.groups ? entity.groups.flatMap((group) => group.claims) : (entity.by_you ?? entity.elsewhere ?? []);
+  return [...new Set(claims.map((item) => item.short_id))];
+}

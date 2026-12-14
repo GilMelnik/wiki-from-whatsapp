@@ -91,7 +91,7 @@ class ClaimSources:
         return {role: path for role, path in files.items() if path.is_file()}
 
 
-def _latest_sides(events: Iterable[tuple[str, str, str]]) -> dict[str, bool]:
+def latest_sides(events: Iterable[tuple[str, str, str]]) -> dict[str, bool]:
     """``person -> True when they count as an opposer``: each person on the side of their
     latest ``(person, date, side)`` event, the opposing side on the same date."""
 
@@ -106,12 +106,12 @@ def _latest_sides(events: Iterable[tuple[str, str, str]]) -> dict[str, bool]:
 def _sides(events: Iterable[tuple[str, str, str]]) -> dict[str, int]:
     """``{supporters, opposers}`` distinct-people counts from ``(person, date, side)`` events."""
 
-    latest = _latest_sides(events)
+    latest = latest_sides(events)
     opposers = sum(1 for is_opposer in latest.values() if is_opposer)
     return {"supporters": len(latest) - opposers, "opposers": opposers}
 
 
-def _events(audit_record: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+def audit_events(audit_record: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     """The ``(person, date, side)`` events of one claim's audit record."""
 
     return [
@@ -125,7 +125,7 @@ def _events(audit_record: Mapping[str, Any]) -> list[tuple[str, str, str]]:
 def people(audit_record: Mapping[str, Any]) -> dict[str, Any]:
     """``supporter_count``, ``opposer_count`` and ``by_month`` of one claim's audit record."""
 
-    events = _events(audit_record)
+    events = audit_events(audit_record)
     months: dict[str, list[tuple[str, str, str]]] = {}
     for event in events:
         if event[1]:
@@ -149,7 +149,7 @@ def claim_backers(records: Iterable[Record], audit: Path = AUDIT_PATH
     entries = {r["claim_id"]: r for r in read_json_file(audit).get("audit") or []}
     backers = {}
     for record in records:
-        sides = _latest_sides(_events(entries.get(record["claim_id"]) or {}))
+        sides = latest_sides(audit_events(entries.get(record["claim_id"]) or {}))
         backers[record["short_id"]] = frozenset(p for p, is_opposer in sides.items() if not is_opposer)
     return backers
 

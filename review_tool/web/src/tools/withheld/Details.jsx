@@ -1,14 +1,16 @@
 import { Bidi, Panel, PanelState } from "@shell";
 import { ClaimCard, ClaimFacts, ConversationLink, EntityNames, KeepSwitch, ReleaseButton } from "./ClaimCard.jsx";
+import { ClaimSupports } from "./Supports.jsx";
 import { claimState, CONVERSATION_LINK_ID, groupPeopleText, piecesNote, whyText } from "./withheld.js";
 
 // The main column. Released: the selected entity's groups, each with the English label the
 // model gave the complaint they share and its claims; or the claims the owner released by
 // hand. Still withheld: the selected claim, the entities it names, why nothing releases it,
-// and the owner's "Release" (or, once released, "Withhold again"). `back`: a phone's way back
-// to the list, in the panel's header.
+// and the owner's "Release" (or, once released, "Withhold again"). Every claim shows what supports
+// it (`supports`: short id -> GET /supports answer; `config`: the page's numbers). `back`: a
+// phone's way back to the list, in the panel's header.
 
-export function EntityGroups({ entity, minSupporters, saving, onKeep, back }) {
+export function EntityGroups({ entity, minSupporters, saving, onKeep, back, supports, config }) {
   return (
     <Panel title={entity ? <Bidi>{entity.entity_name}</Bidi> : "No entity selected"} subtitle="The groups the check found: claims that make the same complaint" actions={back}>
       <PanelState empty={!entity} emptyText="Pick an entity in the list">
@@ -20,7 +22,7 @@ export function EntityGroups({ entity, minSupporters, saving, onKeep, back }) {
                 <p className="text-xs text-slate-500">{groupPeopleText(group, minSupporters)}</p>
                 <ul className="space-y-2">
                   {group.claims.map((claim) => (
-                    <ClaimCard key={claim.short_id} claim={claim} saving={saving} onKeep={onKeep} />
+                    <ClaimCard key={claim.short_id} claim={claim} saving={saving} onKeep={onKeep} supports={supports[claim.short_id]} config={config} />
                   ))}
                 </ul>
               </section>
@@ -51,14 +53,14 @@ const CLAIM_ROWS = {
   },
 };
 
-export function ClaimsOfRow({ kind, claims, saving, onRelease, back }) {
+export function ClaimsOfRow({ kind, claims, saving, onRelease, back, supports, config }) {
   const { title, subtitle, emptyText } = CLAIM_ROWS[kind];
   return (
     <Panel title={title} subtitle={subtitle} actions={back}>
       <PanelState empty={claims.length === 0} emptyText={emptyText}>
         <ul className="space-y-2 p-4">
           {claims.map((claim) => (
-            <ClaimCard key={claim.short_id} claim={claim} saving={saving} onRelease={onRelease} />
+            <ClaimCard key={claim.short_id} claim={claim} saving={saving} onRelease={onRelease} supports={supports[claim.short_id]} config={config} />
           ))}
         </ul>
       </PanelState>
@@ -77,7 +79,7 @@ function StateNote({ claim, minSupporters }) {
   }
 }
 
-export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, releaseKey, back }) {
+export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, releaseKey, back, supports, config }) {
   return (
     <Panel title="Withheld claim" actions={back}>
       <PanelState empty={!claim} emptyText="Pick a claim in the list">
@@ -95,6 +97,7 @@ export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, r
               {claim.kept && <KeepSwitch claim={claim} saving={saving} onKeep={onKeep} />}
               <ConversationLink claim={claim} id={CONVERSATION_LINK_ID} />
             </div>
+            <ClaimSupports key={claim.short_id} claim={claim} supports={supports[claim.short_id]} config={config} />
           </div>
         )}
       </PanelState>
