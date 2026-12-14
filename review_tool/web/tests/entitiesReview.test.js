@@ -8,17 +8,16 @@ import {
   contactsToForm,
   FLAG_FILTERS,
   formToContacts,
-  lastUpdateText,
   moreShown,
   NOTHING_PICKED,
   pickedFor,
-  phoneScreen,
   sectionsFor,
   segments,
   statusOf,
   togglePicked,
-  updateBadges,
+  UPDATE_BADGES,
 } from "../src/tools/entities/entities.js";
+import { lastUpdateText, phoneScreen, updateBadges } from "@shell";
 
 test("a claim text is cut around its highlights", () => {
   const text = "Alpha works with Beta";
@@ -114,13 +113,13 @@ test("the flag filter offers what the last update changed first after all", () =
 
 test("the last update's reasons become badges in the server's order", () => {
   assert.deepEqual(
-    updateBadges({ update: ["new", "name", "look_alike"] }).map((badge) => badge.label),
+    updateBadges({ update: ["new", "name", "look_alike"] }, UPDATE_BADGES).map((badge) => badge.label),
     ["New", "New name", "New look-alike"]
   );
-  assert.deepEqual(updateBadges({ update: ["look_alike"] }), [{ reason: "look_alike", label: "New look-alike" }]);
-  assert.deepEqual(updateBadges({ update: [] }), []);
-  assert.deepEqual(updateBadges({}), []); // an older server sends no reasons
-  assert.deepEqual(updateBadges({ update: ["bogus"] }), []);
+  assert.deepEqual(updateBadges({ update: ["look_alike"] }, UPDATE_BADGES), [{ reason: "look_alike", label: "New look-alike", badge: "badge-sky" }]);
+  assert.deepEqual(updateBadges({ update: [] }, UPDATE_BADGES), []);
+  assert.deepEqual(updateBadges({}, UPDATE_BADGES), []); // an older server sends no reasons
+  assert.deepEqual(updateBadges({ update: ["bogus"] }, UPDATE_BADGES), []);
 });
 
 test("a phone shows the chosen entity only when one is chosen", () => {

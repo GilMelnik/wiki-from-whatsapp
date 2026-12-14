@@ -30,9 +30,12 @@ export function addressOf({ q, claim }) {
   return query ? `/${TOOL_ID}?${query}` : `/${TOOL_ID}`;
 }
 
-/** The parameters of one page of a search. */
-export function searchParams(q, offset) {
-  return { q: q.trim(), offset: String(offset), limit: String(PAGE_SIZE) };
+// Why the last update changed a claim (the server's `update`): it rests on a message it brought.
+export const UPDATE_BADGES = { new: "New" };
+
+/** The parameters of one page of a search (`updated`: only the claims of the last update). */
+export function searchParams(q, offset, updated = false) {
+  return { q: q.trim(), offset: String(offset), limit: String(PAGE_SIZE), ...(updated ? { updated: "true" } : {}) };
 }
 
 /**
@@ -52,9 +55,13 @@ export function showsList(answer) {
   return (answer?.items?.length ?? 0) > 1 || (answer?.total ?? 0) > (answer?.items?.length ?? 0);
 }
 
-/** The words of what the search found: "3 claims found" / "12 claims match" / "No claim matches". */
+/** The words of what the search found: "3 claims found" / "12 claims match" / "No claim matches";
+ * with no query under "Changed by the last update": "445 claims of the last update". */
 export function resultText(answer) {
-  if (!answer?.query) return "";
+  if (!answer?.query) {
+    if (!answer?.updated) return "";
+    return answer.total === 0 ? "No claim of the last update" : `${countText(answer.total, "claim", formatCount)} of the last update`;
+  }
   if (answer.by_id) {
     if (answer.items.length > 0) return `${countText(answer.items.length, "claim", formatCount)} found`;
     return answer.missing.length > 1 ? "No claim has any of these ids" : "No claim has this id";

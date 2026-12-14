@@ -87,7 +87,7 @@ function ReplyLink({ reply, own, colors, onJump }) {
  * for a read-only view); `outside`: dimmed (outside the gold window); `showTag`: the
  * conversation chip before the time (timeline); `highlight`: a search to mark; `marked`: a
  * lasting mark with the words of `markedLabel` (a link named this message, e.g. a claim rests
- * on it).
+ * on it). A message the last update brought (`in_last_update`, from the server) says "New".
  */
 export function MessageRow({ message, info, colors, selected, onToggle, outside, showTag, highlight, onJump, marked, markedLabel }) {
   const selectable = Boolean(onToggle);
@@ -119,6 +119,7 @@ export function MessageRow({ message, info, colors, selected, onToggle, outside,
           <span>{formatMoment(message.datetime)}</span>
           <Bidi className="font-medium text-slate-700">{message.sender}</Bidi>
           {marked && <span className="badge badge-amber">{markedLabel}</span>}
+          {message.in_last_update && <span className="badge badge-sky">New</span>}
           {message.reply_to && <ReplyLink reply={message.reply_to} own={message.thread_id} colors={colors} onJump={onJump} />}
         </div>
         {message.quote && (

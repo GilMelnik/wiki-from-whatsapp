@@ -25,6 +25,13 @@ entity:
   ``update.estimate.usd_per_million_tokens``: output at a low and a high figure per call
   (``estimate.output_tokens_per_call``), at ``update.estimate.batch_discount`` when the calls go
   as a batch. No model call, nothing written.
+- At the end of a run (not ``--estimate``), what the check releases and withholds now, and
+  the owner's marks as they are, are appended to its record of runs (``SAME_COMPLAINT_CHANGES_PATH``,
+  ``step_5_same_complaint.changes``), with the update the run belongs to: the date of the
+  chat's latest message (``step_4_entities.changes.chat_until_of`` on the C1 threads, found
+  before any call; a run fails there with a clear error when it cannot). The answers file and
+  the owner's marks are not touched by it; the Withheld tab's "Changed by the last update"
+  reads it.
 
 What the answers release, and so what is withheld now, is computed on every read
 (``step_5_same_complaint.release.withheld_ids``). In the pipeline the check is step 5: it runs
@@ -38,9 +45,12 @@ import argparse
 import logging
 import math
 from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
+from step_4_entities.changes import chat_until_of
 from step_4_entities.match_judge import CALL_ERRORS
+from step_5_same_complaint.changes import CheckRecord, check_state
 from step_5_same_complaint.claim_records import ClaimSources, Record, claim_backers, load_claim_records
 from step_5_same_complaint.release import (
     Check,
@@ -57,7 +67,7 @@ from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import stage_model, usd
-from utils.paths import STEP_5
+from utils.paths import SAME_COMPLAINT_CHANGES_PATH, STEP_5, resolve_threads_path
 from utils.timestamps import utc_now
 
 CONFIG = section("same_complaint")
@@ -190,9 +200,12 @@ class SameComplaintRun:
     """One run of the check over the current claim records (see the module docstring)."""
 
     def __init__(self, sources: ClaimSources, llm: LLMClient | None,
-                 logger: logging.Logger) -> None:
+                 logger: logging.Logger, threads_path: Path | None = None,
+                 changes_path: Path = SAME_COMPLAINT_CHANGES_PATH) -> None:
         self.answers_path = sources.same_complaint
         self.marks_path = sources.same_complaint_vetoes
+        self.threads_path = threads_path
+        self.record = CheckRecord(changes_path)
         self.logger = logger
         self.llm = llm or LLMClient.for_stage(CONFIG["stage"], logger=logger,
                                               max_tokens=CONFIG["max_output_tokens"])
@@ -213,6 +226,8 @@ class SameComplaintRun:
             result = estimate_calls(self.llm, list(requests.values()), batch=batch)
             self.logger.info(f"Estimate: {result}")
             return {"estimate": result, "lists": len(asked), "due": len(due)}
+        # Which update this run belongs to, known before anything is asked.
+        chat_until = chat_until_of(self.threads_path or resolve_threads_path(), "step 5")
         answers = self._ask(list(requests.values()), batch=batch)
         if only is not None:  # every other answer stays as it is
             entries = dict(stored)
@@ -232,7 +247,12 @@ class SameComplaintRun:
             entries[entity_id] = {"fingerprint": list_fingerprint(claims), "groups": groups,
                                   "problem": problem, "answered_at": utc_now()}
         written = self._write(entries, stored, counts)
-        check = Check(self.records, self.backers, entries, load_marks(self.marks_path))
+        # After the answers: a crash in between loses at worst a run, never records a wrong one.
+        marks = load_marks(self.marks_path)
+        if self.record.append(check_state(self.records, self.backers, entries, marks), chat_until):
+            self.logger.info(f"What the check releases now and the owner's marks (chat until "
+                             f"{chat_until}) recorded in {self.record.path}")
+        check = Check(self.records, self.backers, entries, marks)
         counts["released"] = len(check.released)
         self.logger.info(f"Same-complaint check done: {counts}; written: {written}")
         return {**counts, "written": written}
@@ -266,12 +286,13 @@ class SameComplaintRun:
 
 
 def run(*, rebuild: bool = False, only: Collection[str] | None = None, estimate: bool = False,
-        sources: ClaimSources = ClaimSources(), llm: LLMClient | None = None
+        sources: ClaimSources = ClaimSources(), llm: LLMClient | None = None,
+        threads_path: Path | None = None, changes_path: Path = SAME_COMPLAINT_CHANGES_PATH
         ) -> dict[str, Any]:
     logger = setup_step_logging(STEP_5)
     logger.info(f"Same-complaint check (commit {git_commit()}; config {CONFIG}; "
                 f"rebuild={rebuild}, only={only}, estimate={estimate})")
-    return SameComplaintRun(sources, llm, logger).run(
+    return SameComplaintRun(sources, llm, logger, threads_path, changes_path).run(
         rebuild=rebuild, only=only, estimate=estimate)
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { conversationPath, createApi, ItemList, Layout, Pager, PanelState, usePlanOverview, useResource, useShortcuts } from "@shell";
+import { conversationPath, createApi, ItemList, Layout, Pager, PanelState, UpdateFilter, usePlanOverview, useResource, useShortcuts, useStoredState } from "@shell";
 import { ClaimView, ResultRow } from "./ClaimView.jsx";
 import { missingText, PAGE_SIZE, resultText, SEARCH_DEBOUNCE_MS, searchParams, showsList, shownClaim, TOOL_ID, WATCH_ALSO } from "./claims.js";
 import { useAddress } from "./useAddress.js";
@@ -7,7 +7,9 @@ import { useAddress } from "./useAddress.js";
 // Claims: the owner types or pastes a claim's short id (with or without "g-", or several ids
 // separated by spaces, commas or new lines, as the reports name them) and sees each claim in
 // the conversation step 3 wrote it from, the view scrolled to the first message the claim rests
-// on; any other text searches the claims' text and entity names. The search and the chosen
+// on; any other text searches the claims' text and entity names. "Changed by the last update"
+// lists the claims that rest on a message the last update brought (narrowed by a text search;
+// a search by ids is not), each such claim badged in every list. The search and the chosen
 // claim are in the page's address, so a link to a claim can be sent. Read only: corrections
 // and moves are the Plan tool's. With several results the list stands beside the claim (on a
 // phone, above it). The interface is English, the claims and the messages are Hebrew.
@@ -51,8 +53,10 @@ function ClaimsTool({ tool }) {
   const inputRef = useRef(null);
   const [address, go] = useAddress();
   const [text, setText] = useState(address.q);
-  const [page, setPage] = useState({ q: address.q, offset: 0 });
-  const offset = page.q === address.q ? page.offset : 0;
+  // Only the claims of the last update.
+  const [updated, setUpdated] = useStoredState(TOOL_ID, "updated", false);
+  const [page, setPage] = useState({ q: address.q, updated, offset: 0 });
+  const offset = page.q === address.q && page.updated === updated ? page.offset : 0;
   const watch = [...tool.reads, ...WATCH_ALSO];
   const overview = usePlanOverview().data;
 
@@ -66,10 +70,11 @@ function ClaimsTool({ tool }) {
     return () => clearTimeout(timer);
   }, [text]);
 
-  const results = useResource(() => (address.q ? api.get("/search", searchParams(address.q, offset)) : null), [address.q, offset], {
+  const results = useResource(() => (address.q || updated ? api.get("/search", searchParams(address.q, offset, updated)) : null), [address.q, offset, updated], {
     watch,
     keepPrevious: true,
   });
+  const summary = useResource(() => api.get("/summary"), [], { watch });
   const found = results.data;
   const shortId = shownClaim(found, address.claim);
   const answer = useResource(() => (shortId ? api.get(conversationPath(shortId)) : null), [shortId], { watch });
@@ -81,6 +86,7 @@ function ClaimsTool({ tool }) {
   const toolbar = (
     <>
       <SearchBox inputRef={inputRef} value={text} onChange={setText} onSubmit={() => search()} />
+      <UpdateFilter checked={updated} onChange={setUpdated} lastUpdate={summary.data?.last_update} />
       <span className="text-xs text-slate-500">{resultText(found)}</span>
     </>
   );
@@ -92,7 +98,7 @@ function ClaimsTool({ tool }) {
         selectedKey={shortId}
         onSelect={(claim) => go({ q: address.q, claim })}
         total={found.total}
-        header={<Pager offset={offset} limit={PAGE_SIZE} total={found.total} onChange={(next) => setPage({ q: address.q, offset: next })} />}
+        header={<Pager offset={offset} limit={PAGE_SIZE} total={found.total} onChange={(next) => setPage({ q: address.q, updated, offset: next })} />}
         renderItem={(row) => <ResultRow row={row} overview={overview} />}
       />
     </aside>
@@ -107,8 +113,14 @@ function ClaimsTool({ tool }) {
           error={results.error}
           hasData={Boolean(found)}
           onRetry={results.reload}
-          empty={!address.q || (found && !shortId)}
-          emptyText={!address.q ? "Paste one or more claim ids, or search the claims' text and entity names." : found?.items.length ? "Pick a claim from the list." : resultText(found)}
+          empty={(!address.q && !updated) || (found && !shortId)}
+          emptyText={
+            !address.q && !updated
+              ? "Paste one or more claim ids, or search the claims' text and entity names."
+              : found?.items.length
+                ? "Pick a claim from the list."
+                : resultText(found)
+          }
         >
           <ClaimView answer={answer} overview={overview} onOpen={open} />
         </PanelState>

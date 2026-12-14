@@ -10,14 +10,18 @@ releases. Nothing here calls a model, and no person is ever shown: only how many
 Endpoints, under ``/api/withheld``:
 
 - ``GET  /summary``                   counts (withheld by the rule, released by the check,
-  released by you, still withheld, kept, groups), the lists per state of the check (answered,
-  waiting, unusable), ``min_supporters``, ``answered_at`` (when the check last wrote its answers)
+  released by you, still withheld, kept, groups, ``updated``: the claims the last update
+  changed), the lists per state of the check (answered, waiting, unusable), ``min_supporters``,
+  ``answered_at`` (when the check last wrote its answers) and ``last_update: {chat_until, problem}``
+  (the update "Changed by the last update" means; null when none is recorded)
 - ``GET  /released``                  ``{entities: [{entity_id, entity_name, released, groups:
-  [{label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status]}``:
-  the groups that release a claim, or would without the owner's marks, the most released first;
-  and the claims the owner released by hand
+  [{label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status],
+  elsewhere: [claim + status]}``: the groups that release a claim, or would without the
+  owner's marks, the most released first; the claims the owner released by hand; and the
+  claims the last update changed that are in neither (withheld now: new, or withheld again)
 - ``GET  /withheld?q=``               ``{items: [claim + withheld + why + filed_under +
-  filed_under_claims + published_siblings], total}``: every claim the rule withholds, each
+  filed_under_claims + published_siblings], total, by_id}``: every claim the rule withholds
+  (``q``: text or entity names; or nothing but short ids, ``by_id``: those claims), each
   saying whether it is withheld now (``total`` counts those), so a claim the owner just
   released keeps its place in the page's list; ``filed_under`` is the most specific entity it
   names (the one the fewest claims name) and ``filed_under_claims`` how many claims name that
@@ -31,13 +35,18 @@ Endpoints, under ``/api/withheld``:
   withheld" mark away)
 
 A claim is ``{short_id, thread_id, message_ids, text, stance, supporter_count, month,
-entity_names, kept, hand_released}`` (``thread_id`` and ``message_ids``, the messages the claim
-rests on, only open the conversation on this local site and mark them there); ``status`` is
+entity_names, kept, hand_released, update}`` (``thread_id`` and ``message_ids``, the messages
+the claim rests on, only open the conversation on this local site and mark them there;
+``update``: why the last update changed it, ``[]`` or one of ``new`` | ``released`` |
+``withheld_again`` | ``withheld``, see ``step_5_same_complaint.changes``); ``status`` is
 released | kept | by_you | short | published, ``why`` is kept | waiting | unusable | short |
 same_person | unmatched | alone (``short``: the owner's "keep withheld" marks left the claim's
 group with too few people; ``same_person``: the check found the same complaint in another
 claim, but one person made them all). An unknown short id -> 404; marking a claim the rule does not withhold ->
 409; the marks file locked by another writer -> 423.
+
+The page follows its files without a restart: the claims, entities and answers, the audit,
+step 5's record of runs and the update driver's state are watched (``StoreHandle``).
 """
 
 from __future__ import annotations
@@ -53,9 +62,11 @@ from review_tool.artifacts import ArtifactGraph
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
 from review_tool.tools.withheld.overview import ClaimsData, WithheldView
+from review_tool.tools.claims.search import short_ids_in
 from review_tool.tools.withheld.store import MarksTable
 from step_5_same_complaint.withhold import withholds
-from utils.paths import AUDIT_PATH
+from update_run.last_update import LatestUpdate, latest_update
+from utils.paths import AUDIT_PATH, SAME_COMPLAINT_CHANGES_PATH, UPDATE_STATE_PATH
 
 CLAIMS_KEY = "claims"
 ENTITIES_KEY = "entities"
@@ -78,6 +89,8 @@ class WithheldTool:
     WRITES = (MARKS_KEY,)
 
     def __init__(self, graph: ArtifactGraph, *, audit: Path = AUDIT_PATH,
+                 changes: Path = SAME_COMPLAINT_CHANGES_PATH,
+                 update_state: Path = UPDATE_STATE_PATH,
                  lock_timeout: float | None = None) -> None:
         marks = graph.node(MARKS_KEY).original
         self._marks: StoreHandle[MarksTable] = StoreHandle(
@@ -85,9 +98,11 @@ class WithheldTool:
         )
         self._data: StoreHandle[ClaimsData] = StoreHandle(
             partial(ClaimsData, graph.node(CLAIMS_KEY), graph.node(ENTITIES_KEY), audit,
-                    graph.node(ANSWERS_KEY).original),
-            (*graph.files(*self.READS), audit),
+                    graph.node(ANSWERS_KEY).original, changes),
+            (*graph.files(*self.READS), audit, changes),
         )
+        self._update: StoreHandle[LatestUpdate] = StoreHandle(
+            partial(latest_update, update_state), (update_state,))
         router = APIRouter()
         router.add_api_route("/summary", self.summary, methods=["GET"])
         router.add_api_route("/released", self.released, methods=["GET"])
@@ -99,18 +114,20 @@ class WithheldTool:
         )
 
     def _view(self) -> WithheldView:
-        return WithheldView(self._data.get(), self._marks.get().marks)
+        return WithheldView(self._data.get(), self._marks.get().marks, self._update.get())
 
     def summary(self) -> dict[str, Any]:
         return self._view().summary()
 
     def released(self) -> dict[str, Any]:
         view = self._view()
-        return {"entities": view.released_entities(), "by_you": view.by_you()}
+        return {"entities": view.released_entities(), "by_you": view.by_you(),
+                "elsewhere": view.elsewhere()}
 
     def withheld(self, q: str = "") -> dict[str, Any]:
         items = self._view().rule_withheld(q)
-        return {"items": items, "total": sum(1 for item in items if item["withheld"])}
+        return {"items": items, "total": sum(1 for item in items if item["withheld"]),
+                "by_id": short_ids_in(q) is not None}
 
     def _require_withheld_by_rule(self, short_id: str, nothing_to: str) -> None:
         record = next((r for r in self._data.get().records if r["short_id"] == short_id), None)

@@ -1,6 +1,6 @@
 // Labels and pure helpers of the entity tool (no React, so node --test can import them).
 
-import { formatDate } from "@shell";
+import { UPDATED_FILTER_LABEL } from "@shell";
 
 export const PAGE_SIZE = 100;
 // How many more claims "Show more" under a name adds (the detail shows the first three).
@@ -22,7 +22,7 @@ export const STATUS_FILTERS = [
 
 export const FLAG_FILTERS = [
   { value: "all", label: "All" },
-  { value: "updated", label: "Changed by the last update" },
+  { value: "updated", label: UPDATED_FILTER_LABEL },
   { value: "attached", label: "Names attached automatically" },
   { value: "conflict", label: "May be confused with another entity" },
   { value: "uncertain", label: "Uncertain contacts" },
@@ -30,22 +30,12 @@ export const FLAG_FILTERS = [
 ];
 
 // Why the last update of step 4 changed an entity (the server's `update` of a list item, in
-// its order) and the badge each reason shows.
-const UPDATE_BADGES = {
+// its order) and the badge each reason shows (the shell's UpdateBadges).
+export const UPDATE_BADGES = {
   new: "New",
   name: "New name",
   look_alike: "New look-alike",
 };
-
-/** Which update "Changed by the last update" means (the summary's `last_update`). */
-export function lastUpdateText(lastUpdate) {
-  return lastUpdate?.chat_until ? `The update of the chat until ${formatDate(lastUpdate.chat_until)}` : "No update recorded yet";
-}
-
-/** The badges of what the last update changed in the entity (none when it changed nothing). */
-export function updateBadges(entity) {
-  return (entity.update ?? []).filter((reason) => reason in UPDATE_BADGES).map((reason) => ({ reason, label: UPDATE_BADGES[reason] }));
-}
 
 export const SORTS = [
   { value: "review", label: "Needs review first" },
@@ -62,13 +52,6 @@ export const ORDERS = [
 ];
 
 // On a phone the list and the chosen entity are two screens (the Layout has no narrow form).
-export const LIST_SCREEN = "list";
-export const DETAIL_SCREEN = "detail";
-
-/** The phone screen to show: the entity only when one is chosen. */
-export function phoneScreen(screen, selectedId) {
-  return screen === DETAIL_SCREEN && selectedId ? DETAIL_SCREEN : LIST_SCREEN;
-}
 
 export const DEFAULT_VIEW = { status: "all", flag: "all", q: "", sort: "review", order: "desc" };
 

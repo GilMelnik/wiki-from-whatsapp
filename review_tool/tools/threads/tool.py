@@ -27,9 +27,16 @@ screens serve the hand-tagging of the gold windows. Endpoints, under ``/api/thre
   (``review_tool.tools.threads.knowledge``). Nothing here runs step 2.
 
 ``GET /threads`` also takes ``knowledge`` = all | yes | no | manual (set by hand) |
-needs_label | changed (made or changed by the owner's edits), and ``keep`` = thread ids listed
+needs_label | changed (made or changed by the owner's edits), ``updated`` (only the
+conversations that hold a message the last update brought) and ``keep`` = thread ids listed
 whatever the filter (the ones labelled since the filter was chosen, so the list does not jump);
-every row carries its ``knowledge`` label.
+every row carries its ``knowledge`` label, ``update`` (``["new"]``: every message is of the last
+update; ``["new_messages"]``: an older conversation that grew; else ``[]``) and
+``update_count`` (how many of its messages the last update brought). The summary also says
+which update that is (``last_update: {chat_until, problem} | null``, ``update_run.last_update``; the
+driver's state is watched, so a new update shows without a restart) and ``updated`` (how many
+conversations hold a message of it); in ``GET /view`` a message of the last update carries
+``in_last_update: true``.
 
 Errors: unknown thread, message or window → 404; an edit that does not fit, nothing to undo,
 an old-format file, a label before step 2 ever ran → 409; a bad ``context`` range → 422; the
@@ -42,6 +49,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -56,10 +64,14 @@ from review_tool.tools.threads.knowledge import KnowledgeFilter, KnowledgeLabels
 from review_tool.tools.threads.operations import EditRefused, UnknownItem
 from review_tool.tools.threads.store import OldFormat, ThreadsStore
 from review_tool.tools.threads.views import REVIEW_CONFIG, SortKind, parse_ranges
+from update_run.last_update import LatestUpdate, latest_update
+from utils.paths import UPDATE_STATE_PATH
 
 THREADS_KEY = "threads"
 EXPORT_KEY = "export"
 CLASSIFIED_KEY = "classified"
+# Why a conversation is "changed by the last update" (a row's ``update``).
+NEW, NEW_MESSAGES = "new", "new_messages"
 
 
 class MoveRequest(BaseModel):
@@ -108,9 +120,12 @@ class ThreadsTool:
         graph: ArtifactGraph,
         *,
         gold: GoldWindows | None = None,
+        update_state: Path = UPDATE_STATE_PATH,
         lock_timeout: float | None = None,
     ) -> None:
         self.gold = GoldWindows.from_config() if gold is None else gold
+        self._update: StoreHandle[LatestUpdate] = StoreHandle(
+            partial(latest_update, update_state), (update_state,))
         self.store_handle = threads_handle(graph, self.gold, lock_timeout=lock_timeout)
         classified = graph.node(CLASSIFIED_KEY)
         self._labels: StoreHandle[KnowledgeLabels] = StoreHandle(
@@ -134,13 +149,17 @@ class ThreadsTool:
         )
 
     def summary(self) -> dict[str, Any]:
-        return self.store_handle.get().summary()
+        store = self.store_handle.get()
+        update = self._update.get()
+        return {**store.summary(), "last_update": update.summary(),
+                "updated": sum(1 for thread in store.threads if _brought(thread, update))}
 
     def rows(
         self,
         q: str = "",
         sort: SortKind = "time",
         knowledge: KnowledgeFilter = "all",
+        updated: bool = False,
         keep: list[str] = Query([]),
     ) -> dict[str, Any]:
         store = self.store_handle.get()
@@ -148,14 +167,19 @@ class ThreadsTool:
             views = store.views
             answer = views.rows(q, sort)
         labels = self._labels.get()
+        update = self._update.get()
         changed = store.changed_ids if knowledge == "changed" else set()
         kept = set(keep)
         items = []
         for row in answer["items"]:
-            label = labels.label(views.by_id[row["thread_id"]])
-            if row["thread_id"] in kept or passes(label, knowledge, row["thread_id"] in changed):
-                items.append({**row, "knowledge": label})
-        return {**answer, "items": items, "knowledge": knowledge}
+            thread = views.by_id[row["thread_id"]]
+            label = labels.label(thread)
+            count = _brought(thread, update)
+            if row["thread_id"] in kept or (passes(label, knowledge, row["thread_id"] in changed)
+                                            and (count or not updated)):
+                reasons = [] if not count else [NEW] if count == row["size"] else [NEW_MESSAGES]
+                items.append({**row, "knowledge": label, "update": reasons, "update_count": count})
+        return {**answer, "items": items, "knowledge": knowledge, "updated": updated}
 
     def view(
         self,
@@ -171,9 +195,9 @@ class ThreadsTool:
         with _as_http_errors():
             views = self.store_handle.get().views
             if thread is not None:
-                return views.thread_view(thread, include, ranges, window)
+                return _marked(views.thread_view(thread, include, ranges, window), self._update.get())
             if window is not None:
-                return views.window_view(window, include, ranges)
+                return _marked(views.window_view(window, include, ranges), self._update.get())
         raise HTTPException(status_code=422, detail="Name a conversation (thread=…) or a gold window (window=…).")
 
     def set_done(self, index: int, body: DoneRequest) -> list[dict[str, Any]]:
@@ -207,6 +231,22 @@ class ThreadsTool:
             thread = self.store_handle.get().views.thread(thread_id)
             with self._labels.mutate() as labels:
                 return {"thread_id": thread_id, "label": labels.set(thread, body.value)}
+
+
+def _brought(thread: dict[str, Any], update: LatestUpdate) -> int:
+    """How many of the conversation's messages the last update brought."""
+    return update.brought(message["id"] for message in thread["messages"])
+
+
+def _marked(view: dict[str, Any], update: LatestUpdate) -> dict[str, Any]:
+    """The view with ``in_last_update: true`` on every message the last update brought."""
+    if not update.message_ids:
+        return view
+    for block in view["blocks"]:
+        block["messages"] = [{**message, "in_last_update": True}
+                             if str(message["id"]) in update.message_ids else message
+                             for message in block["messages"]]
+    return view
 
 
 @contextmanager

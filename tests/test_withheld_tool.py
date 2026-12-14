@@ -46,7 +46,10 @@ class Setup:
         graph = build_graph(root, optional_reads=True)
         graph.add(ArtifactNode("same_complaint", "Same-complaint answers", self.answers))
         graph.add(ArtifactNode("withheld_vetoes", "Kept withheld", self.vetoes))
-        tool = WithheldTool(graph, audit=self.sources.audit, lock_timeout=0.2)
+        self.changes = root / "same_complaint_changes.json"
+        self.state = root / "update_state.json"
+        tool = WithheldTool(graph, audit=self.sources.audit, changes=self.changes,
+                            update_state=self.state, lock_timeout=0.2)
         self.client = TestClient(build_app(root, specs=(tool.spec,), graph=graph), base_url=BASE_URL)
 
     def answer(self, entity_id: str, *groups: list[str], fingerprint: str | None = None,
@@ -100,12 +103,13 @@ def page(tmp_path: Path) -> Setup:
 def test_before_the_check_ran_every_lone_complaint_waits_or_is_alone(page: Setup) -> None:
     summary = page.get("/summary")
     assert summary["counts"] == {"withheld": 6, "released": 0, "released_by_you": 0,
-                                 "still_withheld": 6, "kept": 0, "released_groups": 0}
+                                 "still_withheld": 6, "kept": 0, "released_groups": 0,
+                                 "updated": 0}
     assert summary["lists"] == {"answered": 0, "waiting": 2, "unusable": 0}
     assert summary["min_supporters"] == 2 and summary["answered_at"] is None
     assert page.why() == {"a": "waiting", "b": "waiting", "c": "waiting", "e": "alone",
                           "f": "waiting", "g": "waiting"}
-    assert page.get("/released") == {"entities": [], "by_you": []}
+    assert page.get("/released") == {"entities": [], "by_you": [], "elsewhere": []}
 
 
 def test_the_released_view_shows_each_group_with_its_claims(page: Setup) -> None:
@@ -178,7 +182,7 @@ def test_a_stale_or_unusable_answer_releases_nothing(page: Setup) -> None:
     page.answer("e0003", ["f", "g"], problem="the model's answer did not parse")
     assert page.get("/summary")["lists"] == {"answered": 0, "waiting": 1, "unusable": 1}
     assert page.why()["a"] == "waiting" and page.why()["f"] == "unusable"
-    assert page.get("/released") == {"entities": [], "by_you": []}
+    assert page.get("/released") == {"entities": [], "by_you": [], "elsewhere": []}
 
 
 def test_search_finds_text_and_entity_names_in_any_case(page: Setup) -> None:
@@ -237,7 +241,8 @@ def test_a_withheld_claim_counts_the_published_claims_of_its_message(tmp_path: P
 def test_a_hand_release_publishes_a_lone_claim_and_can_be_taken_back(page: Setup) -> None:
     summary = page.release("e", True)["summary"]  # before the check ever ran
     assert summary["counts"] == {"withheld": 6, "released": 0, "released_by_you": 1,
-                                 "still_withheld": 5, "kept": 0, "released_groups": 0}
+                                 "still_withheld": 5, "kept": 0, "released_groups": 0,
+                                 "updated": 0}
     assert page.marks() == ([], ["e"])
     assert "e" not in page.why()
     row = next(r for r in page.get("/withheld")["items"] if r["short_id"] == page.ids["e"])

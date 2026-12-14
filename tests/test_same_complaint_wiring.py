@@ -15,7 +15,6 @@ from review_tool.artifacts import GRAPH
 from review_tool.steps import SERVED_STEPS
 from review_tool.toolset import TOOL_SPECS
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
-from step_5_same_complaint import run as same_complaint
 from step_5_same_complaint.release import (
     Marks,
     entity_lists,
@@ -29,7 +28,7 @@ from update_run.estimate import Estimator
 from tests.claim_fixtures import claim_record, claim_records, write_claim_inputs
 from tests.pages_fixtures import IDS, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import short_id_of
-from tests.same_complaint_support import FakeModel, World, person, same_text, set_backers
+from tests.same_complaint_support import FakeModel, World, person, run_check, same_text, set_backers
 from tests.site_fixtures import issues_of, make_page, make_site_plan, run_site
 from tests.test_plan_tool_assignments import AssignSetup
 from tests.update_support import PAID_STEPS, newer_chat
@@ -62,7 +61,7 @@ def write_claims(ws: PagesWorkspace, claims: list[Record]) -> None:
 
 def check(sources: ClaimSources) -> dict[str, Any]:
     """Run the same-complaint check with a model that groups the deposit complaints."""
-    return same_complaint.run(sources=sources, llm=FakeModel(same_text(DEPOSIT)))  # type: ignore[arg-type]
+    return run_check(sources, FakeModel(same_text(DEPOSIT)))
 
 
 def prompts(llm: FakeWriter) -> str:
@@ -234,7 +233,7 @@ def test_the_check_is_a_paid_step_between_the_entities_and_the_plan() -> None:
 
 def test_the_update_estimate_runs_the_check_dry(ws: PagesWorkspace) -> None:
     model = FakeModel(same_text(DEPOSIT))
-    run = partial(same_complaint.run, sources=ws.sources, llm=model)
+    run = partial(run_check, ws.sources, model)
     estimate = Estimator(lambda step: run)(SERVED_STEPS.step(STEP_5))
     assert estimate.paid_calls == 1 and estimate.usd > 0 and model.calls == []
     assert estimate.what.startswith("1 model call(s)") and not ws.sources.same_complaint.exists()

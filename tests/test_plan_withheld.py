@@ -12,12 +12,11 @@ from typing import Any
 import pytest
 
 from step_5_same_complaint.release import Marks, save_marks
-from step_5_same_complaint.run import run as check_same_complaints
 from step_6_plan.claim_list import PlanningRefused
 from step_6_plan.model import PLAN_CONFIG
 from step_6_plan.run import run
 from tests.plan_fixtures import PAGE_IDS, FakeClassifier, FakeLLM, make_proposal
-from tests.same_complaint_support import FakeModel, World, same_text
+from tests.same_complaint_support import FakeModel, World, run_check, same_text
 from utils.model_prices import stage_model, usd
 from utils.paths import Artifact
 
@@ -58,7 +57,7 @@ class Planning:
         """Step 5 answers every list: the deposit and the slow-answer complaints are the same."""
 
         model = FakeModel(same_text({"deposit": "kept the deposit", "answers": "slow answers"}))
-        check_same_complaints(sources=self.sources, llm=model)  # type: ignore[arg-type]
+        run_check(self.sources, model)
 
     def plan(self, llm: FakeLLM, **kwargs: Any) -> dict[str, Any]:
         return run(sources=self.sources, artifact=self.artifact, llm=llm,  # type: ignore[arg-type]

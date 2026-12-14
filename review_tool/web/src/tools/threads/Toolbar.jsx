@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Kbd, Select } from "@shell";
+import { Kbd, Select, UpdateFilter } from "@shell";
 import { knowledgeFilterOptions, MODES, progressText, SORTS, windowLabel } from "./threads.js";
 
 // The strip above the columns: what is listed (every conversation, searchable and filtered by
 // the knowledge label once step 2 has run — also to the conversations that need a label and to
 // those the owner's edits made or changed; or the gold windows, one at a time, with their done
-// marks).
+// marks). "Changed by the last update" narrows the list to the conversations that hold a
+// message the last update brought.
 
 const SEARCH_DELAY_MS = 300;
 
@@ -83,6 +84,12 @@ export function Toolbar({ data, locked, onToggleDone }) {
               onChange={(knowledge) => data.setSearch((previous) => ({ ...previous, knowledge }))}
             />
           )}
+          <UpdateFilter
+            checked={Boolean(data.search.updated)}
+            onChange={(updated) => data.setSearch((previous) => ({ ...previous, updated }))}
+            lastUpdate={data.summary.data?.last_update}
+            count={data.summary.data?.updated}
+          />
         </>
       )}
     </>

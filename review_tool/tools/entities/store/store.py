@@ -28,7 +28,7 @@ from review_tool.tools.entities.store.helpers import EntityNotFound, LastUpdate
 from review_tool.tools.entities.store.highlights import ClaimAnnotator
 from review_tool.tools.entities.store.members import MembersMixin
 from review_tool.tools.entities.store.views import ViewsMixin
-from step_4_entities.changes import ChangeRecord
+from step_4_entities.changes import EntityChangeRecord
 from step_4_entities.records import (
     claim_entity_index,
     entity_counts,
@@ -66,7 +66,7 @@ class EntityStore(ViewsMixin, ContextMixin, EditsMixin, MembersMixin):
                 if member.get("claim_ids") is None:
                     ids = self.claims.claims_for(member["name"]) - self.deleted_claims
                     member["claim_ids"] = sorted(ids)
-        self.last_update = LastUpdate(ChangeRecord(changes_path).last_update())
+        self.last_update = LastUpdate(EntityChangeRecord(changes_path).last_update())
         self._annotator: ClaimAnnotator | None = None
 
     @property

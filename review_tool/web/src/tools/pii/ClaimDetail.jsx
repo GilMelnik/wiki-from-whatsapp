@@ -131,13 +131,14 @@ function Subtitle({ claim }) {
   );
 }
 
-export function ClaimDetail({ detail, selectedId, chosen }) {
+/** `back`: a phone's way back to the list, in the panel's header. */
+export function ClaimDetail({ detail, selectedId, chosen, back }) {
   if (!selectedId) return <PanelState empty emptyText="Pick a claim in the list" />;
   const claim = detail.data?.claim;
   return (
     <PanelState loading={detail.loading} error={detail.error} hasData={Boolean(claim)} onRetry={detail.reload}>
       {claim && (
-        <Panel title={STATUS_LABELS[claim.status]} subtitle={<Subtitle claim={claim} />}>
+        <Panel title={STATUS_LABELS[claim.status]} subtitle={<Subtitle claim={claim} />} actions={back}>
           <div className="max-w-4xl space-y-6 p-4 text-sm">
             <TheClaim claim={claim} />
             <Section spaced title={claim.redactions.length === 1 ? "The removed detail" : "The removed details"}>

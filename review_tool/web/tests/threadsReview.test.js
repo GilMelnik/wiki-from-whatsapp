@@ -18,8 +18,10 @@ import {
   progressText,
   restOfThread,
   rowKnowledgeText,
+  updateLabels,
   windowRows,
 } from "../src/tools/threads/threads.js";
+import { updateBadges } from "@shell";
 
 const msg = (id, seq, content = "text") => ({ id, seq, datetime: `2025-01-01T10:${String(seq).padStart(2, "0")}:00`, content });
 const block = (thread_id, role, ids, extra = {}) => ({
@@ -152,4 +154,15 @@ test("the filter offers the conversations needing a label and those changed by t
     ["manual", "Set by hand (2)"],
   ]);
   assert.equal(knowledgeFilterOptions(undefined)[1].label, "Needs a label");
+});
+
+test("the last update: the filter's request, a row's badge with its count, the empty list", () => {
+  assert.deepEqual(listParams({ q: "", sort: "time", knowledge: "all", updated: true }), { q: "", sort: "time", knowledge: "all", updated: "true", keep: [] });
+  assert.equal(listParams({ q: "", sort: "time", updated: false }).updated, undefined);
+  const grown = { update: ["new_messages"], update_count: 3 };
+  assert.deepEqual(updateBadges(grown, updateLabels(grown)).map((badge) => badge.label), ["3 new messages"]);
+  const fresh = { update: ["new"], update_count: 5 };
+  assert.deepEqual(updateBadges(fresh, updateLabels(fresh)).map((badge) => badge.label), ["New"]);
+  assert.equal(updateLabels({ update: ["new_messages"] }).new_messages, "New messages");
+  assert.equal(emptyListText({ q: "", updated: true }), "No conversation that matches holds a message of the last update.");
 });

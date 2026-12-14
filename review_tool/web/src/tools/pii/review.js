@@ -3,6 +3,9 @@ import { countText } from "@shell";
 
 export const PAGE_SIZE = 100;
 
+// Why the last update changed a claim (the server's `update`): it rests on a message it brought.
+export const UPDATE_BADGES = { new: "New" };
+
 // The mark step 3 puts in the claim text in place of a removed detail (content, kept as is).
 export const MARK = "[הוסר]";
 

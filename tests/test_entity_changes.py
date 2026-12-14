@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from step_4_entities import run as step_run
-from step_4_entities.changes import ChangeRecord, chat_until_of, fold_changes
+from step_4_entities.changes import EntityChangeRecord, chat_until_of, fold_changes
 from tests.entities_fixtures import CHAT_UNTIL, write_chat
 from tests.test_entities_update import BASE, Step, _claim
 from utils.config import ENTITIES_CONFIG
@@ -71,7 +71,7 @@ def test_fold_changes_of_the_same_entities_is_empty() -> None:
 
 
 def test_a_missing_or_empty_record_has_no_last_update(tmp_path: Path) -> None:
-    record = ChangeRecord(tmp_path / "entity_changes.json")
+    record = EntityChangeRecord(tmp_path / "entity_changes.json")
     assert record.runs() == [] and record.last_update() == {"chat_until": None, **NOTHING}
     record.clear()
     assert json.loads(record.path.read_text(encoding="utf-8")) == {"runs": []}
@@ -79,13 +79,13 @@ def test_a_missing_or_empty_record_has_no_last_update(tmp_path: Path) -> None:
 
 
 def test_a_run_with_nothing_is_not_added(tmp_path: Path) -> None:
-    record = ChangeRecord(tmp_path / "entity_changes.json")
+    record = EntityChangeRecord(tmp_path / "entity_changes.json")
     assert not record.append(NOTHING, chat_until="2026-12-11")
     assert not record.path.exists()
 
 
 def test_folds_days_apart_of_one_chat_date_are_one_update(tmp_path: Path) -> None:
-    record = ChangeRecord(tmp_path / "entity_changes.json")
+    record = EntityChangeRecord(tmp_path / "entity_changes.json")
     record.append({**NOTHING, "new": ["e0001"], "gained_name": {"e0005": ["Old"]}},
                   chat_until="2026-08-31", at="2026-09-02T10:00:00+00:00")  # the update before
     record.append({**NOTHING, "new": ["e0002"], "gained_name": {"e0005": ["Slice"]}},
@@ -103,7 +103,7 @@ def test_folds_days_apart_of_one_chat_date_are_one_update(tmp_path: Path) -> Non
 
 
 def test_a_newer_chat_date_replaces_the_last_update(tmp_path: Path) -> None:
-    record = ChangeRecord(tmp_path / "entity_changes.json")
+    record = EntityChangeRecord(tmp_path / "entity_changes.json")
     record.append({**NOTHING, "new": ["e0001"]}, chat_until="2026-08-31")
     record.append({**NOTHING, "new": ["e0002"]}, chat_until="2027-03-01")
     # Recorded late (the fold that ran before the record existed): still an older update.
@@ -113,7 +113,7 @@ def test_a_newer_chat_date_replaces_the_last_update(tmp_path: Path) -> None:
 
 
 def test_trimming_keeps_every_run_of_the_last_updates(tmp_path: Path) -> None:
-    record = ChangeRecord(tmp_path / "entity_changes.json")
+    record = EntityChangeRecord(tmp_path / "entity_changes.json")
     days = [f"2026-{month:02d}-01" for month in range(1, KEEP_UPDATES + 2)]
     for day in days:
         for fold in range(5):  # many folds of one update are never cut
@@ -127,9 +127,9 @@ def test_a_run_without_a_chat_date_is_an_informative_error(tmp_path: Path) -> No
     path.write_text(json.dumps({"runs": [{**NOTHING, "at": "2026-12-12T09:00:00+00:00"}]}),
                     encoding="utf-8")
     with pytest.raises(ValueError, match="chat_until"):
-        ChangeRecord(path).last_update()
+        EntityChangeRecord(path).last_update()
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
-        ChangeRecord(tmp_path / "other.json").append({**NOTHING, "new": ["e1"]},
+        EntityChangeRecord(tmp_path / "other.json").append({**NOTHING, "new": ["e1"]},
                                                      chat_until="11.12.26")
 
 
@@ -157,7 +157,7 @@ def step(tmp_path: Path) -> Step:
 
 
 def record_of(step: Step) -> list[dict[str, Any]]:
-    return ChangeRecord(step.changes_path).runs()
+    return EntityChangeRecord(step.changes_path).runs()
 
 
 def test_a_first_run_writes_the_record_with_no_runs(step: Step) -> None:
@@ -179,7 +179,7 @@ def test_a_fold_appends_what_it_changed_and_a_second_fold_adds_to_it(step: Step)
     assert len(runs) == 2 and runs[0] == first
     assert [run["chat_until"] for run in runs] == [CHAT_UNTIL, CHAT_UNTIL]
     assert runs[1]["new"] == [step.entity_of("Zeta Bank")["entity_id"]]
-    assert ChangeRecord(step.changes_path).last_update()["new"] == sorted(
+    assert EntityChangeRecord(step.changes_path).last_update()["new"] == sorted(
         [*first["new"], *runs[1]["new"]]
     )
 

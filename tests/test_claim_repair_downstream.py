@@ -20,11 +20,10 @@ from step_3_extract.repair_apply import RepairFiles
 from step_3_extract.short_ids import allocate_short_id
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import Check
-from step_5_same_complaint.run import run as run_same_complaint
 from tests.assign_fixtures import FakeClassifier, Workspace
 from tests.claim_fixtures import claim_record
 from tests.repair_support import FakeRepairModel, by_text
-from tests.same_complaint_support import FakeModel, World, same_text
+from tests.same_complaint_support import FakeModel, World, run_check, same_text
 from tests.test_claim_correction_downstream import Entities
 from tests.test_extract_run import ALPHA, BETA, Corpus, FakeLLM, _claim, _message, answer_by_text
 from step_3_extract.repair import run as run_repair
@@ -208,7 +207,7 @@ def test_step_5_asks_again_after_a_rewrite_and_no_longer_counts_a_dropped_claim(
     second = world.add(["e0002"], [5], text="The clinic kept the deposit too.")
     sources = world.write()
     model = FakeModel(same_text({"deposit": "did not return the deposit"}))
-    run_same_complaint(sources=sources, llm=model)
+    run_check(sources, model)
     assert len(model.calls) == 2
     payload = read_json_file(sources.claims)
     claims = {c["claim_id"]: c for c in payload["claims"]}
@@ -222,7 +221,7 @@ def test_step_5_asks_again_after_a_rewrite_and_no_longer_counts_a_dropped_claim(
     sources = replace(sources, claims=edited)
     records = load_claim_records(sources)
     assert second not in {r["short_id"] for r in records}
-    result = run_same_complaint(sources=sources, llm=model)
+    result = run_check(sources, model)
     assert result["due"] == 1 and model.calls[-1].request_id == "e0001" and len(model.calls) == 3
     released = set(Check.load(load_claim_records(sources), sources).released)
     assert {kept, lost} <= released and first not in released

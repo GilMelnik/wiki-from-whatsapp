@@ -1,7 +1,6 @@
-import { Bidi, Panel, PanelState } from "@shell";
+import { Bidi, Panel, PanelState, UpdateBadges } from "@shell";
 import { ContactsReview } from "./Contacts.jsx";
-import { pickedFor, SIGNAL_LABELS, statusOf } from "./entities.js";
-import { UpdateBadges } from "./EntityRow.jsx";
+import { pickedFor, SIGNAL_LABELS, statusOf, UPDATE_BADGES } from "./entities.js";
 import { LookAlikes } from "./LookAlike.jsx";
 import { MemberCard } from "./MemberCard.jsx";
 
@@ -15,7 +14,7 @@ function Subtitle({ entity, outsideView }) {
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {entity.status !== "suggested" && <span className={`badge ${status.badge}`}>{status.label}</span>}
-      <UpdateBadges entity={entity} />
+      <UpdateBadges item={entity} labels={UPDATE_BADGES} />
       {signals.length > 0 && <span>Grouped by: {signals.join(", ").toLocaleLowerCase("en-GB")}</span>}
       {entity.low_cohesion && <span className="text-amber-800">The names are far apart: check each one belongs</span>}
       {outsideView && <span className="badge badge-slate">Not in the filtered list</span>}

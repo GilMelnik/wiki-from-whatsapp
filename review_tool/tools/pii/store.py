@@ -16,6 +16,8 @@ Review fields of a claim:
 
 The queue is every review item in sections, the way the owner works through them: to decide
 (pending), removal kept (accepted), restored (restored or partial); by claim id within each.
+A view of the queue may hold only some claims (``only``: claim ids, e.g. the claims of the last
+update, ``claims_of``); a claim outside it has no place there (``position`` None).
 
 The store also writes the owner's corrections of a claim's wording (any claim, from the Plan
 tool's claim dialog; ``step_3_extract.corrections``), after a backup of the edited file.
@@ -36,6 +38,7 @@ from typing import Any, Literal
 from review_tool.fs import iso_utc
 from step_3_extract import corrections
 from step_3_extract.scrub import REDACTION_MARK, restore_scrubbed_text
+from update_run.last_update import LatestUpdate
 from utils.json_io import read_json_file, write_json_file
 from utils.reconcile import backup_file
 
@@ -132,16 +135,22 @@ class PiiReviewStore:
             "pending_by_type": dict(sorted(by_type.items())),
         }
 
-    def page(self, offset: int, limit: int) -> dict[str, Any]:
-        """One page of the queue as list rows."""
-        queue = self._queue()
+    def claims_of(self, update: LatestUpdate) -> frozenset[str]:
+        """The review items that rest on a message ``update`` brought (claim ids)."""
+        return frozenset(claim["claim_id"] for claim in self._queue()
+                         if update.brought(claim.get("supporting_message_ids") or []))
+
+    def page(self, offset: int, limit: int, only: frozenset[str] | None = None) -> dict[str, Any]:
+        """One page of the queue (of the claims ``only`` names, when given) as list rows."""
+        queue = self._queue(only)
         rows = [self._row(claim) for claim in queue[offset : offset + limit]]
         return {"items": rows, "total": len(queue), "offset": offset, "limit": limit}
 
-    def detail(self, claim_id: str) -> dict[str, Any]:
-        """The claim with everything the decision needs, and its place in the queue."""
+    def detail(self, claim_id: str, only: frozenset[str] | None = None) -> dict[str, Any]:
+        """The claim with everything the decision needs, and its place in the queue (of the
+        claims ``only`` names, when given)."""
         claim = self._review_item(claim_id)
-        return {"claim": self._detail(claim), "queue": self._neighbours(claim_id)}
+        return {"claim": self._detail(claim), "queue": self._neighbours(claim_id, only)}
 
     # ----------------------------------------------------------------- changing
 
@@ -150,12 +159,14 @@ class PiiReviewStore:
         claim_id: str,
         decision: Decision,
         restore: list[int] | None = None,
+        only: frozenset[str] | None = None,
     ) -> dict[str, Any]:
         """Record a decision on a pending claim and save; return it and where to go next.
 
         ``accept`` keeps every mark. ``restore`` puts the values back: all of them, or only
         the marks numbered (from 0) in ``restore``. ``next_id`` is the next claim still to
-        decide after this one, else the first one still to decide, else this claim.
+        decide after this one, else the first one still to decide, else this claim (among
+        the claims ``only`` names, when given).
         """
         claim = self._review_item(claim_id)
         redactions = claim.get("_redactions") or []
@@ -174,7 +185,7 @@ class PiiReviewStore:
         self._save()
         return {
             "claim": self._detail(claim),
-            "next_id": self._next_pending(claim_id),
+            "next_id": self._next_pending(claim_id, only),
             "summary": self.summary(),
         }
 
@@ -263,12 +274,15 @@ class PiiReviewStore:
             )
         return chosen
 
-    def _queue(self) -> list[dict[str, Any]]:
-        items = [claim for claim in self._claims.values() if review_status(claim) is not None]
+    def _queue(self, only: frozenset[str] | None = None) -> list[dict[str, Any]]:
+        items = [claim for claim in self._claims.values() if review_status(claim) is not None
+                 and (only is None or claim["claim_id"] in only)]
         return sorted(items, key=lambda claim: (SECTION_OF[review_status(claim)], claim["claim_id"]))
 
-    def _neighbours(self, claim_id: str) -> dict[str, Any]:
-        ids = [claim["claim_id"] for claim in self._queue()]
+    def _neighbours(self, claim_id: str, only: frozenset[str] | None = None) -> dict[str, Any]:
+        ids = [claim["claim_id"] for claim in self._queue(only)]
+        if claim_id not in ids:  # not in this view of the queue
+            return {"position": None, "total": len(ids), "prev_id": None, "next_id": None}
         index = ids.index(claim_id)
         return {
             "position": index,
@@ -277,9 +291,10 @@ class PiiReviewStore:
             "next_id": ids[index + 1] if index + 1 < len(ids) else None,
         }
 
-    def _next_pending(self, claim_id: str) -> str:
+    def _next_pending(self, claim_id: str, only: frozenset[str] | None = None) -> str:
         pending = sorted(
-            other for other, claim in self._claims.items() if review_status(claim) == PENDING
+            other for other, claim in self._claims.items()
+            if review_status(claim) == PENDING and (only is None or other in only)
         )
         after = [other for other in pending if other > claim_id]
         return (after or pending or [claim_id])[0]

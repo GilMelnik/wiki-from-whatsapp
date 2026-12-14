@@ -16,6 +16,14 @@ ones about a small provider, where one released complaint weighs the most.
 Step 3 writes one idea per claim, so one message often became several claims. A withheld claim
 whose message also carries published claims is one piece of what was said there: the wiki
 would tell the rest without it. ``published_siblings`` counts those published claims.
+
+What the last update changed (``update`` of a claim, the filter "Changed by the last update"):
+the claims of the last update (``update_run.last_update``: a claim that rests on a message it
+brought) and the older claims whose state the update changed, from step 5's record of runs
+(``step_5_same_complaint.changes.update_reasons``). Both are told without today's marks, so
+a claim the owner releases or keeps withheld during the review keeps its badge; an older claim
+the owner had marked before the update reached step 5 (the marks of the update's first run)
+gets none.
 """
 
 from __future__ import annotations
@@ -28,6 +36,8 @@ from typing import Any
 
 from review_tool.artifacts import ArtifactNode
 from review_tool.fs import stamp
+from review_tool.tools.claims.search import short_ids_in
+from step_5_same_complaint.changes import CheckRecord, check_state, marked_before, update_reasons
 from step_5_same_complaint.claim_records import ClaimSources, Record, claim_backers, load_claim_records
 from step_5_same_complaint.release import (
     ANSWERED,
@@ -42,6 +52,7 @@ from step_5_same_complaint.release import (
     load_answers,
 )
 from step_5_same_complaint.withhold import withholds
+from update_run.last_update import LatestUpdate
 from utils.json_io import read_json_file
 
 # Where a claim of a released group stands.
@@ -57,10 +68,11 @@ WHY = (KEPT, WAITING, UNUSABLE, SHORT, SAME_PERSON, "unmatched", "alone")
 
 
 class ClaimsData:
-    """The claim records, their backers and the check's stored answers."""
+    """The claim records, their backers, the check's stored answers, what they release without
+    the owner's marks (``state``) and step 5's record of runs (``record``)."""
 
     def __init__(self, claims: ArtifactNode, entities: ArtifactNode, audit: Path,
-                 answers: Path) -> None:
+                 answers: Path, changes: Path) -> None:
         sources = ClaimSources(claims=claims.effective, entities=entities.effective, audit=audit,
                                same_complaint=answers)
         self.records: list[Record] = load_claim_records(sources)
@@ -79,6 +91,8 @@ class ClaimsData:
         self.answers = load_answers(sources.same_complaint)
         answers_stamp = stamp(answers)
         self.answered_at = answers_stamp.iso if answers_stamp else None
+        self.state = check_state(self.records, self.backers, self.answers, Marks())
+        self.record = CheckRecord(changes)
 
 
 def _month(record: Mapping[str, Any]) -> str | None:
@@ -88,14 +102,27 @@ def _month(record: Mapping[str, Any]) -> str | None:
 
 @dataclass
 class WithheldView:
-    """The page's answers over one ``ClaimsData`` and the current marks."""
+    """The page's answers over one ``ClaimsData``, the current marks and the last update."""
 
     data: ClaimsData
     marks: Marks
+    update: LatestUpdate = LatestUpdate()
 
     def __post_init__(self) -> None:
         self.check = Check(self.data.records, self.data.backers, self.data.answers, self.marks)
         self.by_rule = [r for r in self.data.records if withholds(r)]
+        self.reasons = self._update_reasons()
+
+    def _update_reasons(self) -> dict[str, str]:
+        """``short_id -> why the last update changed it`` (nothing without an update)."""
+
+        if self.update.chat_until is None:
+            return {}
+        new = [r["short_id"] for r in self.by_rule
+               if self.update.brought(self.data.message_ids.get(r["claim_id"], []))]
+        record = self.data.record
+        return update_reasons(new, record.last_run_before(self.update.chat_until), self.data.state,
+                              marked_before(record.first_run_of(self.update.chat_until)))
 
     def _claim(self, record: Mapping[str, Any]) -> dict[str, Any]:
         short_id = record["short_id"]
@@ -105,7 +132,8 @@ class WithheldView:
                 "entity_names": list(record["entity_names"]),
                 "message_ids": self.data.message_ids.get(record["claim_id"], []),
                 "kept": short_id in self.marks.keep_withheld,
-                "hand_released": short_id in self.marks.hand_released}
+                "hand_released": short_id in self.marks.hand_released,
+                "update": [self.reasons[short_id]] if short_id in self.reasons else []}
 
     def summary(self) -> dict[str, Any]:
         states = list(self.check.states.values())
@@ -115,9 +143,11 @@ class WithheldView:
             "counts": {"withheld": len(self.by_rule), "released": len(self.check.released),
                        "released_by_you": len(self.by_you()),
                        "still_withheld": len(self.check.withheld),
-                       "kept": kept, "released_groups": len(self.shown_groups())},
+                       "kept": kept, "released_groups": len(self.shown_groups()),
+                       "updated": len(self.reasons)},
             "lists": {state: states.count(state) for state in (ANSWERED, WAITING, UNUSABLE)},
             "answered_at": self.data.answered_at,
+            "last_update": self.update.summary(),
         }
 
     def shown_groups(self) -> list[Group]:
@@ -185,18 +215,31 @@ class WithheldView:
         return [{**self._claim(r), "status": self._status(r["short_id"])} for r in self.by_rule
                 if r["short_id"] in self.marks.hand_released]
 
+    def elsewhere(self) -> list[dict[str, Any]]:
+        """The claims the last update changed that the Released view shows in no group and not
+        among the claims released by hand (withheld now: new, or withheld again), in the order
+        of the claims file."""
+
+        grouped = {short_id for group in self.shown_groups() for short_id in group.claims}
+        return [{**self._claim(r), "status": self._status(r["short_id"])} for r in self.by_rule
+                if r["short_id"] in self.reasons and r["short_id"] not in grouped
+                and r["short_id"] not in self.marks.hand_released]
+
     def rule_withheld(self, query: str) -> list[dict[str, Any]]:
-        """The claims the rule withholds, matching ``query`` (text or entity name, any case), in
-        the order of the claims file; each says whether it is ``withheld`` now and, when it
-        is, ``why`` (else ``None``: the check or the owner released it), the entity it is
+        """The claims the rule withholds, matching ``query`` (text or entity name, any case; or
+        nothing but short ids, as the Claims tab's search reads them: those claims), in the
+        order of the claims file; each says whether it is ``withheld`` now and, when it is,
+        ``why`` (else ``None``: the check or the owner released it), the entity it is
         ``filed_under`` with the number of claims that name that entity, and its
         ``published_siblings``."""
 
+        wanted = short_ids_in(query)
         words = query.casefold().split()
         rows = []
         for record in self.by_rule:
             haystack = " ".join([record["claim_text"], *record["entity_names"]]).casefold()
-            if all(word in haystack for word in words):
+            if (record["short_id"] in wanted if wanted is not None
+                    else all(word in haystack for word in words)):
                 withheld = record["short_id"] in self.check.withheld
                 rows.append({**self._claim(record), **self._filed_under(record),
                              "published_siblings": self._published_siblings(record),

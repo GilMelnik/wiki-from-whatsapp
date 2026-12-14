@@ -38,7 +38,7 @@ class EntityView:
 
 
 class LastUpdate:
-    """What the last update changed (``ChangeRecord.last_update``), as the tab shows it: a
+    """What the last update changed (``EntityChangeRecord.last_update``), as the tab shows it: a
     recorded name or look-alike counts only while the entity still holds it, and an entity
     that is gone matches nothing."""
 

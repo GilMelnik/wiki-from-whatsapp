@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from step_4_entities.changes import ChangeRecord, chat_until_of, fold_changes
+from step_4_entities.changes import EntityChangeRecord, chat_until_of, fold_changes
 from step_4_entities.cluster import EntityClusterer
 from step_4_entities.collect import ClaimCorpus, load_claims_for_entities, tagged_names
 from step_4_entities.match import MATCH_CONFIG, EntityMatcher
@@ -252,7 +252,7 @@ def run(
     backup = guarded_write(artifact.edited, state, backup=True)
     guarded_write(artifact.original, state, backup=False)
     # After the entities: a crash in between loses at worst a run, never records a wrong one.
-    record = ChangeRecord(changes_path)
+    record = EntityChangeRecord(changes_path)
     if fresh:
         record.clear()
     elif record.append(fold_changes(before, state["entities"]), chat_until=chat_until):

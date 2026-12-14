@@ -2,7 +2,8 @@
 
 ``World`` builds claim records whose backers are chosen per claim (``tests.claim_fixtures``
 gives every claim the same people), writes the files the loader reads under a temp folder and
-rewrites the private audit with those people. Person ids hold ``SECRET`` so a test can assert
+rewrites the private audit with those people. ``run_check`` runs step 5 with its chat date and
+its record of runs in the folder of the sources' audit. Person ids hold ``SECRET`` so a test can assert
 that none of them reaches a prompt or a stored file. ``FakeModel`` answers the check's
 requests from a callback and keeps its answers in a cache like the real client.
 """
@@ -16,7 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
+from step_5_same_complaint.run import run
 from tests.claim_fixtures import claim_record, write_claim_inputs
+from tests.entities_fixtures import CHAT_UNTIL, write_chat
 from utils.json_io import read_json_file, write_json_file
 from utils.llm_client import BatchRequest
 
@@ -74,6 +77,22 @@ class World:
         set_backers(sources, {r["claim_id"]: self.people[r["short_id"]] for r in self.records})
         assert load_claim_records(sources) == self.records
         return sources
+
+
+def changes_path(sources: ClaimSources) -> Path:
+    """Where ``run_check`` keeps step 5's record of runs for ``sources``."""
+
+    return sources.audit.parent / "same_complaint_changes.json"
+
+
+def run_check(sources: ClaimSources, llm: Any, *, chat_until: str = CHAT_UNTIL,
+              **kwargs: Any) -> dict[str, Any]:
+    """Step 5's run over ``sources`` with ``llm``, its chat (latest message on ``chat_until``)
+    and its record of runs (``changes_path``) in the folder of the sources' audit."""
+
+    threads = write_chat(sources.audit.parent / "threads.json", chat_until)
+    return run(sources=sources, llm=llm, threads_path=threads,
+               changes_path=changes_path(sources), **kwargs)
 
 
 def prompt_claims(user: str) -> dict[str, str]:

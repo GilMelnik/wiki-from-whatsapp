@@ -96,7 +96,8 @@ class ThreadsSetup:
 
     def new_client(self, *, busy: str | None = None) -> TestClient:
         """``busy``: the artifact key a running step is rewriting (``None``: nothing runs)."""
-        tool = ThreadsTool(self.graph, gold=self.gold(), lock_timeout=SHORT_LOCK_TIMEOUT)
+        tool = ThreadsTool(self.graph, gold=self.gold(), update_state=self.root / "update_state.json",
+                           lock_timeout=SHORT_LOCK_TIMEOUT)
         jobs = None
         if busy:
             jobs = BusyRunner(StepRegistry((), self.graph), EventBus(keepalive_seconds=0.2, queue_size=4),

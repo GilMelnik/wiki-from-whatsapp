@@ -1,10 +1,11 @@
-import { Bidi, countText, formatCount, formatSpan, ThreadTag } from "@shell";
-import { automaticText, needsLabel, rowKnowledgeText } from "./threads.js";
+import { Bidi, countText, formatCount, formatSpan, ThreadTag, UpdateBadges } from "@shell";
+import { automaticText, needsLabel, rowKnowledgeText, updateLabels } from "./threads.js";
 
 // The rows of the list column: a conversation of the whole chat, or of a gold window. Of the
 // knowledge label a row shows only what stands out (most conversations carry knowledge by
 // step 2's answer): that it needs a label, "No knowledge", and a label set by hand; the opened
 // conversation shows the full state. Before step 2 ever ran (`labelled` false) rows say nothing.
+// A conversation the last update brought, or an older one it grew, carries a badge.
 
 function Knowledge({ label }) {
   const text = rowKnowledgeText(label);
@@ -30,6 +31,7 @@ export function ThreadRow({ row, query, labelled }) {
         {row.matches > 0 && ` · ${countText(row.matches, "match", formatCount, "matches")}`}
         {labelled && <Knowledge label={row.knowledge} />}
       </div>
+      <UpdateBadges item={row} labels={updateLabels(row)} />
     </div>
   );
 }

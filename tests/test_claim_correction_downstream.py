@@ -19,11 +19,10 @@ from step_4_entities.records import claim_entity_index
 from step_4_entities.run import run as run_entities
 from step_5_same_complaint.claim_records import load_claim_records
 from step_5_same_complaint.release import WAITING, Check
-from step_5_same_complaint.run import run as run_same_complaint
 from tests.assign_fixtures import FakeClassifier, Workspace
 from tests.claim_fixtures import claim_record
 from tests.entities_fixtures import write_chat
-from tests.same_complaint_support import FakeModel, World, same_text
+from tests.same_complaint_support import FakeModel, World, run_check, same_text
 from tests.test_entities_update import BASE, CountingAnalyzer
 from step_3_extract.claims import claim_id_for
 from tests.test_extract_run import ALPHA, BETA, Corpus, FakeLLM, _claim, _message, answer_by_text
@@ -239,7 +238,7 @@ def test_step_5_asks_again_about_every_list_the_corrected_claim_is_in(tmp_path: 
     world.add(["e0002"], [5], text="The clinic kept the deposit too.")
     sources = world.write()
     model = FakeModel(same_text({"deposit": "did not return the deposit"}))
-    run_same_complaint(sources=sources, llm=model)
+    run_check(sources, model)
     assert len(model.calls) == 2
     assert set(Check.load(load_claim_records(sources), sources).released) >= {kept, lost}
 
@@ -249,6 +248,6 @@ def test_step_5_asks_again_about_every_list_the_corrected_claim_is_in(tmp_path: 
     waiting = Check.load(load_claim_records(sources), sources)
     assert waiting.states["e0001"] == WAITING and waiting.states["e0002"] != WAITING
     assert not {kept, lost} & set(waiting.released)  # withheld again until the check runs
-    result = run_same_complaint(sources=sources, llm=model)
+    result = run_check(sources, model)
     assert result["due"] == 1 and model.calls[-1].request_id == "e0001" and len(model.calls) == 3
     assert set(Check.load(load_claim_records(sources), sources).released) >= {kept, lost}
