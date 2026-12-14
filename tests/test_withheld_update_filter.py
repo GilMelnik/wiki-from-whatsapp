@@ -61,22 +61,37 @@ def test_the_still_withheld_view_badges_new_released_and_withheld_again(page: Up
     assert by_key["c"]["withheld"] is False  # released: the page shows it under the filter
 
 
-def test_the_released_view_shows_every_changed_claim_somewhere(page: Updated) -> None:
+def test_each_list_holds_one_kind_and_the_tabs_count_each_changed_claim_once(
+        page: Updated) -> None:
     released = page.get("/released")
+    assert set(released) == {"entities", "by_you"}  # no row of withheld claims
     (entity,) = released["entities"]
     (group,) = entity["groups"]
     assert page.badges(group["claims"]) == {"c": ["released"]}
-    assert page.badges(released["elsewhere"]) == {"a": ["withheld_again"], "g": ["new"]}
-    assert {c["status"] for c in released["elsewhere"]} == {"short"}
+    # the claims withheld again or new are withheld now: the "Still withheld" view's
+    withheld_now = [row for row in page.get("/withheld")["items"] if row["withheld"]]
+    assert page.badges(withheld_now) == {"a": ["withheld_again"], "g": ["new"]}
+    summary = page.get("/summary")
+    assert summary["tabs"] == {"released": {"all": 2, "updated": 1},
+                               "withheld": {"all": 4, "updated": 2}}
+    tabs = summary["tabs"]
+    assert tabs["released"]["updated"] + tabs["withheld"]["updated"] == summary["counts"]["updated"]
+    assert tabs["released"]["all"] + tabs["withheld"]["all"] == summary["counts"]["withheld"]
 
 
 def test_a_hand_release_keeps_its_badge(page: Updated) -> None:
     page.release("a", True)
     released = page.get("/released")
     assert page.badges(released["by_you"]) == {"a": ["withheld_again"]}
-    assert page.badges(released["elsewhere"]) == {"g": ["new"]}
+    assert page.get("/summary")["tabs"]["released"]["updated"] == 2
     page.keep("c", True)
     assert page.badges(page.get("/withheld")["items"])["c"] == ["released"]
+    # kept withheld, "c" counts as withheld now (and "b" with it: its group fell short), though
+    # their group stays in the Released list
+    assert page.get("/summary")["tabs"] == {"released": {"all": 1, "updated": 1},
+                                            "withheld": {"all": 5, "updated": 2}}
+    assert page.badges(page.get("/released")["entities"][0]["groups"][0]["claims"]) == {
+        "c": ["released"]}
 
 
 def test_without_an_update_nothing_is_badged(tmp_path: Path) -> None:
@@ -84,7 +99,8 @@ def test_without_an_update_nothing_is_badged(tmp_path: Path) -> None:
     page.answer("e0001", ["a", "b"])
     assert page.get("/summary")["last_update"] is None
     assert all(row["update"] == [] for row in page.get("/withheld")["items"])
-    assert page.get("/released")["elsewhere"] == []
+    tabs = page.get("/summary")["tabs"]
+    assert (tabs["released"]["updated"], tabs["withheld"]["updated"]) == (0, 0)
 
 
 def test_without_a_run_before_the_update_only_its_own_claims_are_badged(tmp_path: Path) -> None:

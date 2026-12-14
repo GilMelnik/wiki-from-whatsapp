@@ -1,6 +1,10 @@
 """What the Withheld page shows: the claims the same-complaint check releases, the ones the owner
 released by hand, and the ones the withholding rule still keeps off every page, from the claim
-records and the check's answers.
+records and the check's answers. The Released view is reviewed group by group (the owner's
+request of 2026-12-14: "I want to review the released in groups not in single claims"): its
+list holds the groups that release a claim, or would without the owner's marks, and the
+claims released by hand; the "Still withheld" view holds the claims withheld now. Each list
+holds one kind only, also under "Changed by the last update" (``tabs`` counts them).
 
 ``ClaimsData`` is the slow part (the claim records and who backs each claim, about half a second
 on the real files), loaded once per change of its files. ``WithheldView`` applies the owner's
@@ -150,6 +154,7 @@ class WithheldView:
         states = list(self.check.states.values())
         kept = sum(1 for r in self.by_rule if r["short_id"] in self.marks.keep_withheld)
         return {
+            "tabs": self.tabs(),
             "min_supporters": MIN_SUPPORTERS,
             "counts": {"withheld": len(self.by_rule), "released": len(self.check.released),
                        "released_by_you": len(self.by_you()),
@@ -160,6 +165,20 @@ class WithheldView:
             "answered_at": self.data.answered_at,
             "last_update": self.update.summary(),
         }
+
+    def tabs(self) -> dict[str, dict[str, int]]:
+        """How many claims the rule withholds are released now (by the check or by hand) and how
+        many are withheld now, of all (``all``) and of the claims the last update changed
+        (``updated``). Each claim counts once, by where it stands now: a claim kept withheld counts
+        as withheld, also when its group is in the Released list; both numbers add up to
+        ``counts.withheld`` and, under the filter, to ``counts.updated``."""
+
+        withheld = [r["short_id"] in self.check.withheld for r in self.by_rule]
+        changed = [r["short_id"] in self.reasons for r in self.by_rule]
+        return {name: {"all": sum(1 for now in withheld if now == want),
+                       "updated": sum(1 for now, update in zip(withheld, changed, strict=True)
+                                      if now == want and update)}
+                for name, want in (("released", False), ("withheld", True))}
 
     def shown_groups(self) -> list[Group]:
         """The groups that release a claim, or would without the owner's marks."""
@@ -185,9 +204,11 @@ class WithheldView:
         return entity_name(entity_id, self.check.lists[entity_id])
 
     def _group(self, group: Group, leave_out: str | None = None) -> dict[str, Any]:
-        """A group with its claims (``leave_out``: the claim it is shown for)."""
+        """A group with its claims (``leave_out``: the claim it is shown for); ``key``: the
+        entity and the group's first claim (a claim is in one group per entity)."""
 
-        return {"label": group.label, "people": group.people,
+        return {"key": f"{group.entity_id}/{group.claims[0]}", "label": group.label,
+                "people": group.people,
                 "people_unmarked": group.people_unmarked,
                 "claims": [self._with_status(s) for s in group.claims if s != leave_out]}
 
@@ -236,28 +257,12 @@ class WithheldView:
                     for short_id in self.data.claims_of_message[message_id]}
         return len(siblings - {record["short_id"]} - self.check.withheld)
 
-    def _single(self, short_id: str) -> dict[str, Any]:
-        """A claim the Released view shows outside its groups: with where it stands and its
-        ``groups``."""
-
-        return {**self._with_status(short_id), "groups": self.groups(short_id)}
-
     def by_you(self) -> list[dict[str, Any]]:
         """The claims the rule withholds that the owner released by hand, in the order of the
-        claims file, each with its ``groups``."""
+        claims file, each with where it stands and its ``groups``."""
 
-        return [self._single(r["short_id"]) for r in self.by_rule
-                if r["short_id"] in self.marks.hand_released]
-
-    def elsewhere(self) -> list[dict[str, Any]]:
-        """The claims the last update changed that the Released view shows in no group and not
-        among the claims released by hand (withheld now: new, or withheld again), in the order
-        of the claims file, each with its ``groups``."""
-
-        grouped = {short_id for group in self.shown_groups() for short_id in group.claims}
-        return [self._single(r["short_id"]) for r in self.by_rule
-                if r["short_id"] in self.reasons and r["short_id"] not in grouped
-                and r["short_id"] not in self.marks.hand_released]
+        return [{**self._with_status(r["short_id"]), "groups": self.groups(r["short_id"])}
+                for r in self.by_rule if r["short_id"] in self.marks.hand_released]
 
     def rule_withheld(self, query: str) -> list[dict[str, Any]]:
         """The claims the rule withholds, matching ``query`` (text or entity name, any case; or
