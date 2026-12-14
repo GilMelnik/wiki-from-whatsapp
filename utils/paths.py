@@ -113,6 +113,9 @@ SAME_COMPLAINT_PATH = step_path(STEP_5, "same_complaint.json")
 # The owner's "keep withheld" marks on the Withheld page (short ids). No run ever writes or
 # deletes it.
 SAME_COMPLAINT_VETOES_PATH = step_path(STEP_5, "same_complaint_vetoes.json")
+# What the check released and withheld at the end of each run, update by update
+# (``step_5_same_complaint.changes``); the Withheld tab's "Changed by the last update" reads it.
+SAME_COMPLAINT_CHANGES_PATH = step_path(STEP_5, "same_complaint_changes.json")
 
 # ---------------------------------------------------------------- step 6 plan
 # The coverage check of the last planning run (not part of the plan itself).

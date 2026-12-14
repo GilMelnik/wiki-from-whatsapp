@@ -1,5 +1,5 @@
 // Labels and small pure helpers of the Withheld page (no React, so node --test can import them).
-import { countText, formatCount, quote } from "@shell";
+import { changedByUpdate, countText, formatCount, quote } from "@shell";
 
 export const TOOL_ID = "withheld";
 export const VETOES_KEY = "withheld_vetoes";
@@ -25,6 +25,18 @@ export const ORDERS = [
 ];
 // The first row of the Released view's list: the claims released by the owner's hand.
 export const BY_YOU_KEY = "by-you";
+// Under "Changed by the last update", the row of the claims it changed that are in no released
+// group and not released by hand (withheld now: new ones, and the ones withheld again).
+export const ELSEWHERE_KEY = "update-elsewhere";
+
+// Why the last update changed a claim (the server's `update`, step_5_same_complaint.changes):
+// the shell's badges. A claim that leaves the wiki stands out.
+export const UPDATE_BADGES = {
+  new: "New",
+  released: "Released by the last update",
+  withheld_again: { label: "Withheld again by the last update", badge: "badge-amber" },
+  withheld: { label: "Withheld by the last update", badge: "badge-amber" },
+};
 
 // Where a claim of a released group stands.
 export const STATUS = {
@@ -34,6 +46,12 @@ export const STATUS = {
   short: { label: "Still withheld", badge: "badge-rose" },
   published: { label: "Published anyway", badge: "badge-slate" },
 };
+
+/** Whether a claim of the Released view is on the pages now (its card's button is then
+ * "Withhold again", else "Release"). */
+export function publishedNow(claim) {
+  return ["released", "by_you", "published"].includes(claim.status);
+}
 
 /** Whether a claim can carry the "keep withheld" mark (the rule withholds it). */
 export function canKeep(claim) {
@@ -129,14 +147,33 @@ export function claimState(claim) {
 }
 
 /** The rows of the "Still withheld" view: the claims withheld now, and the ones released in
- * this view since it was loaded (`releasedHere`), so a card keeps its place under the cursor. */
-export function shownClaims(items, releasedHere) {
-  return items.filter((claim) => claim.withheld || releasedHere.has(claim.short_id));
+ * this view since it was loaded (`releasedHere`), so a card keeps its place under the cursor.
+ * Under "Changed by the last update" (`updated`), only the claims it changed, released or not;
+ * for a search by short ids (`byId`), every claim found. */
+export function shownClaims(items, releasedHere, { updated = false, byId = false } = {}) {
+  if (updated) return items.filter(changedByUpdate);
+  return byId ? items : items.filter((claim) => claim.withheld || releasedHere.has(claim.short_id));
 }
 
-/** The Released view's list: the claims you released by hand first, then the entities. */
-export function releasedRows(entities, byYou) {
-  return [{ entity_id: BY_YOU_KEY, by_you: byYou }, ...entities];
+/** An entity of the Released view with only its groups that hold a claim the last update
+ * changed (null when it has none). */
+function updatedEntity(entity) {
+  const groups = entity.groups.filter((group) => group.claims.some(changedByUpdate));
+  return groups.length > 0 ? { ...entity, groups } : null;
+}
+
+/** The Released view's list: the claims you released by hand first, then the entities. Under
+ * "Changed by the last update" (`updated`): the claims it changed that you released by hand, the
+ * ones it changed that stay withheld in no group (`elsewhere`), then the entities with a group
+ * that holds a changed claim; a row with no claim is left out. */
+export function releasedRows(entities, byYou, elsewhere = [], updated = false) {
+  if (!updated) return [{ entity_id: BY_YOU_KEY, by_you: byYou }, ...entities];
+  const mine = byYou.filter(changedByUpdate);
+  return [
+    ...(mine.length > 0 ? [{ entity_id: BY_YOU_KEY, by_you: mine }] : []),
+    ...(elsewhere.length > 0 ? [{ entity_id: ELSEWHERE_KEY, elsewhere }] : []),
+    ...entities.map(updatedEntity).filter(Boolean),
+  ];
 }
 
 /** The claims by the entity each is filed under: the entity the most claims of the whole chat

@@ -12,8 +12,8 @@ import pytest
 from step_5_same_complaint import run as same_complaint
 from step_5_same_complaint.claim_records import load_claim_records
 from step_5_same_complaint.release import Check
-from step_5_same_complaint.run import SCHEMA, SYSTEM, main, parse_answer, run
-from tests.same_complaint_support import FakeModel, World, same_text
+from step_5_same_complaint.run import SCHEMA, SYSTEM, main, parse_answer
+from tests.same_complaint_support import FakeModel, World, run_check, same_text
 from utils.json_io import read_json_file
 from utils.model_prices import ESTIMATE_CONFIG, usd
 
@@ -30,7 +30,7 @@ class Setup:
 
     def run(self, **kwargs: Any) -> dict[str, Any]:
         self.sources = self.world.write()
-        return run(sources=self.sources, llm=self.model, **kwargs)  # type: ignore[arg-type]
+        return run_check(self.sources, self.model, **kwargs)
 
     def stored(self) -> dict[str, Any]:
         return read_json_file(self.answers)

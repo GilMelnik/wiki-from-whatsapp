@@ -1,20 +1,5 @@
-import { Bidi, countText } from "@shell";
-import { statusOf, updateBadges } from "./entities.js";
-
-/** What the last update changed in the entity, as badges that wrap (nothing when it did not). */
-export function UpdateBadges({ entity }) {
-  const badges = updateBadges(entity);
-  if (badges.length === 0) return null;
-  return (
-    <span className="flex flex-wrap gap-1">
-      {badges.map(({ reason, label }) => (
-        <span key={reason} className="badge badge-sky">
-          {label}
-        </span>
-      ))}
-    </span>
-  );
-}
+import { Bidi, countText, UpdateBadges } from "@shell";
+import { statusOf, UPDATE_BADGES } from "./entities.js";
 
 /**
  * One row of the entity list: the name, what the last update changed (on a line of its own,
@@ -29,7 +14,7 @@ export function EntityRow({ entity }) {
         <Bidi className="truncate font-medium">{entity.canonical_name || "(no name)"}</Bidi>
         {entity.status !== "suggested" && <span className={`badge shrink-0 ${status.badge}`}>{status.label}</span>}
       </span>
-      <UpdateBadges entity={entity} />
+      <UpdateBadges item={entity} labels={UPDATE_BADGES} />
       {multi && <Bidi className="truncate text-xs text-slate-500">{entity.aliases.join(" · ")}</Bidi>}
       <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
         <span>{countText(entity.total_count, "claim")}</span>

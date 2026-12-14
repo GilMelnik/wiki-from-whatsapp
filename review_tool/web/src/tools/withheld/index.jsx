@@ -1,6 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { Bidi, countText, createApi, formatCount, formatDateTime, ItemList, Kbd, Layout, PanelState, useBanner, useResource, useShortcuts, useStoredState, useToast } from "@shell";
-import { ClaimDetail, EntityGroups, ReleasedByYou } from "./Details.jsx";
+import {
+  Bidi,
+  countText,
+  createApi,
+  formatCount,
+  formatDateTime,
+  ItemList,
+  Kbd,
+  Layout,
+  PanelState,
+  UpdateBadges,
+  UpdateFilter,
+  useBanner,
+  useResource,
+  useShortcuts,
+  useStoredState,
+  useToast,
+} from "@shell";
+import { ClaimDetail, ClaimsOfRow, EntityGroups } from "./Details.jsx";
 import {
   BY_ENTITY,
   BY_YOU_KEY,
@@ -8,6 +25,7 @@ import {
   claimState,
   CONVERSATION_LINK_ID,
   countsText,
+  ELSEWHERE_KEY,
   entitySections,
   keepSelection,
   keepToast,
@@ -21,6 +39,7 @@ import {
   shownClaims,
   STATUS,
   TOOL_ID,
+  UPDATE_BADGES,
   VETOES_KEY,
   VIEWS,
   WHY_LABELS,
@@ -35,8 +54,10 @@ import {
 // releases any claim by hand (one decision per claim; "Withhold again" is the undo); and sees
 // their own releases in one place. The withheld claims are listed by entity (each under the most
 // specific thing it names, the most talked-about entity first, with how many are withheld per
-// entity and per reason), or in the order of the chat. The interface is English, the claims and
-// names are Hebrew; no person is ever shown.
+// entity and per reason), or in the order of the chat. "Changed by the last update" narrows both
+// views to the claims the last update brought and the older ones whose state it changed (a badge
+// says which, in every view); the "Still withheld" search also takes short ids. The interface is
+// English, the claims and names are Hebrew; no person is ever shown.
 
 const api = createApi(TOOL_ID);
 const entityKey = (entity) => entity.entity_id;
@@ -63,6 +84,14 @@ function ViewTabs({ view, onView }) {
 }
 
 function EntityRow({ entity }) {
+  if (entity.entity_id === ELSEWHERE_KEY) {
+    return (
+      <span className="flex flex-col gap-0.5">
+        <span className="font-medium text-slate-900">Withheld, in no released group</span>
+        <span className="text-xs text-slate-500">{countText(entity.elsewhere.length, "claim")} of the last update</span>
+      </span>
+    );
+  }
   if (entity.entity_id === BY_YOU_KEY) {
     return (
       <span className="flex flex-col gap-0.5">
@@ -95,6 +124,7 @@ function ClaimRow({ claim }) {
           <span className={`badge ${STATUS[claimState(claim)].badge}`}>{STATUS[claimState(claim)].label}</span>
         )}
       </span>
+      <UpdateBadges item={claim} labels={UPDATE_BADGES} />
     </span>
   );
 }
@@ -108,6 +138,8 @@ function WithheldTool({ tool }) {
   const [order, setOrder] = useStoredState(TOOL_ID, "order", BY_ENTITY);
   // Only the claims that are one piece of a message the wiki tells in part.
   const [pieces, setPieces] = useStoredState(TOOL_ID, "pieces", false);
+  // Only the claims the last update changed (both views).
+  const [updated, setUpdated] = useStoredState(TOOL_ID, "updated", false);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
   // The claims released (or unmarked) in the "Still withheld" view since it was loaded: they
@@ -124,20 +156,20 @@ function WithheldTool({ tool }) {
   });
 
   const entities = released.data?.entities ?? [];
-  const rows = releasedRows(entities, released.data?.by_you ?? []);
-  const all = shownClaims(withheld.data?.items ?? [], releasedHere);
+  const rows = releasedRows(entities, released.data?.by_you ?? [], released.data?.elsewhere ?? [], updated);
+  const all = shownClaims(withheld.data?.items ?? [], releasedHere, { updated, byId: withheld.data?.by_id });
   const shown = pieces ? piecesOnly(all) : all;
   const claims = order === BY_ENTITY ? byEntity(shown) : shown;
   const pieceCount = piecesOnly(all).filter((item) => item.withheld).length;
-  const entity = entities.find((item) => item.entity_id === entityId) ?? null;
+  const entity = rows.find((item) => item.entity_id === entityId) ?? null;
   const claim = claims.find((item) => item.short_id === claimId) ?? null;
   const minSupporters = summary.data?.min_supporters ?? 2;
   useEffect(() => {
     if (released.data) setEntityId(keepSelection(rows, entityKey, entityId));
-  }, [released.data]);
+  }, [released.data, updated]);
   useEffect(() => {
     if (withheld.data) setClaimId(keepSelection(claims, claimKey, claimId));
-  }, [withheld.data]);
+  }, [withheld.data, updated, pieces]);
 
   const warning = listsWarning(summary.data?.lists);
   useBanner("withheld.lists", warning ? { tone: "warning", text: warning } : null);
@@ -185,7 +217,7 @@ function WithheldTool({ tool }) {
           type="search"
           dir="auto"
           className="field w-56"
-          placeholder="Search text, entities… (f)"
+          placeholder="Search text, entities, ids… (f)"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -195,6 +227,7 @@ function WithheldTool({ tool }) {
     </>
   );
 
+  const updateFilter = <UpdateFilter checked={updated} onChange={setUpdated} lastUpdate={summary.data?.last_update} count={summary.data?.counts?.updated} />;
   const list =
     view === RELEASED_VIEW ? (
       <PanelState
@@ -203,7 +236,19 @@ function WithheldTool({ tool }) {
         hasData={Boolean(released.data)}
         onRetry={released.reload}
       >
-        <ItemList items={rows} getKey={entityKey} selectedKey={entityId} onSelect={setEntityId} renderItem={(item) => <EntityRow entity={item} />} />
+        <ItemList
+          items={rows}
+          getKey={entityKey}
+          selectedKey={entityId}
+          onSelect={setEntityId}
+          renderItem={(item) => <EntityRow entity={item} />}
+          header={
+            <span className="flex flex-wrap items-center justify-end gap-2">
+              {updateFilter}
+              {rows.length === 0 && <span className="w-full text-slate-500">The last update changed no claim of this view.</span>}
+            </span>
+          }
+        />
       </PanelState>
     ) : (
       <PanelState
@@ -211,8 +256,8 @@ function WithheldTool({ tool }) {
         error={withheld.error}
         hasData={Boolean(withheld.data)}
         onRetry={withheld.reload}
-        empty={claims.length === 0}
-        emptyText={query ? "No withheld claim matches the search." : pieces ? "No withheld claim is a piece of a published message." : "Nothing is withheld."}
+        empty={claims.length === 0 && !updated && !pieces}
+        emptyText={query ? "No withheld claim matches the search." : "Nothing is withheld."}
       >
         <ItemList
           items={claims}
@@ -224,6 +269,12 @@ function WithheldTool({ tool }) {
           header={
             <span className="flex flex-wrap items-center justify-end gap-2">
               <span>{reasonCounts(claims)}</span>
+              {updateFilter}
+              {claims.length === 0 && (
+                <span className="w-full text-slate-500">
+                  {updated ? "The last update changed no claim the rule withholds that matches." : "No withheld claim is a piece of a published message."}
+                </span>
+              )}
               <label className="flex items-center gap-1" title="Claims that share a message with a published claim: the wiki tells the rest of that message without them">
                 <input type="checkbox" checked={pieces} onChange={(event) => setPieces(event.target.checked)} />
                 Pieces of a published message ({formatCount(pieceCount)})
@@ -244,8 +295,13 @@ function WithheldTool({ tool }) {
   const main =
     view === WITHHELD_VIEW ? (
       <ClaimDetail claim={claim} minSupporters={minSupporters} saving={saving} onKeep={onKeep} onRelease={onRelease} releaseKey="Space" />
-    ) : entityId === BY_YOU_KEY ? (
-      <ReleasedByYou claims={released.data?.by_you ?? []} saving={saving} onRelease={onRelease} />
+    ) : entityId === BY_YOU_KEY || entityId === ELSEWHERE_KEY ? (
+      <ClaimsOfRow
+        kind={entityId === BY_YOU_KEY ? "by_you" : "elsewhere"}
+        claims={(entityId === BY_YOU_KEY ? entity?.by_you : entity?.elsewhere) ?? []}
+        saving={saving}
+        onRelease={onRelease}
+      />
     ) : (
       <EntityGroups entity={entity} minSupporters={minSupporters} saving={saving} onKeep={onKeep} />
     );
