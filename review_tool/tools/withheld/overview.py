@@ -118,6 +118,11 @@ class WithheldView:
         self.check = Check(self.data.records, self.data.backers, self.data.answers, self.marks)
         self.by_rule = [r for r in self.data.records if withholds(r)]
         self.reasons = self._update_reasons()
+        # The groups of the check that hold each claim (a claim can be in one group per entity).
+        self.groups_of: dict[str, list[Group]] = defaultdict(list)
+        for group in self.check.groups:
+            for short_id in group.claims:
+                self.groups_of[short_id].append(group)
 
     def _update_reasons(self) -> dict[str, str]:
         """``short_id -> why the last update changed it`` (nothing without an update)."""
@@ -171,27 +176,44 @@ class WithheldView:
             return BY_YOU
         return SHORT if withholds(self.check.records[short_id]) else PUBLISHED
 
+    def _with_status(self, short_id: str) -> dict[str, Any]:
+        """A claim of a group or of a list of the Released view, with where it stands."""
+
+        return {**self._claim(self.check.records[short_id]), "status": self._status(short_id)}
+
+    def _entity_name(self, entity_id: str) -> str:
+        return entity_name(entity_id, self.check.lists[entity_id])
+
+    def _group(self, group: Group, leave_out: str | None = None) -> dict[str, Any]:
+        """A group with its claims (``leave_out``: the claim it is shown for)."""
+
+        return {"label": group.label, "people": group.people,
+                "people_unmarked": group.people_unmarked,
+                "claims": [self._with_status(s) for s in group.claims if s != leave_out]}
+
+    def groups(self, short_id: str) -> list[dict[str, Any]]:
+        """The groups of the check that hold ``short_id``, each with its entity and its OTHER
+        claims (with ``status``): what backs the claim through its group (task 113)."""
+
+        return [{"entity_id": group.entity_id, "entity_name": self._entity_name(group.entity_id),
+                 **self._group(group, short_id)} for group in self.groups_of.get(short_id, [])]
+
     def released_entities(self) -> list[dict[str, Any]]:
         """Per entity, its shown groups with their claims; the most released first."""
 
         entities: dict[str, dict[str, Any]] = {}
         for group in self.shown_groups():
-            claims = [{**self._claim(self.check.records[s]), "status": self._status(s)}
-                      for s in group.claims]
             entity = entities.setdefault(group.entity_id, {
-                "entity_id": group.entity_id,
-                "entity_name": entity_name(group.entity_id, self.check.lists[group.entity_id]),
+                "entity_id": group.entity_id, "entity_name": self._entity_name(group.entity_id),
                 "released": 0, "groups": []})
-            entity["groups"].append({"label": group.label, "people": group.people,
-                                     "people_unmarked": group.people_unmarked,
-                                     "claims": claims})
+            entity["groups"].append(self._group(group))
             entity["released"] += len(group.released)
         return sorted(entities.values(), key=lambda e: (-e["released"], e["entity_name"]))
 
     def _why(self, record: Mapping[str, Any]) -> str:
         short_id = record["short_id"]
         states = {self.check.states[e] for e in record["entity_ids"]}
-        groups = [g for g in self.check.groups if short_id in g.claims]
+        groups = self.groups_of.get(short_id, [])
         reasons = {KEPT: short_id in self.marks.keep_withheld, WAITING: WAITING in states,
                    UNUSABLE: UNUSABLE in states,
                    SHORT: any(g.people_unmarked >= MIN_SUPPORTERS for g in groups),
@@ -214,20 +236,26 @@ class WithheldView:
                     for short_id in self.data.claims_of_message[message_id]}
         return len(siblings - {record["short_id"]} - self.check.withheld)
 
+    def _single(self, short_id: str) -> dict[str, Any]:
+        """A claim the Released view shows outside its groups: with where it stands and its
+        ``groups``."""
+
+        return {**self._with_status(short_id), "groups": self.groups(short_id)}
+
     def by_you(self) -> list[dict[str, Any]]:
         """The claims the rule withholds that the owner released by hand, in the order of the
-        claims file."""
+        claims file, each with its ``groups``."""
 
-        return [{**self._claim(r), "status": self._status(r["short_id"])} for r in self.by_rule
+        return [self._single(r["short_id"]) for r in self.by_rule
                 if r["short_id"] in self.marks.hand_released]
 
     def elsewhere(self) -> list[dict[str, Any]]:
         """The claims the last update changed that the Released view shows in no group and not
         among the claims released by hand (withheld now: new, or withheld again), in the order
-        of the claims file."""
+        of the claims file, each with its ``groups``."""
 
         grouped = {short_id for group in self.shown_groups() for short_id in group.claims}
-        return [{**self._claim(r), "status": self._status(r["short_id"])} for r in self.by_rule
+        return [self._single(r["short_id"]) for r in self.by_rule
                 if r["short_id"] in self.reasons and r["short_id"] not in grouped
                 and r["short_id"] not in self.marks.hand_released]
 
@@ -236,8 +264,8 @@ class WithheldView:
         nothing but short ids, as the Claims tab's search reads them: those claims), in the
         order of the claims file; each says whether it is ``withheld`` now and, when it is,
         ``why`` (else ``None``: the check or the owner released it), the entity it is
-        ``filed_under`` with the number of claims that name that entity, and its
-        ``published_siblings``."""
+        ``filed_under`` with the number of claims that name that entity, its
+        ``published_siblings`` and its ``groups``."""
 
         wanted = short_ids_in(query)
         words = query.casefold().split()
@@ -249,6 +277,7 @@ class WithheldView:
                 withheld = record["short_id"] in self.check.withheld
                 rows.append({**self._claim(record), **self._filed_under(record),
                              "published_siblings": self._published_siblings(record),
+                             "groups": self.groups(record["short_id"]),
                              "withheld": withheld,
                              "why": self._why(record) if withheld else None})
         return rows

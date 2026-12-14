@@ -22,14 +22,14 @@ audit; ``supports``). Endpoints, under ``/api/withheld``:
   ``last_update: {chat_until, problem}`` (the update "Changed by the last update" means; null
   when none is recorded)
 - ``GET  /released``                  ``{entities: [{entity_id, entity_name, released, groups:
-  [{label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status],
-  elsewhere: [claim + status]}``: the groups that release a claim, or would without the
-  owner's marks (those of a waiting list included), the most released first; the claims the
-  owner released by hand; and the claims the last update changed that are in neither (withheld
-  now: new, or withheld again)
+  [{label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status +
+  groups], elsewhere: [claim + status + groups]}``: the groups that release a claim, or would
+  without the owner's marks (those of a waiting list included), the most released first; the
+  claims the owner released by hand; and the claims the last update changed that are in
+  neither (withheld now: new, or withheld again)
 - ``GET  /withheld?q=``               ``{items: [claim + withheld + why + filed_under +
-  filed_under_claims + published_siblings], total, by_id}``: every claim the rule withholds
-  (``q``: text or entity names; or nothing but short ids, ``by_id``: those claims), each
+  filed_under_claims + published_siblings + groups], total, by_id}``: every claim the rule
+  withholds (``q``: text or entity names; or nothing but short ids, ``by_id``: those claims), each
   saying whether it is withheld now (``total`` counts those), so a claim the owner just
   released keeps its place in the page's list; ``filed_under`` is the most specific entity it
   names (the one the fewest claims name) and ``filed_under_claims`` how many claims name that
@@ -57,7 +57,14 @@ the claim rests on, only open the conversation on this local site and mark them 
 released | kept | by_you | short | published, ``why`` is kept | waiting | unusable | short |
 same_person | unmatched | alone (``short``: the owner's "keep withheld" marks left the claim's
 group with too few people; ``same_person``: the check found the same complaint in another
-claim, but one person made them all). An unknown short id -> 404; marking a claim the rule does not withhold ->
+claim, but one person made them all). ``groups`` (a claim shown on its own: the "Still withheld"
+view, and the Released view's ``by_you`` and ``elsewhere``; task 113, the owner could not tell
+how a claim backed by one person had been released): every group of the check that holds the
+claim, ``[{entity_id, entity_name, label, people, people_unmarked, claims: [claim + status]}]``,
+``claims`` being the group's OTHER claims, so the page shows what backs the claim through its
+group (``people``: the different people backing the group's claims not kept withheld;
+``people_unmarked``: the same before the owner's "keep withheld" marks); ``[]`` when the check
+put it in no group. An unknown short id -> 404; marking a claim the rule does not withhold ->
 409; the marks file locked by another writer -> 423.
 
 The page follows its files without a restart: the claims, entities and answers, the audit,

@@ -7,7 +7,7 @@ const line = { supporters: 2, wrote: 1, reacted: [{ emoji: "👍", people: 1 }],
 
 test("the line adds up to the card's number, by who wrote and who reacted", () => {
   assert.equal(supportLine(line), "Backed by 2 people: 1 wrote, 1 reacted 👍");
-  assert.equal(supportLine({ ...line, supporters: 1, reacted: [] }), "Backed by 1 person: 1 wrote");
+  assert.equal(supportLine({ ...line, supporters: 1, reacted: [] }), "Backed by 1 person: its author. No one else wrote or reacted in support.");
   assert.equal(supportLine({ supporters: 1, wrote: 0, reacted: [{ emoji: "", people: 1 }] }), "Backed by 1 person: 1 reacted");
   assert.equal(disputeLine(line), "Disputed by 1 person: 1 wrote");
   assert.equal(disputeLine({ ...line, opposers: 0 }), null);

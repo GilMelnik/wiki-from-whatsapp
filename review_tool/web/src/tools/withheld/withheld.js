@@ -63,26 +63,103 @@ export function peopleText(count) {
   return `backed by ${countText(count, "person", formatCount, "people")}`;
 }
 
-/** A group's backing: "3 people back these claims", plus what the owner's marks took away. */
-export function groupPeopleText(group, minSupporters) {
-  const base = `${countText(group.people, "person", formatCount, "people")} ${group.people === 1 ? "backs" : "back"} these claims`;
+/** A group's backing: "3 people back these claims", plus what the owner's marks took away
+ * (`subject`: what "these claims" are, for a claim's own group shown under it). */
+export function groupPeopleText(group, minSupporters, subject = "these claims") {
+  const base = `${countText(group.people, "person", formatCount, "people")} ${group.people === 1 ? "backs" : "back"} ${subject}`;
   const marked = group.people < group.people_unmarked ? ` (${formatCount(group.people_unmarked)} before the claims you kept withheld)` : "";
   const short = group.people < minSupporters ? `: fewer than ${minSupporters}, so nothing is released` : "";
   return `${base}${marked}${short}`;
 }
 
-/** Why a claim stays withheld, in a sentence. */
-export function whyText(why, minSupporters = 2) {
+// ------------------------------------------------------------------ a claim's own groups
+// (`groups` of a claim shown on its own: every group of the check that holds it, with its OTHER
+// claims, shown under it as "Grouped with")
+
+/** The groups of a claim that have another claim to show. */
+export function partnerGroups(groups) {
+  return (groups ?? []).filter((group) => group.claims.length > 0);
+}
+
+/** How many different claims a claim's groups put with it. */
+export function partnerCount(groups) {
+  return new Set((groups ?? []).flatMap((group) => group.claims.map((claim) => claim.short_id))).size;
+}
+
+/** "the claim below" / "the 2 claims below". */
+function claimsBelow(count) {
+  return count === 1 ? "the claim below" : `the ${formatCount(count)} claims below`;
+}
+
+/** "it grouped it with the claim below, and together they are backed by 3 different people":
+ * how `chosen` (the groups that release, or would release, the claim) back it, counted by `key`
+ * (`people`: now; `people_unmarked`: without the "keep withheld" marks); `shown`: how many groups
+ * the claim shows (more than one: the label says which). */
+function groupedWith(chosen, shown, key) {
+  if (chosen.length > 1) {
+    const least = Math.min(...chosen.map((group) => group[key]));
+    return `it grouped it with the claims below in ${formatCount(chosen.length)} groups, and in each group together they are backed by at least ${formatCount(least)} different people`;
+  }
+  const [group] = chosen;
+  const which = shown > 1 ? ` under “${group.label || "(no label)"}”` : "";
+  const kept = key === "people" && group.claims.some((claim) => claim.kept);
+  return `it grouped it with ${claimsBelow(group.claims.length)}${which}, and ${kept ? "without the ones you kept withheld " : ""}together they are backed by ${formatCount(group[key])} different people`;
+}
+
+/** For a claim you kept withheld: what the check would do without the mark (null when no group
+ * of it would release it). A group with another claim you kept withheld releases it only
+ * without both marks. */
+export function keptReleaseText(groups, minSupporters) {
+  const shown = partnerGroups(groups);
+  const releasing = shown.filter((group) => group.people_unmarked >= minSupporters);
+  if (releasing.length === 0) return null;
+  const free = releasing.filter((group) => !group.claims.some((claim) => claim.kept));
+  const without = free.length > 0 ? "Without the mark" : "Without your “keep withheld” marks on it and on the claims below you kept withheld";
+  return `${without}, the check would release it: ${groupedWith(free.length > 0 ? free : releasing, shown.length, "people_unmarked")}.`;
+}
+
+/** For a claim the check releases (shown on its own): which group releases it. */
+export function checkReleaseText(groups, minSupporters) {
+  const shown = partnerGroups(groups);
+  const releasing = shown.filter((group) => group.people >= minSupporters);
+  if (releasing.length === 0) return "The check releases it.";
+  return `The check releases it: ${groupedWith(releasing, shown.length, "people")}.`;
+}
+
+/** On a card of the Released view: why a claim backed by fewer people than the rule asks for is
+ * released (by `group`, the group the card is shown in, or by another group it is in), or null
+ * when the check does not release it. */
+export function releasedByGroupText(claim, group, minSupporters) {
+  if (claim.status !== "released") return null;
+  const own = `On its own it is backed by ${countText(claim.supporter_count, "person", formatCount, "people")}`;
+  if (group.people < minSupporters) {
+    return `${own}. It is released by another group it is in (about another entity it names), whose claims together are backed by at least ${formatCount(minSupporters)} different people.`;
+  }
+  const kept = group.claims.some((other) => other.kept);
+  return `${own}. It is released because the claims of this group${kept ? " you did not keep withheld" : ""} together are backed by ${formatCount(group.people)} different people (the other claims of the group are on this screen).`;
+}
+
+/** Why a claim stays withheld, in a sentence (`groups`: the claim's own groups, shown below it). */
+export function whyText(why, minSupporters = 2, groups = []) {
+  const partners = partnerCount(groups);
   switch (why) {
-    case "kept":
-      return "You marked it “keep withheld”: the check never releases it.";
+    case "kept": {
+      const without = keptReleaseText(groups, minSupporters);
+      return `You marked it “keep withheld”: the check never releases it.${without ? ` ${without}` : ""}`;
+    }
     case "waiting":
       return `The check has no answer yet for a list this claim is in (new or changed claims). Run the check: ${RUN_COMMAND}`;
     case "unusable":
       return "The model's answer about an entity it names was unusable, so nothing of that entity is released.";
     case "short":
+      if (partners > 0) {
+        return `The check grouped it with the same complaint in ${claimsBelow(partners)}, but without the claims you kept withheld (marked “Kept withheld” below) fewer than ${minSupporters} people back the group.`;
+      }
       return `The check grouped it with the same complaint, but without the claims you kept withheld fewer than ${minSupporters} people back the group.`;
     case "same_person":
+      if (partners > 0) {
+        return `The check found the same complaint in ${claimsBelow(partners)}, but the same member made ${partners === 1 ? "both" : "them all"}: one person who says a thing twice still counts as one, and the rule asks for ${minSupporters} different people.`;
+      }
       return `The check found the same complaint in another claim, but the same member made both: one person who says a thing twice still counts as one, and the rule asks for ${minSupporters} different people.`;
     case "unmatched":
       return "The check found no other claim that makes the same complaint.";
@@ -251,8 +328,10 @@ function madeOf(wrote, reacted) {
   return parts.join(", ");
 }
 
-/** "Backed by 2 people: 1 wrote, 1 reacted 👍" — the same number as the card's. */
+/** "Backed by 2 people: 1 wrote, 1 reacted 👍" — the same number as the card's. A claim only its
+ * author backs says so plainly (not "1 wrote", which reads as somebody else). */
 export function supportLine(line) {
+  if (line.supporters === 1 && line.wrote === 1) return "Backed by 1 person: its author. No one else wrote or reacted in support.";
   const people = countText(line.supporters, "person", formatCount, "people");
   const made = madeOf(line.wrote, line.reacted);
   return `Backed by ${people}${made ? `: ${made}` : ""}`;
@@ -291,10 +370,16 @@ export const REACTION_MARKS = {
   oppose: { badge: "badge-rose ring-1 ring-rose-500", label: "against", title: "Counted against this claim" },
 };
 
-/** The short ids of the claims the main panel shows (their supports are fetched together). */
+/** The claims shown on their own with the other claims of their groups. */
+function withPartners(claims) {
+  return claims.flatMap((claim) => [claim, ...(claim.groups ?? []).flatMap((group) => group.claims)]);
+}
+
+/** The short ids of the claims the main panel shows, the other claims of their groups included
+ * (their supports are fetched together). */
 export function shownClaimIds(view, claim, entity) {
-  if (view === WITHHELD_VIEW) return claim ? [claim.short_id] : [];
+  if (view === WITHHELD_VIEW) return claim ? [...new Set(withPartners([claim]).map((item) => item.short_id))] : [];
   if (!entity) return [];
-  const claims = entity.groups ? entity.groups.flatMap((group) => group.claims) : (entity.by_you ?? entity.elsewhere ?? []);
+  const claims = entity.groups ? entity.groups.flatMap((group) => group.claims) : withPartners(entity.by_you ?? entity.elsewhere ?? []);
   return [...new Set(claims.map((item) => item.short_id))];
 }

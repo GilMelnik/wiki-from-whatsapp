@@ -1,14 +1,17 @@
 import { Bidi, Panel, PanelState } from "@shell";
-import { ClaimCard, ClaimFacts, ConversationLink, EntityNames, KeepSwitch, ReleaseButton } from "./ClaimCard.jsx";
+import { ClaimCard, ClaimFacts, ConversationLink, EntityNames, GroupPartners, KeepSwitch, ReleaseButton } from "./ClaimCard.jsx";
 import { ClaimSupports } from "./Supports.jsx";
-import { claimState, CONVERSATION_LINK_ID, groupPeopleText, piecesNote, whyText } from "./withheld.js";
+import { checkReleaseText, claimState, CONVERSATION_LINK_ID, groupPeopleText, piecesNote, releasedByGroupText, whyText } from "./withheld.js";
 
 // The main column. Released: the selected entity's groups, each with the English label the
 // model gave the complaint they share and its claims; or the claims the owner released by
 // hand. Still withheld: the selected claim, the entities it names, why nothing releases it,
 // and the owner's "Release" (or, once released, "Withhold again"). Every claim shows what supports
-// it (`supports`: short id -> GET /supports answer; `config`: the page's numbers). `back`: a
-// phone's way back to the list, in the panel's header.
+// it (`supports`: short id -> GET /supports answer; `config`: the page's numbers). A claim shown
+// on its own (the selected claim; a claim released by hand, or withheld in no released group)
+// also shows the other claims of its groups with what supports them ("Grouped with"), and a card
+// the check releases through its group says so by its own supports. `back`: a phone's way back
+// to the list, in the panel's header.
 
 export function EntityGroups({ entity, minSupporters, saving, onKeep, back, supports, config }) {
   return (
@@ -22,7 +25,15 @@ export function EntityGroups({ entity, minSupporters, saving, onKeep, back, supp
                 <p className="text-xs text-slate-500">{groupPeopleText(group, minSupporters)}</p>
                 <ul className="space-y-2">
                   {group.claims.map((claim) => (
-                    <ClaimCard key={claim.short_id} claim={claim} saving={saving} onKeep={onKeep} supports={supports[claim.short_id]} config={config} />
+                    <ClaimCard
+                      key={claim.short_id}
+                      claim={claim}
+                      saving={saving}
+                      onKeep={onKeep}
+                      supports={supports[claim.short_id]}
+                      config={config}
+                      note={releasedByGroupText(claim, group, minSupporters)}
+                    />
                   ))}
                 </ul>
               </section>
@@ -53,14 +64,16 @@ const CLAIM_ROWS = {
   },
 };
 
-export function ClaimsOfRow({ kind, claims, saving, onRelease, back, supports, config }) {
+export function ClaimsOfRow({ kind, claims, minSupporters, saving, onRelease, back, supports, config }) {
   const { title, subtitle, emptyText } = CLAIM_ROWS[kind];
   return (
     <Panel title={title} subtitle={subtitle} actions={back}>
       <PanelState empty={claims.length === 0} emptyText={emptyText}>
         <ul className="space-y-2 p-4">
           {claims.map((claim) => (
-            <ClaimCard key={claim.short_id} claim={claim} saving={saving} onRelease={onRelease} supports={supports[claim.short_id]} config={config} />
+            <ClaimCard key={claim.short_id} claim={claim} saving={saving} onRelease={onRelease} supports={supports[claim.short_id]} config={config}>
+              <GroupPartners claim={claim} minSupporters={minSupporters} supports={supports} config={config} />
+            </ClaimCard>
           ))}
         </ul>
       </PanelState>
@@ -73,9 +86,9 @@ function StateNote({ claim, minSupporters }) {
     case "by_you":
       return <p className="note note-success">You released it by hand: the pages may use it.</p>;
     case "released":
-      return <p className="note note-success">The check releases it now that you took your “keep withheld” mark away.</p>;
+      return <p className="note note-success">{checkReleaseText(claim.groups, minSupporters)}</p>;
     default:
-      return <p className="note note-warning">{whyText(claim.why, minSupporters)}</p>;
+      return <p className="note note-warning">{whyText(claim.why, minSupporters, claim.groups)}</p>;
   }
 }
 
@@ -98,6 +111,7 @@ export function ClaimDetail({ claim, minSupporters, saving, onKeep, onRelease, r
               <ConversationLink claim={claim} id={CONVERSATION_LINK_ID} />
             </div>
             <ClaimSupports key={claim.short_id} claim={claim} supports={supports[claim.short_id]} config={config} />
+            <GroupPartners key={`groups-${claim.short_id}`} claim={claim} minSupporters={minSupporters} supports={supports} config={config} />
           </div>
         )}
       </PanelState>
