@@ -867,7 +867,7 @@
       "threads": "the new and changed conversations (the split, and whether each carries knowledge; in the Conversations tab tick \"Changed by the last update\")",
       "pii": "the new claims (privacy: names, phone numbers, details about people; in the Privacy and the Claims tabs tick \"Changed by the last update\")",
       "entities": "the new entities (people, providers, places) and the names and look-alikes the update added to older ones (in the Entities tab choose Flagged → \"Changed by the last update\")",
-      "plan": "the pending proposals for new pages and labels",
+      "plan": "the pending proposals for new pages and labels, and where the new claims went (in the Wiki plan tab tick \"Changed by the last update\": the pages and labels that got a new claim, the new claims on no page, the proposals that name one)",
       "withheld": "the lone complaints the same-complaint check released (mark any of them \"keep withheld\") and the ones the update withheld again (in the Withheld tab tick \"Changed by the last update\"; \"Still withheld\" also finds a claim by its short id)",
       "page_fixes": "the fixes step 8 proposed for the pages whose claims changed (accept or reject each one in the Outline's Fixes list; nothing reaches a page until you accept it)",
       "section_suggestions": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it; step 9 then asks the pages a move touched for fixes) and the fixes step 9 proposed for the pages your moves touched (accept or reject each one in the Outline's Fixes list)",

@@ -15,6 +15,12 @@ page's scope: the claims the classifier found closest to the page that it did no
 ``withheld``: the owner's rule minus what the same-complaint check released); they do not
 count toward a page's size (``sizes``), and the claims whose wording the owner corrected
 (``corrected``) or the claim repair rewrote (``repaired``).
+
+"Changed by the last update": ``new_ids`` are the claims that rest on a message the last update
+brought (``update_run.last_update``). A row of such a claim has ``update: ["new"]`` (else
+``[]``); a list can be narrowed to them (``updated``); ``summary()["update"]`` counts them
+(``claims``, ``unplaced``, ``waiting``, per page, per label, and the pending proposals that name
+one); a proposal that names one has ``update: ["new_claims"]`` and ``update_count``.
 """
 
 from __future__ import annotations
@@ -36,6 +42,8 @@ FINDINGS = REVIEW_CONFIG["label_findings"]
 SCOPES = ("page", "label", "unplaced", "waiting")
 SORTS = ("uncertain", "certain", "date", "support")
 ROLES = ("all", "primary", "mention")
+# Why the last update changed a claim row / a proposal (its ``update``).
+NEW, NEW_CLAIMS = "new", "new_claims"
 
 
 def claim_matches(row: Mapping[str, Any], needle: str) -> bool:
@@ -47,12 +55,14 @@ class AssignmentView:
     """The assignments of one store load, read against ``plan`` and ``claims`` (records by
     short id; ``None``: no claim records yet, so rows have no text); ``withheld``: the short
     ids withheld from the wiki now; ``corrected``: those whose wording was corrected by hand;
-    ``repaired``: those whose wording is the claim repair's rewrite."""
+    ``repaired``: those whose wording is the claim repair's rewrite; ``new_ids``: those of the
+    last update."""
 
     def __init__(self, plan: dict[str, Any], data: Mapping[str, Any],
                  claims: Mapping[str, dict[str, Any]] | None, withheld: frozenset[str],
                  corrected: frozenset[str] = frozenset(),
-                 repaired: frozenset[str] = frozenset()) -> None:
+                 repaired: frozenset[str] = frozenset(),
+                 new_ids: frozenset[str] = frozenset()) -> None:
         self.plan = plan
         self.stored: dict[str, Record] = data["assignments"]
         self.proposals: list[dict[str, Any]] = data["proposals"]
@@ -68,6 +78,7 @@ class AssignmentView:
         self.withheld = withheld
         self.corrected = corrected
         self.repaired = repaired
+        self.new_ids = new_ids
 
     # --- one claim ----------------------------------------------------------------
 
@@ -89,6 +100,7 @@ class AssignmentView:
         base["withheld"] = sid in self.withheld
         base["corrected"] = sid in self.corrected
         base["repaired"] = sid in self.repaired
+        base["update"] = [NEW] if sid in self.new_ids else []
         record = self.records.get(sid)
         if record is None:
             return {**base, "record": False}
@@ -128,10 +140,13 @@ class AssignmentView:
         return out
 
     def claims_list(self, *, scope: str, item_id: str | None, role: str, sort: str, q: str,
-                    offset: int, limit: int) -> dict[str, Any]:
-        """One page of a list, filtered by ``role`` (page lists) and the text ``q``."""
+                    offset: int, limit: int, updated: bool = False) -> dict[str, Any]:
+        """One page of a list, filtered by ``role`` (page lists), the text ``q`` and, with
+        ``updated``, to the claims of the last update."""
 
         members = self._members(scope, item_id)
+        if updated:
+            members = [m for m in members if m[0] in self.new_ids]
         counts = {"all": len(members),
                   "primary": sum(1 for _, _, r in members if r == "primary"),
                   "mention": sum(1 for _, _, r in members if r == "mention")}
@@ -201,6 +216,16 @@ class AssignmentView:
         statuses = dict.fromkeys((PENDING, ACCEPTED, REJECTED), 0)
         for proposal in self.proposals:
             statuses[status_of(proposal)] = statuses.get(status_of(proposal), 0) + 1
+        new = self.new_ids
+        update = {
+            "claims": sum(1 for sid in [*self.order, *self.new_claims] if sid in new),
+            "unplaced": sum(1 for sid, _, _ in self._members("unplaced", None) if sid in new),
+            "waiting": sum(1 for sid, _, _ in self._members("waiting", None) if sid in new),
+            "pages": {pid: count for pid, count in self._counted(new, "pages").items() if count},
+            "labels": {lid: count for lid, count in self._counted(new, "labels").items() if count},
+            "proposals": sum(1 for p in self.proposals
+                             if status_of(p) == PENDING and new & set(p["claims"])),
+        }
         return {
             "generated_at": self.metadata.get("generated_at"),
             "classifier": self.metadata.get("classifier"),
@@ -219,10 +244,21 @@ class AssignmentView:
             "labels": labels,
             "label_findings": self.label_findings(labels),
             "proposals": statuses,
+            "update": update,
             # Below these the classifier was unsure (the step's own decision rules).
             "thresholds": {"page": ASSIGN_CONFIG["confident_probability"],
                            "label": ASSIGN_CONFIG["label_probability"]},
         }
+
+    def _counted(self, ids: frozenset[str], key: str) -> dict[str, int]:
+        """How many of the claims ``ids`` each page (``key`` "pages") or label is given."""
+
+        counts: dict[str, int] = {}
+        for sid in self.order:
+            if sid in ids:
+                for item in self.records[sid][key]:
+                    counts[item] = counts.get(item, 0) + 1
+        return counts
 
     # --- proposals ----------------------------------------------------------------
 
@@ -248,11 +284,14 @@ class AssignmentView:
         what its target looks like in today's plan."""
 
         ordered = sorted(self.proposals, key=lambda p: status_of(p) != PENDING)
-        items = [{**proposal,
-                  "status": status_of(proposal),
-                  "claim_rows": [self.row(sid) for sid in proposal["claims"]],
-                  "target": self._target(proposal, check_id)}
-                 for proposal in ordered]
+        items = []
+        for proposal in ordered:
+            count = sum(1 for sid in proposal["claims"] if sid in self.new_ids)
+            items.append({**proposal,
+                          "status": status_of(proposal),
+                          "claim_rows": [self.row(sid) for sid in proposal["claims"]],
+                          "target": self._target(proposal, check_id),
+                          "update": [NEW_CLAIMS] if count else [], "update_count": count})
         return {"items": items, "counts": self.summary()["proposals"]}
 
     # --- what a plan operation means for the assignments ----------------------------

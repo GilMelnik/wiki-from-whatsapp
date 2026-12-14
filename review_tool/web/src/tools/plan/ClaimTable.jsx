@@ -9,6 +9,7 @@ import { TOOL_ID } from "./plan.js";
 // The claims on a page / with a label / on no page / waiting for the assignment run,
 // least certain first, with a text filter and server paging. Claims are picked (one or many,
 // across pages; "a" picks or drops every visible one) and moved together (`ClaimActions`).
+// Under "Changed by the last update" (`updated`) only the claims of the last update.
 // Render it with `key` = the list (scope + id), so a new list starts on page one, unpicked.
 
 const EMPTY_TEXTS = {
@@ -18,15 +19,15 @@ const EMPTY_TEXTS = {
   waiting: "No claims are waiting for the assignment run.",
 };
 
-export function ClaimTable({ overview, scope, itemId = null, watch, locked, saving, editClaims }) {
+export function ClaimTable({ overview, scope, itemId = null, watch, locked, saving, editClaims, updated = false }) {
   const [view, setView] = useStoredState(TOOL_ID, "claimView", DEFAULT_CLAIM_VIEW);
   const [offset, setOffset] = useState(0);
   const searchRef = useRef(null);
   const seen = useRef(new Map());
   const picking = usePicking(`${scope}:${itemId}`);
   const list = useResource(
-    () => api.get("/assignments/claims", claimsQuery(scope, itemId, view, offset)),
-    [scope, itemId, view.sort, view.role, view.q, offset],
+    () => api.get("/assignments/claims", claimsQuery(scope, itemId, view, offset, updated)),
+    [scope, itemId, view.sort, view.role, view.q, offset, updated],
     { watch, keepPrevious: true }
   );
   const data = list.data;
@@ -97,7 +98,7 @@ export function ClaimTable({ overview, scope, itemId = null, watch, locked, savi
         hasData={Boolean(data)}
         onRetry={list.reload}
         empty={Boolean(data) && rows.length === 0}
-        emptyText={view.q.trim() ? "No claims match the filter." : EMPTY_TEXTS[scope]}
+        emptyText={view.q.trim() ? "No claims match the filter." : updated ? "No claim of the last update here." : EMPTY_TEXTS[scope]}
       >
         <ul className={`divide-y divide-slate-100 ${list.loading ? "opacity-60" : ""}`}>
           {rows.map((row) => (
