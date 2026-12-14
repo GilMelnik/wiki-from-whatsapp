@@ -2,19 +2,24 @@ import { useMemo, useState } from "react";
 import {
   blockRows,
   ConversationView,
+  DETAIL_SCREEN,
   ItemList,
   Layout,
+  LIST_SCREEN,
   MESSAGE_VIEWS,
   MessageViewBar,
   Panel,
   PanelState,
+  phoneScreen,
   selectedByThread,
   selectionRules,
   streamRows,
   TimelineView,
   useJobs,
   useMessageSelection,
+  useNarrow,
   useShortcuts,
+  useStoredState,
   useThreadColors,
   useToast,
 } from "@shell";
@@ -48,7 +53,8 @@ import { api, useThreads } from "./useThreads.js";
 // opened conversation: the owner's own label, on any conversation (the list can be filtered by
 // it, also to the conversations that need a label and those the owner's edits made or
 // changed). Every change is saved at once by the server: to step 1's edited file, a label to
-// step 2's. Nothing here runs a step.
+// step 2's. Nothing here runs a step. On a phone the list (with its filters) and the opened
+// conversation (its actions below it) are two screens, with "‹ List" to go back.
 
 const CONVERSATION = MESSAGE_VIEWS.conversation;
 // On the messages a link from the Withheld page named.
@@ -66,14 +72,14 @@ function OldFormat({ summary }) {
   );
 }
 
-function ListColumn({ data, colors, rows }) {
+function ListColumn({ data, colors, rows, onSelect }) {
   const labelled = Boolean(data.knowledge.data?.ready);
   if (data.gold) {
     const { windowView, windowData } = data;
     return (
       <PanelState loading={windowView.loading || !windowData} error={windowView.error} hasData={Boolean(windowData)} onRetry={windowView.reload}
         empty={windowData && rows.length === 0} emptyText="No message of the chat lies in this window.">
-        <ItemList items={rows} getKey={(row) => row.thread_id} selectedKey={data.selectedId} onSelect={data.setSelectedId}
+        <ItemList items={rows} getKey={(row) => row.thread_id} selectedKey={data.selectedId} onSelect={onSelect}
           renderItem={(row) => <WindowThreadRow row={row} info={colors.get(row.thread_id)} />} />
       </PanelState>
     );
@@ -84,7 +90,7 @@ function ListColumn({ data, colors, rows }) {
       empty={list.data?.items.length === 0} emptyText={emptyListText(search)}>
       {list.data && (
         <ItemList items={list.data.items} total={list.data.total} getKey={(row) => row.thread_id} selectedKey={data.selectedId}
-          onSelect={data.setSelectedId} sectionOf={search.sort === "time" ? monthOf : undefined}
+          onSelect={onSelect} sectionOf={search.sort === "time" ? monthOf : undefined}
           renderItem={(row) => <ThreadRow row={row} query={list.data.query} labelled={labelled} />} />
       )}
     </PanelState>
@@ -98,6 +104,12 @@ function ThreadsTool({ tool }) {
   // The write guard refuses every change while step 1 or step 2 rewrites a file this tool writes.
   const locked = runningByArtifact[THREADS_KEY] ?? runningByArtifact[CLASSIFIED_KEY] ?? null;
   const [busy, setBusy] = useState(false);
+  const narrow = useNarrow();
+  const [screen, setScreen] = useStoredState(TOOL_ID, "screen", LIST_SCREEN);
+  const open = (threadId) => {
+    data.setSelectedId(threadId);
+    setScreen(DETAIL_SCREEN);
+  };
   const [mergeOpen, setMergeOpen] = useState(false);
   const selection = useMessageSelection(data.subject);
   const colors = useThreadColors(data.subject);
@@ -198,6 +210,11 @@ function ThreadsTool({ tool }) {
     blocks, colors, selection, currentId: data.selectedId, focusId: data.focusId, marked: data.marked, markedLabel: MARKED_LABEL, onSelectThread: data.setSelectedId,
     quietMinutes: summary?.quiet_minutes, inWindow, window: view?.window ?? null, highlight: data.gold ? "" : data.search.q,
   };
+  const back = narrow && (
+    <button type="button" className="btn btn-sm self-start" onClick={() => setScreen(LIST_SCREEN)}>
+      ‹ List
+    </button>
+  );
   const main = !summary ? (
     <Panel>
       <PanelState loading={data.summary.loading} error={data.summary.error} onRetry={data.summary.reload} />
@@ -206,6 +223,7 @@ function ThreadsTool({ tool }) {
     <OldFormat summary={summary} />
   ) : (
     <section className="flex min-h-0 flex-1 flex-col">
+      {back && <div className="border-b border-slate-200 px-3 py-1">{back}</div>}
       <MessageViewBar view={data.view} onView={data.setView} count={rules.count} onClear={selection.clear} />
       <PanelState loading={data.shown.loading || (Boolean(data.shown.data) && !view)} error={data.shown.error} hasData={Boolean(view)}
         onRetry={data.shown.reload} empty={!view && !data.shown.loading} emptyText="Pick a conversation in the list.">
@@ -217,19 +235,29 @@ function ThreadsTool({ tool }) {
       </PanelState>
     </section>
   );
+  const toolbar = ready && <Toolbar data={data} locked={Boolean(locked)} onToggleDone={toggleDone} />;
+  const list = ready && <ListColumn data={data} colors={colors} rows={listRows} onSelect={open} />;
+  const actions = ready && (
+    <ActionsPanel rules={rules} targets={targets} rest={rest} colors={colors} current={data.selectedId}
+      undo={summary.undo} locked={locked} busy={busy} act={act} knowledge={data.knowledge.data} label={data.label.data?.label} />
+  );
+  let layout;
+  if (!narrow) {
+    layout = <Layout toolId={TOOL_ID} toolbar={toolbar} list={list} main={main} side={actions} listWidth={{ initial: 340 }} />;
+  } else if (ready && phoneScreen(screen, data.selectedId) === DETAIL_SCREEN) {
+    const phone = (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {main}
+        <div className="max-h-[30vh] shrink-0 overflow-y-auto border-t border-slate-200">{actions}</div>
+      </div>
+    );
+    layout = <Layout toolId={TOOL_ID} main={phone} />;
+  } else {
+    layout = <Layout toolId={TOOL_ID} toolbar={toolbar} main={list || main} />;
+  }
   return (
     <>
-      <Layout
-        toolId={TOOL_ID}
-        toolbar={ready && <Toolbar data={data} locked={Boolean(locked)} onToggleDone={toggleDone} />}
-        list={ready && <ListColumn data={data} colors={colors} rows={listRows} />}
-        main={main}
-        side={ready && (
-          <ActionsPanel rules={rules} targets={targets} rest={rest} colors={colors} current={data.selectedId}
-            undo={summary.undo} locked={locked} busy={busy} act={act} knowledge={data.knowledge.data} label={data.label.data?.label} />
-        )}
-        listWidth={{ initial: 340 }}
-      />
+      {layout}
       <MergeDialog open={mergeOpen} currentId={data.selectedId} candidates={mergeCandidates(blocks, data.selectedId)} colors={colors}
         onClose={() => setMergeOpen(false)} onMerge={merge} />
     </>

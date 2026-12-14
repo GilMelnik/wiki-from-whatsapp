@@ -11,14 +11,13 @@ import {
   moreShown,
   NOTHING_PICKED,
   pickedFor,
-  phoneScreen,
   sectionsFor,
   segments,
   statusOf,
   togglePicked,
   UPDATE_BADGES,
 } from "../src/tools/entities/entities.js";
-import { lastUpdateText, updateBadges } from "@shell";
+import { lastUpdateText, phoneScreen, updateBadges } from "@shell";
 
 test("a claim text is cut around its highlights", () => {
   const text = "Alpha works with Beta";

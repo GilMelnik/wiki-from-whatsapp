@@ -16,5 +16,7 @@ export * from "./claimConversation.js";
 // and the lists of proposals to a page (proposals.js).
 export { ARRIVES, LEAVES, legendCounts, shownParts } from "./changes.js";
 export * from "./proposals.js";
+// The two screens of a phone (a list and the chosen item).
+export { DETAIL_SCREEN, LIST_SCREEN, phoneScreen } from "./phoneScreens.js";
 // "Changed by the last update": the filter's name, which update it means, an item's badges.
 export { changedByUpdate, lastUpdateText, UPDATED_FILTER_LABEL, updateBadges } from "./lastUpdate.js";

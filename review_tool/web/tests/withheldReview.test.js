@@ -208,8 +208,8 @@ test("a card's button follows where the claim stands", () => {
   assert.equal(publishedNow({ status: "kept" }), false);
 });
 
-test("a phone shows the chosen item only when one is chosen", async () => {
-  const { phoneScreen, DETAIL_SCREEN, LIST_SCREEN } = await import("../src/tools/withheld/withheld.js");
+test("a phone shows the chosen item only when one is chosen (the shell's two screens)", async () => {
+  const { phoneScreen, DETAIL_SCREEN, LIST_SCREEN } = await import("@shell");
   assert.equal(phoneScreen(DETAIL_SCREEN, "g-1"), DETAIL_SCREEN);
   assert.equal(phoneScreen(DETAIL_SCREEN, null), LIST_SCREEN);
   assert.equal(phoneScreen(LIST_SCREEN, "g-1"), LIST_SCREEN);

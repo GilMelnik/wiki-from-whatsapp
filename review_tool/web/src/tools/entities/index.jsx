@@ -1,15 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { countText, ItemList, Layout, Pager, PanelState, useBanner, useNarrow, usePagedSelection, useResource, useShortcuts, useStoredState, useToast } from "@shell";
+import {
+  countText,
+  DETAIL_SCREEN,
+  ItemList,
+  Layout,
+  LIST_SCREEN,
+  Pager,
+  PanelState,
+  phoneScreen,
+  useBanner,
+  useNarrow,
+  usePagedSelection,
+  useResource,
+  useShortcuts,
+  useStoredState,
+  useToast,
+} from "@shell";
 import { api, entityPath } from "./api.js";
 import { DialogHost } from "./Dialogs.jsx";
 import { EditPanel } from "./EditPanel.jsx";
 import {
   DEFAULT_VIEW,
-  DETAIL_SCREEN,
-  LIST_SCREEN,
   NOTHING_PICKED,
   PAGE_SIZE,
-  phoneScreen,
   SEARCH_DEBOUNCE_MS,
   sectionsFor,
   togglePicked,

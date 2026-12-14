@@ -17,6 +17,9 @@ import {
   useShortcuts,
   useStoredState,
   useToast,
+  DETAIL_SCREEN,
+  LIST_SCREEN,
+  phoneScreen,
 } from "@shell";
 import { ClaimDetail, ClaimsOfRow, EntityGroups } from "./Details.jsx";
 import {
@@ -26,15 +29,12 @@ import {
   claimState,
   CONVERSATION_LINK_ID,
   countsText,
-  DETAIL_SCREEN,
   ELSEWHERE_KEY,
   entitySections,
   keepSelection,
   keepToast,
-  LIST_SCREEN,
   listsWarning,
   ORDERS,
-  phoneScreen,
   piecesOnly,
   reasonCounts,
   releasedRows,

@@ -1,11 +1,15 @@
 import { useState } from "react";
 import {
   createApi,
+  DETAIL_SCREEN,
   ItemList,
   Layout,
+  LIST_SCREEN,
   Pager,
   PanelState,
+  phoneScreen,
   UpdateFilter,
+  useNarrow,
   usePagedSelection,
   useResource,
   useShortcuts,
@@ -24,7 +28,8 @@ import { DECISION_TOASTS, PAGE_SIZE, sectionOf, toggleMark } from "./review.js";
 // A decision is saved at once and the next claim to decide is shown; "u" undoes. "Changed by the
 // last update" keeps only the claims that rest on a message the last update brought (a badge
 // marks them in every list); the next claim to decide is then one of them. Everything follows
-// the files on disk: a step-3 re-run, or step 4 finding contacts, shows up live.
+// the files on disk: a step-3 re-run, or step 4 finding contacts, shows up live. On a phone the
+// list and the chosen claim (its decision below it) are two screens, with "‹ List" to go back.
 
 const ID = "pii";
 const api = createApi(ID);
@@ -39,6 +44,8 @@ function PiiTool({ tool }) {
   const [offset, setOffset] = useState(0);
   // Only the claims of the last update.
   const [updated, setUpdated] = useStoredState(ID, "updated", false);
+  const narrow = useNarrow();
+  const [screen, setScreen] = useStoredState(ID, "screen", LIST_SCREEN);
   const [choice, setChoice] = useState({ claimId: null, marks: [] });
   const [lastDecided, setLastDecided] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -132,7 +139,10 @@ function PiiTool({ tool }) {
         items={list.data?.items ?? []}
         getKey={(item) => item.claim_id}
         selectedKey={selectedId}
-        onSelect={setSelectedId}
+        onSelect={(id) => {
+          setSelectedId(id);
+          setScreen(DETAIL_SCREEN);
+        }}
         total={list.data?.total}
         prevKey={queue?.prev_id}
         nextKey={queue?.next_id}
@@ -156,26 +166,44 @@ function PiiTool({ tool }) {
     </PanelState>
   );
 
-  return (
-    <Layout
-      toolId={tool.id}
-      list={listPanel}
-      main={<ClaimDetail detail={detail} selectedId={selectedId} chosen={chosen} />}
-      side={
-        <DecisionPanel
-          detail={detail}
-          chosen={chosen}
-          saving={saving}
-          canUndoPrevious={Boolean(lastDecided)}
-          onToggle={toggle}
-          onAccept={() => decide("accept")}
-          onRestore={() => decide("restore")}
-          onUndo={undo}
-        />
-      }
-      listWidth={{ initial: 340 }}
+  const decisionPanel = (
+    <DecisionPanel
+      detail={detail}
+      chosen={chosen}
+      saving={saving}
+      canUndoPrevious={Boolean(lastDecided)}
+      onToggle={toggle}
+      onAccept={() => decide("accept")}
+      onRestore={() => decide("restore")}
+      onUndo={undo}
     />
   );
+  if (!narrow) {
+    return (
+      <Layout
+        toolId={tool.id}
+        list={listPanel}
+        main={<ClaimDetail detail={detail} selectedId={selectedId} chosen={chosen} />}
+        side={decisionPanel}
+        listWidth={{ initial: 340 }}
+      />
+    );
+  }
+  if (phoneScreen(screen, selectedId) === DETAIL_SCREEN) {
+    const back = (
+      <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
+        ‹ List
+      </button>
+    );
+    const phone = (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <ClaimDetail detail={detail} selectedId={selectedId} chosen={chosen} back={back} />
+        <div className="border-t border-slate-200">{decisionPanel}</div>
+      </div>
+    );
+    return <Layout toolId={tool.id} main={phone} />;
+  }
+  return <Layout toolId={tool.id} main={listPanel} />;
 }
 
 export default { id: ID, title: "Privacy", Component: PiiTool };

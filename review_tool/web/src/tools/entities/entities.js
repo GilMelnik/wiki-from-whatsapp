@@ -52,13 +52,6 @@ export const ORDERS = [
 ];
 
 // On a phone the list and the chosen entity are two screens (the Layout has no narrow form).
-export const LIST_SCREEN = "list";
-export const DETAIL_SCREEN = "detail";
-
-/** The phone screen to show: the entity only when one is chosen. */
-export function phoneScreen(screen, selectedId) {
-  return screen === DETAIL_SCREEN && selectedId ? DETAIL_SCREEN : LIST_SCREEN;
-}
 
 export const DEFAULT_VIEW = { status: "all", flag: "all", q: "", sort: "review", order: "desc" };
 
