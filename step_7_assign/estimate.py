@@ -53,7 +53,8 @@ def _log(result: Mapping[str, Any], model: str, refusal: str | None,
         f"{result['classifier_requests']} classifier requests to send "
         f"({result['classifier_cached']} answered by the cache{seconds}{screening}), "
         f"{_price(result['classifier_input_tokens'], result['classifier_usd'], model)}{bound}; "
-        f"at most {result['proposal_calls_max']} proposal calls for "
+        f"at most {result['proposal_calls_max']} proposal calls"
+        f"{' by batch' if result['proposal_batch'] else ''} for "
         f"{result['proposal_candidates_max']} candidates. {size}"
     )
 

@@ -82,7 +82,7 @@ def _results() -> dict[str, dict[str, Any]]:
         STEP_3: {"model": "claude-sonnet-5-5", "model_calls": 2, "update_calls": 1,
                  "input_tokens": 1_000_000, "batch_mode": True},
         STEP_7: {"claims_asked": 10, "plan_changed": False, "proposal_candidates_max": 3,
-                        "proposal_calls_max": 1},
+                        "proposal_calls_max": 1, "proposal_batch": False},
         STEP_8: {"estimate": [{"page": "a", "mode": "write", "input_tokens": 500_000},
                               {"page": "b", "mode": "update", "input_tokens": 500_000}],
                  "input_tokens": 1_000_000, "batch": False,

@@ -1,6 +1,7 @@
 """Proposals for claims that fit no page (contract C8 ``proposals``).
 
-The chat stage ``assign.proposals.stage`` (Sonnet 5.5) reads the plan (pages with their
+The chat stage ``assign.proposals.stage`` (Opus 5.5; by the batch route when
+``assign.proposals.batch``, see ``Proposer``) reads the plan (pages with their
 scopes, categories, labels), the proposals already made (pending, accepted or rejected: never
 to be made again) and the unplaced claims, one compact line each (``step_6_plan.prompt.claim_line``: short
 id, stance, support counts, months, entity names, claim text; nothing about people). It answers
@@ -25,15 +26,18 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from step_3_extract.scrub import FORBIDDEN_TERM_INSTRUCTION
+from step_4_entities.match_judge import CALL_ERRORS
 from step_5_same_complaint.claim_records import Record
 from step_6_plan.model import PLAN_CONFIG, iter_nodes, live_ids, retired_ids, slug_error
 from step_6_plan.prompt import claims_block, proposal_from_plan
 from step_7_assign.rules import ASSIGN_CONFIG
-from utils.llm_client import LLMClient
+from utils.llm_client import BatchRequest, LLMClient
+from utils.llm_client.ask import ask_json, batch_route
 
 PROPOSALS_CONFIG = ASSIGN_CONFIG["proposals"]
 KINDS = ("page", "label", "scope")
@@ -139,13 +143,29 @@ def user_prompt(plan: Mapping[str, Any], claims: Sequence[Record],
     )
 
 
+def proposal_batch(llm: LLMClient | None) -> bool:
+    """Whether the proposal calls go by the batch route (``proposals.batch`` and a batch API;
+    without a client, the stage's provider decides, for an estimate)."""
+
+    return batch_route(bool(PROPOSALS_CONFIG["batch"]), llm, PROPOSALS_CONFIG["stage"])
+
+
 class Proposer:
-    """Asks the chat model for proposals and keeps only the usable ones."""
+    """Asks the chat model for proposals and keeps only the usable ones.
+
+    One call per chunk of ``max_claims_per_call`` claims, a chunk only after the one before
+    it is answered and cleaned: a later chunk's prompt lists the proposals the earlier ones
+    made. A call goes as a batch job of its own (resumable) when ``proposal_batch``, else
+    directly. A call that does not finish or gives no parseable answer raises: the run stops
+    and writes nothing, and a run again reuses the cached answers of the earlier chunks and
+    picks up a batch already submitted. A parseable answer that ``clean`` cannot use gives no
+    proposal; its claims still count as shown to the proposer."""
 
     def __init__(self, llm: LLMClient, logger: logging.Logger) -> None:
         self.llm = llm
         self.logger = logger
         self.calls = 0
+        self.batch = proposal_batch(llm)
 
     def propose(self, plan: Mapping[str, Any], claims: Sequence[Record],
                 existing: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -153,15 +173,36 @@ class Proposer:
 
         made: list[dict[str, Any]] = []
         size = PROPOSALS_CONFIG["max_claims_per_call"]
-        for start in range(0, len(claims), size):
+        chunks = math.ceil(len(claims) / size)
+        self.logger.info(f"Proposals for {len(claims)} claims: {chunks} call(s), "
+                         + ("each a batch job of its own" if self.batch else "direct"))
+        for number, start in enumerate(range(0, len(claims), size), 1):
             chunk = claims[start:start + size]
-            raw = self.llm.complete_json(
-                PROPOSE_SYSTEM, user_prompt(plan, chunk, [*existing, *made]),
+            raw = self._ask(BatchRequest(
+                f"propose-{number}", PROPOSE_SYSTEM, user_prompt(plan, chunk, [*existing, *made]),
                 task="assign-propose", response_schema=PROPOSALS_SCHEMA,
-            )
+            ), f"{number} of {chunks}")
             self.calls += 1
             made += self.clean(raw, plan, {c["short_id"] for c in chunk}, [*existing, *made])
         return made
+
+    def _ask(self, request: BatchRequest, which: str) -> Any:
+        """The parsed answer of one proposal call; raises when there is none."""
+
+        try:
+            answers = ask_json(self.llm, [request], batch=self.batch, logger=self.logger,
+                               resumable=True)
+        except CALL_ERRORS as exc:
+            raise RuntimeError(
+                f"The proposal call {which} did not finish ({exc!r}); nothing was written. "
+                "Run again: a batch already submitted is picked up, answered calls are cached."
+            ) from exc
+        if request.request_id not in answers:
+            raise RuntimeError(
+                f"The proposal call {which} got no usable answer (see the log and the failure "
+                "log); nothing was written. Run again: answered calls are cached."
+            )
+        return answers[request.request_id]
 
     def clean(self, raw: Any, plan: Mapping[str, Any], short_ids: set[str],
               existing: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
