@@ -3,6 +3,7 @@ update in progress, a completed one, a newer one replacing it. Synthetic state a
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,7 @@ def test_an_update_in_progress_is_the_last_one(tmp_path: Path) -> None:
     update = latest_update(state)
     assert update.chat_until == "2026-12-11"
     assert update.message_ids == {"n1", "n2", "m7"}
-    assert update.summary() == {"chat_until": "2026-12-11"}
+    assert update.summary() == {"chat_until": "2026-12-11", "problem": None}
     assert update.brought(["m1", "n2", "m7"]) == 2
 
 
@@ -50,9 +51,29 @@ def test_an_update_of_changed_messages_only_is_dated_by_them(tmp_path: Path) -> 
     assert latest_update(state) == LatestUpdate("2026-12-10", frozenset({"m3"}))
 
 
-def test_a_missing_messages_file_is_an_error_that_names_it(tmp_path: Path) -> None:
+def test_a_missing_messages_file_is_a_problem_not_an_error(
+        tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     state = tmp_path / "state.json"
     messages = write_update(state, "20261212-1000", ["n1"], "2026-12-11")
     messages.unlink()
-    with pytest.raises(FileNotFoundError, match="20261212-1000_new_messages.json"):
-        latest_update(state)
+    with caplog.at_level(logging.WARNING, logger="update_run.last_update"):
+        update = latest_update(state)
+        latest_update(state)  # every tab reads it: one warning is enough
+    problem = "The last update's list of messages is missing: 20261212-1000_new_messages.json"
+    assert update == LatestUpdate(problem=problem)
+    assert update.summary() == {"chat_until": None, "problem": problem}
+    assert update.brought(["n1"]) == 0
+    assert [r.message for r in caplog.records].count(
+        f"Changed by the last update: {problem}; the review tabs filter nothing") == 1
+
+
+def test_an_unreadable_messages_file_or_state_is_a_problem(tmp_path: Path) -> None:
+    state = tmp_path / "state.json"
+    messages = write_update(state, "20261212-1000", ["n1"], "2026-12-11")
+    messages.write_text("{not json", encoding="utf-8")
+    assert latest_update(state).problem.startswith(
+        "The last update's list of messages cannot be read: 20261212-1000_new_messages.json")
+    write_json_file({"new": [{"id": "n1"}]}, messages)  # a message without its date
+    assert "cannot be read" in latest_update(state).problem
+    state.write_text("[", encoding="utf-8")
+    assert latest_update(state).problem.startswith("The update's state cannot be read: state.json")

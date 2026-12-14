@@ -20,8 +20,10 @@ would tell the rest without it. ``published_siblings`` counts those published cl
 What the last update changed (``update`` of a claim, the filter "Changed by the last update"):
 the claims of the last update (``update_run.last_update``: a claim that rests on a message it
 brought) and the older claims whose state the update changed, from step 5's record of runs
-(``step_5_same_complaint.changes.update_reasons``). Both are told without the owner's marks, so
-a claim the owner releases or keeps withheld during the review keeps its badge.
+(``step_5_same_complaint.changes.update_reasons``). Both are told without today's marks, so
+a claim the owner releases or keeps withheld during the review keeps its badge; an older claim
+the owner had marked before the update reached step 5 (the marks of the update's first run)
+gets none.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from typing import Any
 from review_tool.artifacts import ArtifactNode
 from review_tool.fs import stamp
 from review_tool.tools.claims.search import short_ids_in
-from step_5_same_complaint.changes import CheckRecord, check_state, update_reasons
+from step_5_same_complaint.changes import CheckRecord, check_state, marked_before, update_reasons
 from step_5_same_complaint.claim_records import ClaimSources, Record, claim_backers, load_claim_records
 from step_5_same_complaint.release import (
     ANSWERED,
@@ -89,7 +91,7 @@ class ClaimsData:
         self.answers = load_answers(sources.same_complaint)
         answers_stamp = stamp(answers)
         self.answered_at = answers_stamp.iso if answers_stamp else None
-        self.state = check_state(self.records, self.backers, self.answers)
+        self.state = check_state(self.records, self.backers, self.answers, Marks())
         self.record = CheckRecord(changes)
 
 
@@ -118,8 +120,9 @@ class WithheldView:
             return {}
         new = [r["short_id"] for r in self.by_rule
                if self.update.brought(self.data.message_ids.get(r["claim_id"], []))]
-        before = self.data.record.last_run_before(self.update.chat_until)
-        return update_reasons(new, before, self.data.state)
+        record = self.data.record
+        return update_reasons(new, record.last_run_before(self.update.chat_until), self.data.state,
+                              marked_before(record.first_run_of(self.update.chat_until)))
 
     def _claim(self, record: Mapping[str, Any]) -> dict[str, Any]:
         short_id = record["short_id"]

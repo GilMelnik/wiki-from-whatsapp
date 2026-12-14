@@ -12,7 +12,7 @@ Endpoints, under ``/api/withheld``:
 - ``GET  /summary``                   counts (withheld by the rule, released by the check,
   released by you, still withheld, kept, groups, ``updated``: the claims the last update
   changed), the lists per state of the check (answered, waiting, unusable), ``min_supporters``,
-  ``answered_at`` (when the check last wrote its answers) and ``last_update: {chat_until}``
+  ``answered_at`` (when the check last wrote its answers) and ``last_update: {chat_until, problem}``
   (the update "Changed by the last update" means; null when none is recorded)
 - ``GET  /released``                  ``{entities: [{entity_id, entity_name, released, groups:
   [{label, people, people_unmarked, claims: [claim + status]}]}], by_you: [claim + status],

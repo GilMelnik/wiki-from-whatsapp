@@ -33,7 +33,7 @@ whatever the filter (the ones labelled since the filter was chosen, so the list 
 every row carries its ``knowledge`` label, ``update`` (``["new"]``: every message is of the last
 update; ``["new_messages"]``: an older conversation that grew; else ``[]``) and
 ``update_count`` (how many of its messages the last update brought). The summary also says
-which update that is (``last_update: {chat_until} | null``, ``update_run.last_update``; the
+which update that is (``last_update: {chat_until, problem} | null``, ``update_run.last_update``; the
 driver's state is watched, so a new update shows without a restart) and ``updated`` (how many
 conversations hold a message of it); in ``GET /view`` a message of the last update carries
 ``in_last_update: true``.

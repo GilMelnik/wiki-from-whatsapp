@@ -25,8 +25,8 @@ entity:
   ``update.estimate.usd_per_million_tokens``: output at a low and a high figure per call
   (``estimate.output_tokens_per_call``), at ``update.estimate.batch_discount`` when the calls go
   as a batch. No model call, nothing written.
-- At the end of a run (not ``--estimate``), what the check releases and withholds now is
-  appended to its record of runs (``SAME_COMPLAINT_CHANGES_PATH``,
+- At the end of a run (not ``--estimate``), what the check releases and withholds now, and
+  the owner's marks as they are, are appended to its record of runs (``SAME_COMPLAINT_CHANGES_PATH``,
   ``step_5_same_complaint.changes``), with the update the run belongs to: the date of the
   chat's latest message (``step_4_entities.changes.chat_until_of`` on the C1 threads, found
   before any call; a run fails there with a clear error when it cannot). The answers file and
@@ -248,10 +248,11 @@ class SameComplaintRun:
                                   "problem": problem, "answered_at": utc_now()}
         written = self._write(entries, stored, counts)
         # After the answers: a crash in between loses at worst a run, never records a wrong one.
-        if self.record.append(check_state(self.records, self.backers, entries), chat_until):
-            self.logger.info(f"What the check releases now (chat until {chat_until}) recorded "
-                             f"in {self.record.path}")
-        check = Check(self.records, self.backers, entries, load_marks(self.marks_path))
+        marks = load_marks(self.marks_path)
+        if self.record.append(check_state(self.records, self.backers, entries, marks), chat_until):
+            self.logger.info(f"What the check releases now and the owner's marks (chat until "
+                             f"{chat_until}) recorded in {self.record.path}")
+        check = Check(self.records, self.backers, entries, marks)
         counts["released"] = len(check.released)
         self.logger.info(f"Same-complaint check done: {counts}; written: {written}")
         return {**counts, "written": written}

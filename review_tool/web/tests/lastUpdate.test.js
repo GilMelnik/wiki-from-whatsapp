@@ -7,6 +7,9 @@ test("every tab names the filter the same way and says which update it means", (
   assert.equal(lastUpdateText({ chat_until: "2026-12-11" }), "The update of the chat until 11 Dec 2026");
   assert.equal(lastUpdateText(null), "No update recorded yet");
   assert.equal(lastUpdateText(undefined), "No update recorded yet");
+  const problem = "The last update's list of messages is missing: 20261212-1000_new_messages.json";
+  assert.equal(lastUpdateText({ chat_until: null, problem }), problem);
+  assert.equal(lastUpdateText({ chat_until: "2026-12-11", problem: null }), "The update of the chat until 11 Dec 2026");
 });
 
 test("an item's badges follow the server's reasons, in its order, with a colour of their own", () => {

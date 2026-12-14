@@ -15,7 +15,7 @@ loaded twice. Endpoints, under ``/api/claims``:
   claims of the last update, all of them when the query is empty). An item is a claim row as
   the Plan tool's lists show it, plus ``update`` (``["new"]``: it rests on a message the last
   update brought; else ``[]``).
-- ``GET /summary``  ``{last_update: {chat_until} | null}``: the update "Changed by the last
+- ``GET /summary``  ``{last_update: {chat_until, problem} | null}``: the update "Changed by the last
   update" means (``update_run.last_update``; the driver's state is watched, so a new update
   shows without a restart).
 - ``GET /claims/{short_id}/conversation``  the Plan tool's claim dialog answer

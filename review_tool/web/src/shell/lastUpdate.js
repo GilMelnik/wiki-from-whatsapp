@@ -10,8 +10,11 @@ import { formatDate } from "./format.js";
 export const UPDATED_FILTER_LABEL = "Changed by the last update";
 const UPDATE_BADGE = "badge-sky";
 
-/** Which update "Changed by the last update" means: "The update of the chat until 11 Dec 2026". */
+/** Which update "Changed by the last update" means: "The update of the chat until 11 Dec 2026";
+ * or, when the server cannot read it, its `problem` ("The last update's list of messages is
+ * missing: …"). */
 export function lastUpdateText(lastUpdate) {
+  if (lastUpdate?.problem) return lastUpdate.problem;
   return lastUpdate?.chat_until ? `The update of the chat until ${formatDate(lastUpdate.chat_until)}` : "No update recorded yet";
 }
 

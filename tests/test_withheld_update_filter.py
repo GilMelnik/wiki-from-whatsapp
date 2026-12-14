@@ -10,7 +10,7 @@ import pytest
 
 from step_5_same_complaint.changes import RELEASED, WITHHELD, CheckRecord, check_state
 from step_5_same_complaint.claim_records import claim_backers, load_claim_records
-from step_5_same_complaint.release import load_answers
+from step_5_same_complaint.release import Marks, load_answers
 from tests.last_update_support import write_update
 from tests.test_withheld_tool import Setup
 from utils.json_io import read_json_file, write_json_file
@@ -50,7 +50,7 @@ def page(tmp_path: Path) -> Updated:
 
 def test_the_summary_names_the_update_and_counts_its_claims(page: Updated) -> None:
     summary = page.get("/summary")
-    assert summary["last_update"] == {"chat_until": NOW}
+    assert summary["last_update"] == {"chat_until": NOW, "problem": None}
     assert summary["counts"]["updated"] == 3
 
 
@@ -94,14 +94,14 @@ def test_without_a_run_before_the_update_only_its_own_claims_are_badged(tmp_path
 
 
 def test_a_newer_update_is_followed_without_a_restart(page: Updated) -> None:
-    assert page.get("/summary")["last_update"] == {"chat_until": NOW}
+    assert page.get("/summary")["last_update"] == {"chat_until": NOW, "problem": None}
     records = load_claim_records(page.sources)
     state = check_state(records, claim_backers(records, page.sources.audit),
-                        load_answers(page.answers))
+                        load_answers(page.answers), Marks())
     CheckRecord(page.changes).append(state, NOW)  # step 5's run of this update
     write_update(page.state, "20270301-1000", ["k1"], "2027-02-28")
     summary = page.get("/summary")
-    assert summary["last_update"] == {"chat_until": "2027-02-28"}
+    assert summary["last_update"] == {"chat_until": "2027-02-28", "problem": None}
     # the record's last run before 2027-02-28 is this update's: nothing changed since
     assert page.badges(page.get("/withheld")["items"]) == {}
 

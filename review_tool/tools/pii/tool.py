@@ -4,7 +4,7 @@ The owner goes through every claim whose phone numbers or emails step 3 scrubbed
 keeps the removal or restores the values (all, or some). Endpoints, under ``/api/pii``:
 
 - ``GET  /summary``                        counters, pending redactions by type, file read,
-  ``last_update: {chat_until} | null`` (the update "Changed by the last update" means) and
+  ``last_update: {chat_until, problem} | null`` (the update "Changed by the last update" means) and
   ``updated`` (how many claims of the queue rest on a message it brought)
 - ``GET  /claims?offset&limit&updated``    one page of the queue: to decide, removal kept,
   restored (``status`` says which); ``updated``: only the claims of the last update

@@ -32,7 +32,7 @@ def test_claims_of_the_last_update_are_listed_and_badged(claims: ClaimsSetup) ->
     assert claims.claims("/summary") == {"last_update": None}
     assert claims.search("", updated=True)["items"] == []
     write_update(claims.root / "update_state.json", "20261212-1000", ["m25", "m40"], NOW)
-    assert claims.claims("/summary") == {"last_update": {"chat_until": NOW}}
+    assert claims.claims("/summary") == {"last_update": {"chat_until": NOW, "problem": None}}
     answer = claims.search("", updated=True)
     assert found(answer) == [short_id_of(0), short_id_of(5)] and answer["total"] == 2
     assert all(row["update"] == ["new"] for row in answer["items"])
@@ -61,7 +61,7 @@ def pii(tmp_path: Path) -> PiiSetup:
 
 def test_privacy_filter_keeps_the_queue_of_the_last_update(pii: PiiSetup) -> None:
     summary = pii.get("/summary")
-    assert summary["last_update"] == {"chat_until": NOW} and summary["updated"] == 2
+    assert summary["last_update"] == {"chat_until": NOW, "problem": None} and summary["updated"] == 2
     page = pii.get("/claims", limit=10, updated=True)
     assert ids(page) == [PHONE_EMAIL, EMAIL] and page["total"] == 2
     assert {row["claim_id"]: row["update"] for row in pii.get("/claims", limit=10)["items"]} == {
@@ -89,7 +89,7 @@ def threads(tmp_path: Path) -> ThreadsSetup:
 
 def test_conversations_of_the_last_update_new_or_grown(threads: ThreadsSetup) -> None:
     summary = threads.get("/summary")
-    assert summary["last_update"] == {"chat_until": NOW} and summary["updated"] == 2
+    assert summary["last_update"] == {"chat_until": NOW, "problem": None} and summary["updated"] == 2
     rows = {row["thread_id"]: (row["update"], row["update_count"])
             for row in threads.get("/threads")["items"]}
     assert rows == {"t-a1": (["new_messages"], 1), "t-b1": ([], 0), "t-c1": (["new"], 1)}
@@ -111,3 +111,13 @@ def test_without_an_update_no_conversation_is_listed_or_marked(tmp_path: Path) -
     assert setup.get("/threads", updated=True)["items"] == []
     view = setup.get("/view", thread="t-a1")
     assert not any("in_last_update" in m for b in view["blocks"] for m in b["messages"])
+
+
+def test_a_missing_messages_file_keeps_the_tab_working_and_says_why(threads: ThreadsSetup) -> None:
+    (threads.root / "20261212-1000_new_messages.json").unlink()
+    summary = threads.get("/summary")
+    assert summary["last_update"] == {
+        "chat_until": None,
+        "problem": "The last update's list of messages is missing: 20261212-1000_new_messages.json"}
+    assert threads.get("/threads", updated=True)["items"] == []
+    assert len(threads.get("/threads")["items"]) == 3
