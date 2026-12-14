@@ -1,6 +1,6 @@
 import { Bidi, Kbd, ToolLink, UpdateBadges, formatMonth, stanceOf } from "@shell";
 import { ClaimSupports } from "./Supports.jsx";
-import { canKeep, conversationParams, groupPeopleText, monthDate, partnerGroups, peopleText, publishedNow, STATUS, THREADS_TOOL, UPDATE_BADGES } from "./withheld.js";
+import { canKeep, claimsBelow, conversationParams, groupPeopleText, monthDate, partnerGroups, peopleText, publishedNow, STATUS, THREADS_TOOL, UPDATE_BADGES } from "./withheld.js";
 
 // One claim as the owner judges it: the Hebrew text, its stance, how many people back it, its
 // month, where it stands, what the last update changed in it, the entities it names (one
@@ -87,7 +87,7 @@ export function GroupPartners({ claim, minSupporters, supports, config }) {
           <p className="text-xs text-slate-700">
             The same complaint about “<Bidi>{group.entity_name}</Bidi>”: <span className="font-medium">{group.label || "(no label)"}</span>
           </p>
-          <p className="text-xs text-slate-500">{groupPeopleText(group, minSupporters, "this claim and the ones below")}</p>
+          <p className="text-xs text-slate-500">{groupPeopleText(group, minSupporters, `this claim and ${claimsBelow(group.claims.length)}`)}</p>
           <ul className="space-y-2">
             {group.claims.map((partner) => (
               <ClaimCard key={partner.short_id} claim={partner} supports={supports[partner.short_id]} config={config} />

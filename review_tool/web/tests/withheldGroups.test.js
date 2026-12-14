@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   checkReleaseText,
+  claimsBelow,
   groupPeopleText,
   keptReleaseText,
   partnerCount,
@@ -92,11 +93,14 @@ test("a card of the Released view says when its group, not its own count, releas
   for (const status of ["kept", "by_you", "short", "published"]) assert.equal(releasedByGroupText({ ...released, status }, shown, 2), null);
 });
 
-test("the group's people under a claim read as this claim and the ones below", () => {
-  assert.equal(groupPeopleText(group([partner("g-2")], 3), 2, "this claim and the ones below"), "3 people back this claim and the ones below");
+test("the group's people under a claim name this claim and the claims below it", () => {
   assert.equal(
-    groupPeopleText(group([partner("g-2")], 1, 2), 2, "this claim and the ones below"),
-    "1 person backs this claim and the ones below (2 before the claims you kept withheld): fewer than 2, so nothing is released"
+    groupPeopleText(group([partner("g-2")], 3), 2, `this claim and ${claimsBelow(1)}`),
+    "3 people back this claim and the claim below"
+  );
+  assert.equal(
+    groupPeopleText(group([partner("g-2"), partner("g-3")], 1, 2), 2, `this claim and ${claimsBelow(2)}`),
+    "1 person backs this claim and the 2 claims below (2 before the claims you kept withheld): fewer than 2, so nothing is released"
   );
 });
 

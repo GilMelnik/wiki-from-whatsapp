@@ -87,7 +87,7 @@ export function partnerCount(groups) {
 }
 
 /** "the claim below" / "the 2 claims below". */
-function claimsBelow(count) {
+export function claimsBelow(count) {
   return count === 1 ? "the claim below" : `the ${formatCount(count)} claims below`;
 }
 
