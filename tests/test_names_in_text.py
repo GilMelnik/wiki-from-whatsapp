@@ -135,7 +135,7 @@ def test_a_language_edit_that_changes_the_names_changes_the_list(tmp_path: Path)
     lead = "פתיח קצר על הדף costs"
     edits = {"costs": [{"old": lead, "new": f"{lead} ועל Clinica Sol", "kind": "grammar",
                         "why": "reads better"}]}
-    proofread_run(pages_artifact=ws.artifact, record_path=tmp_path / "proofread.json",
+    proofread_run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=tmp_path / "proofread.json",
                   sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                   assignments_path=ws.assignments_path,
                   llm=FakeProofreader(lambda page_id, body: edits.get(page_id, [])))

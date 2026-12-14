@@ -57,6 +57,12 @@ generated_at, sources}}``: what the pass sent and proposed (``language_edits``: 
 it proposed), the pages still holding text the editor never read, and the pages whose
 language edits wait for the owner. With nothing due and the record newer than every input,
 nothing is written.
+
+After a pass that ran (not ``--estimate``, not "nothing to proofread") the language asks it added
+to the fixes file are appended to its record of each update (``PROOFREAD_ASKS_PATH``,
+``page_engine.runs.ask_record``), with the date of the chat's latest message
+(``step_4_entities.changes.chat_until_of``, found before any call; the pass fails there with a
+clear error when it cannot). The Proofreading tab's "Changed by the last update" reads it.
 """
 
 from __future__ import annotations
@@ -69,6 +75,7 @@ from pathlib import Path
 from typing import Any
 
 from page_engine.fixes.fixes_file import (
+    LANGUAGE,
     proposed,
     proposed_language,
     read_fixes,
@@ -78,7 +85,9 @@ from page_engine.fixes.fixes_file import (
 from page_engine.fixes.language import PROOFREAD_CONFIG, pending
 from page_engine.model.checks import strip_definitions
 from page_engine.model.inputs import Corpus, PageContext
+from page_engine.runs.ask_record import AskRecord, recorded_asks
 from page_engine.runs.language_store import stored_page
+from step_4_entities.changes import chat_until_of
 from step_5_same_complaint.claim_records import ClaimSources
 from step_9_review.inputs import effective_pages
 from step_10_proofread.proofreader import (
@@ -95,7 +104,15 @@ from utils.json_io import read_json_if_present, write_json_file
 from utils.llm_client import LLMClient
 from utils.llm_client.ask import batch_route
 from utils.logging_setup import git_commit, setup_step_logging
-from utils.paths import PAGE_FIXES_PATH, PROOFREAD_RECORD, STEP_10, WIKI_PAGES, Artifact
+from utils.paths import (
+    PAGE_FIXES_PATH,
+    PROOFREAD_ASKS_PATH,
+    PROOFREAD_RECORD,
+    STEP_10,
+    WIKI_PAGES,
+    Artifact,
+    resolve_threads_path,
+)
 from utils.reconcile import backup_file, guarded_write, not_older
 from utils.timestamps import utc_now_z
 
@@ -246,6 +263,8 @@ def run(
     estimate: bool = False,
     use_batch: bool = True,
     llm: LLMClient | None = None,
+    threads_path: Path | None = None,
+    asks_path: Path = PROOFREAD_ASKS_PATH,
 ) -> dict[str, Any]:
     """Propose language edits for every page holding text that was never proofread; see the
     module docstring.
@@ -261,7 +280,9 @@ def run(
     wait), ``waiting_for_language`` (the pages whose language edits wait for the owner) and
     ``review_waiting`` (how many: the update stops for them), ``calls``, ``batch``,
     ``proofread`` (pages saved), ``failed``, ``language_edits`` (edits proposed), ``left``,
-    ``written`` and ``backup``.
+    ``written`` and ``backup``. ``threads_path`` (default: the effective conversations) dates
+    a pass's update before any call; ``asks_path``: the record of its asks of each update
+    (``page_engine.runs.ask_record``).
     """
     logger = setup_step_logging(STEP_10)
     if not PROOFREAD_CONFIG["enabled"]:
@@ -287,12 +308,15 @@ def run(
         logger.info("Nothing to proofread and the record is current; no call, nothing written")
         return {**result, **_waiting(job, fixes_path), "proofread": 0, "failed": [],
                 "language_edits": 0, "left": job.unproofread, "written": False, "backup": None}
-    outcomes: dict[str, Proofread] = {}
-    if job.due:
-        llm = llm or LLMClient.for_stage(stage, logger=logger,
-                                         max_tokens=PROOFREAD_CONFIG["max_output_tokens"])
-        outcomes = job.send(Proofreader(llm, logger, batch=batch))
-    saved, moved, backup = job.save(outcomes)
+    # Which update this pass belongs to, known before anything is asked.
+    chat_until = chat_until_of(threads_path or resolve_threads_path(), "step 10")
+    with recorded_asks(AskRecord(asks_path), chat_until, fixes_path, LANGUAGE):
+        outcomes: dict[str, Proofread] = {}
+        if job.due:
+            llm = llm or LLMClient.for_stage(stage, logger=logger,
+                                             max_tokens=PROOFREAD_CONFIG["max_output_tokens"])
+            outcomes = job.send(Proofreader(llm, logger, batch=batch))
+        saved, moved, backup = job.save(outcomes)
     failed = [pid for pid, outcome in outcomes.items() if outcome.failed] + moved
     edits = sum(len(outcomes[pid].proposals) for pid in saved)
     left = [pid for pid in job.unproofread if pid not in saved]

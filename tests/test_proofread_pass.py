@@ -85,7 +85,7 @@ def record_path(ws: PagesWorkspace) -> Path:
 
 def proofread(ws: PagesWorkspace, llm: FakeProofreader | None = None, **kwargs: Any
               ) -> dict[str, Any]:
-    return run(pages_artifact=ws.artifact, record_path=record_path(ws),
+    return run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=record_path(ws),
                sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                assignments_path=ws.assignments_path, llm=llm or FakeProofreader(), **kwargs)
 
