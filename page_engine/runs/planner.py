@@ -25,6 +25,13 @@ advanced, as for a waiting page whose code changes are not stored yet, and it is
 waiting) on the next run. This comes before the full-write share: losing such claims is no
 reason to write a page again. It stays movable.
 
+A claim whose record changed ONLY in its entity names since the page's state was stored is not
+a changed claim (task 115; ``inputs.names_only``): the stored state is taken ``rebased`` on
+today's before anything is compared (an ask's state too), so the claim is in no delta, makes no
+page due and counts in no changed share; the run stores the page's state with its record of
+today whenever it stores the page (counted in ``names_changed``). A state stored before
+``facts`` existed compares as before.
+
 A page's claims are DUE (``Job.claims_due``: no section may move from or to it) when they or its
 brief changed since its text was stored and no ask whose fixes still wait covers that change,
 apart from the claims moves carried (the owner is in the middle of moving: a page whose fixes
@@ -49,7 +56,9 @@ from page_engine.model.inputs import (
     UPDATE_CONFIG,
     Corpus,
     PageContext,
+    names_only,
     page_state,
+    rebased,
     writer_fingerprint,
 )
 from page_engine.model.text import current_text
@@ -145,6 +154,8 @@ class PagePlanner:
                                  + (" (its old text is dropped)" if old_page else ""))
                 continue
             self.jobs.append(self._job(page_id, context, old_page))
+        self.logger.info(f"Entity names changed, nothing else: {self.stats['names_changed']} "
+                         "claim(s) of pages not counted as changed")
         dropped = sorted(set(self.old_pages) - set(self.corpus.plan["pages"]))
         if dropped:
             self.logger.info(f"Pages no longer in the plan, dropped: {dropped}")
@@ -157,6 +168,10 @@ class PagePlanner:
         source = self.effective.get(page_id, old_page) or old_page
         if self.rebuild or old_page is None or old_state is None or old_state["writer"] != self.writer:
             return Job(page_id, WRITE, context, state)
+        # A claim whose entity names alone changed is no change for the page (task 115): the
+        # stored state takes its record of today, and is stored so whenever the page is.
+        self.stats["names_changed"] += len(names_only(old_state, state))
+        old_state = self.old_states[page_id] = rebased(old_state, state)
         touches = self.touches.get(page_id, [])
         again = self.asked_again.get(page_id, [])
         waiting = bool(proposed(self.fixes, page_id))
@@ -200,7 +215,7 @@ class PagePlanner:
         ask = latest_ask(self.fixes, page_id)
         if ask is None:
             return True
-        asked = ask["page_state"]
+        asked = rebased(ask["page_state"], state)
         moved = {sid for touch in touches for sid in touch.event.claims}
         changed = {sid for sid in {*asked["claims"], *state["claims"]}
                    if asked["claims"].get(sid) != state["claims"].get(sid)}

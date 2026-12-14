@@ -24,7 +24,9 @@ an update starts from them.
 Re-runs (C14) work per page. ``metadata.pages[page_id]`` keeps a fingerprint of the writer
 (model + ``pages.prompt_version``), of the page's plan fields and of every claim record (by
 short id), and
-``input_fingerprint`` combines them (what happens to each page: ``page_engine.runs.planner``):
+``input_fingerprint`` combines them (what happens to each page: ``page_engine.runs.planner``);
+``facts`` keeps every claim record without its entity names, so a claim whose names alone
+changed is no change for the page (task 115, ``inputs.names_only``):
 - unchanged page -> its text is untouched, including a manual edit in the edited file (only
   code-owned front matter such as the breadcrumb or the labels is brought up to date);
 - page not written yet, or a new writer -> full write;

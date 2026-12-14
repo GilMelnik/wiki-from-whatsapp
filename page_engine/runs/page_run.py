@@ -26,6 +26,7 @@ from page_engine.fixes.fixes_file import (
     finished_parts,
     finished_state,
     stored_parts,
+    stored_state,
 )
 from page_engine.fixes.update_prompt import update_request
 from page_engine.model.checks import problems, rules_for, strip_definitions
@@ -134,7 +135,7 @@ class PageRun(PagePlanner):
                      for fix in fixes]
             ask = {"at": utc_now_z(), "model": model, "reasons": job.reasons,
                    "delta": call.request.delta.as_dict(), "moves": list(call.request.moves),
-                   "page_state": {key: job.state[key] for key in STATE_KEYS},
+                   "page_state": stored_state(job.state),
                    "stripped": list(base.stripped), "withheld": list(base.withheld),
                    "deleted": base.deleted, "orphaned": list(base.orphaned)}
             asks[page_id] = (ask, fixes, found)
@@ -159,8 +160,9 @@ class PageRun(PagePlanner):
         ask, with nothing in the fixes file."""
         base = base_page(current_text(job.source), job.context)
         stored = code_state(self.old_states[job.page_id], job.state, base.orphaned)
-        if base.page == stored_parts(job.source) and stored == {
-                key: self.old_states[job.page_id][key] for key in STATE_KEYS}:
+        old_state = self.old_states[job.page_id]
+        if base.page == stored_parts(job.source) and all(
+                stored[key] == old_state[key] for key in STATE_KEYS):
             return None
         return self.fixed(job, base.page, stored, {"ask": None, "accepted": [], "code": {
             "stripped": list(base.stripped), "withheld": list(base.withheld),
