@@ -4,7 +4,8 @@ written under its lock::
 
     {"pages": {page_id: {
         "asks": [{ask, at, model, reasons, delta: {new, changed, removed, brief_changed},
-                  moves: [move id], page_state: {writer, brief, claims}, stripped: [short id],
+                  moves: [move id], page_state: {writer, brief, claims, facts?},
+                  stripped: [short id],
                   withheld: [short id], deleted: n, orphaned: [short id], fixes: n,
                   keys: [fix fingerprint]}],
         "fixes": [{id, ask, kind, why, edits, joins, points, left_out,
@@ -61,7 +62,13 @@ from typing import Any
 
 from page_engine.fixes.fix import Fix, PageParts, named_claims
 from page_engine.model.checks import cited_ids
-from page_engine.model.inputs import PageContext
+from page_engine.model.inputs import (
+    FACTS,
+    PageContext,
+    matching_facts,
+    rebased,
+    with_facts,
+)
 from page_engine.model.points import EDITOR_REASON
 from page_engine.model.text import current_text
 from step_5_same_complaint.withhold import REASON as WITHHELD
@@ -297,8 +304,18 @@ def finished_parts(parts: PageParts, fixes: Collection[Mapping[str, Any]],
                      [*parts.left_out, *({"claim": sid, "reason": EDITOR_REASON} for sid in editor)])
 
 
-def _state(stored: Mapping[str, Any], claims: Mapping[str, str], brief: str) -> dict[str, Any]:
-    return {"writer": stored["writer"], "brief": brief, "claims": dict(claims)}
+def stored_state(state: Mapping[str, Any]) -> dict[str, Any]:
+    """The page state of a stored ``metadata.pages`` entry or a job's: ``STATE_KEYS`` and its
+    ``facts`` when it has them (a state stored before task 115 has none)."""
+    return {key: state[key] for key in (*STATE_KEYS, FACTS) if key in state}
+
+
+def _state(stored: Mapping[str, Any], claims: Mapping[str, str], brief: str,
+           *sources: Mapping[str, Any]) -> dict[str, Any]:
+    """A state of ``stored``'s writer with ``claims`` and ``brief``, and the ``facts`` of each
+    claim whose record ``stored`` or one of ``sources`` holds."""
+    return with_facts({"writer": stored["writer"], "brief": brief, "claims": dict(claims)},
+                      matching_facts(claims, stored, *sources))
 
 
 def code_state(stored: Mapping[str, Any], current: Mapping[str, Any],
@@ -307,7 +324,9 @@ def code_state(stored: Mapping[str, Any], current: Mapping[str, Any],
     the claims that are no longer the page's (their marks taken out, or the sentences of a
     withheld one deleted) leave it, and so do the page's claims whose last mark went with a
     deleted sentence (``orphaned``): they stay due as new claims until a fix tells them or
-    leaves them out. Nothing else changes."""
+    leaves them out. Nothing else changes, apart from the claims whose entity names alone
+    changed (``inputs.rebased``)."""
+    stored = rebased(stored, current)
     now = current["claims"]
     return _state(stored, {sid: fp for sid, fp in stored["claims"].items()
                            if sid in now and sid not in orphaned}, stored["brief"])
@@ -321,8 +340,12 @@ def finished_state(stored: Mapping[str, Any], current: Mapping[str, Any],
     covered and what still holds: a new or changed claim takes the fingerprint it was asked
     with while it still has it (a new claim the page does not account for stays open: a later
     run asks again); a removed claim leaves while it is still gone; the brief takes the asked
-    one when it changed and still is the same. A move-only ask changes no state."""
-    asked, now, delta = ask["page_state"], current["claims"], ask["delta"]
+    one when it changed and still is the same. A move-only ask changes no state. A claim whose
+    entity names alone changed since the stored or the asked state counts as the same
+    (``inputs.rebased``)."""
+    stored = rebased(stored, current)
+    asked = rebased(ask["page_state"], current)
+    now, delta = current["claims"], ask["delta"]
     accounted = _accounted(parts)
     mains = set(context.main_ids)
     told = set(cited_ids(parts.body))
@@ -340,7 +363,7 @@ def finished_state(stored: Mapping[str, Any], current: Mapping[str, Any],
             claims.pop(sid, None)
     brief = (asked["brief"] if delta["brief_changed"] and current["brief"] == asked["brief"]
              else stored["brief"])
-    return _state(stored, claims, brief)
+    return _state(stored, claims, brief, current, asked)
 
 
 def carried_state(stored: Mapping[str, Any], before: Mapping[str, Any],
@@ -348,13 +371,15 @@ def carried_state(stored: Mapping[str, Any], before: Mapping[str, Any],
     """The state a move stores for a page whose stored state was ``stored`` and whose current
     state goes from ``before`` to ``after``: ``after``, except that what the move did not
     change keeps its stored value, so a change the page has not been written for (its fixes
-    wait) stays due. For a current page (``stored`` is ``before``) it is ``after``."""
+    wait) stays due. For a current page (``stored`` is ``before``) it is ``after``. A claim
+    whose entity names alone changed since ``stored`` counts as the same (``inputs.rebased``)."""
+    stored = rebased(stored, before)
     old, was, now = stored["claims"], before["claims"], after["claims"]
     claims = {sid: (old[sid] if was.get(sid) == fp else fp)
               for sid, fp in now.items() if was.get(sid) != fp or sid in old}
     claims.update({sid: fp for sid, fp in old.items() if sid not in was and sid not in now})
     brief = stored["brief"] if before["brief"] == after["brief"] else after["brief"]
-    return {"writer": after["writer"], "brief": brief, "claims": claims}
+    return _state(after, claims, brief, before, stored)
 
 
 def record_run(fixes: dict[str, Any],

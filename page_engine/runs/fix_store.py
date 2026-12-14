@@ -59,7 +59,6 @@ from page_engine.fixes.fixes_file import (
     MADE,
     PROPOSED,
     REJECTED,
-    STATE_KEYS,
     finished_parts,
     finished_state,
     last_accept,
@@ -68,8 +67,10 @@ from page_engine.fixes.fixes_file import (
     page_fixes,
     page_proposals,
     read_fixes,
+    stored_state,
     write_fixes,
 )
+from page_engine.model.inputs import rebased
 from page_engine.model.text import current_text
 from page_engine.runs.page_files import (
     PageFiles,
@@ -183,16 +184,15 @@ class ContentDecision(Decision):
         ask = latest_ask(payload, page_id)
         fixes = [fix for fix in page_fixes(payload, page_id) if ask and fix["ask"] == ask["ask"]]
         finished = ask is not None and not any(fix["status"] == PROPOSED for fix in fixes)
-        stored = wiki.previous["metadata"]["pages"][page_id]
-        state = {key: stored[key] for key in STATE_KEYS}
+        # a claim whose entity names alone changed takes its record of today (task 115)
+        state = rebased(stored_state(wiki.previous["metadata"]["pages"][page_id]), job.state)
         if finished:
             parts = finished_parts(parts, fixes, job.context.main_ids)
             state = finished_state(state, job.state, ask, parts, job.context)
         record = {"ask": ask["ask"] if ask else None, "finished": finished,
                   "accepted": [fix["id"] for fix in fixes if fix["status"] == ACCEPTED]}
-        item, stored_state = self.run.fixed(job, parts, state, record)
-        backups, written = write_pages(wiki, self.files.pages, {page_id: item},
-                                       {page_id: stored_state})
+        item, stored = self.run.fixed(job, parts, state, record)
+        backups, written = write_pages(wiki, self.files.pages, {page_id: item}, {page_id: stored})
         return {"finished": finished,
                 "record": {"backups": {name: str(path) if path else None
                                        for name, path in backups.items()},

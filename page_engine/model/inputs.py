@@ -30,12 +30,19 @@ the writer (write-stage model + ``pages.prompt_version``). It does not cover the
 catalogue, the breadcrumb, the labels or the corpus-wide "as of" date: renaming a page or a
 category must not rewrite the wiki (step 11 follows merged ids and unlinks unpublished
 targets; front matter is rebuilt in code).
+
+A page's stored state (``page_state``) also keeps each record's fingerprint without its entity
+names (``facts``). A claim whose record changed only in its names since the page was stored
+(``names_only``) is not a changed claim for the page (the owner's rule for an update, task
+115): every comparison first takes the stored state ``rebased`` on today's. A state stored
+before ``facts`` existed has none, so its claims compare by their whole record as before;
+``known_facts`` gives the entry a one-time fill writes.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -54,6 +61,8 @@ WRITE_CONFIG = PAGES_CONFIG["write"]
 UPDATE_CONFIG = PAGES_CONFIG["update"]
 MAIN = "main"
 MENTION = "mention"
+NAMES = "entities"   # the record field of the claim's entity names
+FACTS = "facts"      # the page state's fingerprints of the records without NAMES
 Record = dict[str, Any]
 
 
@@ -239,7 +248,7 @@ class Corpus:
             "primary": primary,
             "stance": claim["stance"],
             "text": " ".join(claim["claim_text"].split()),
-            "entities": list(claim["entity_names"]),
+            NAMES: list(claim["entity_names"]),
             "supporters": claim["supporter_count"],
             "opposers": claim["opposer_count"],
             "first": claim["first_date"],
@@ -275,13 +284,78 @@ def writer_fingerprint(model: str) -> str:
     return fingerprint({"model": model, "prompt_version": PAGES_CONFIG["prompt_version"]})
 
 
+def claim_facts(records: Iterable[Record]) -> dict[str, str]:
+    """By short id, the fingerprint of each record without its entity names (``NAMES``): what
+    the page tells of the claim. A record whose names alone changed keeps it."""
+    return {record["id"]: fingerprint({key: value for key, value in record.items()
+                                       if key != NAMES})
+            for record in records}
+
+
 def page_state(context: PageContext, writer: str) -> dict[str, Any]:
-    """What a run stores per page in ``metadata.pages`` to diff the next run against."""
+    """What a run stores per page in ``metadata.pages`` to diff the next run against: the
+    writer, the brief, each claim's record (``claims``) and the record without its entity
+    names (``facts``, ``claim_facts``; a state stored before task 115 has none)."""
     return {
         "writer": writer,
         "brief": fingerprint(context.brief),
         "claims": {record["id"]: fingerprint(record) for record in context.records},
+        FACTS: claim_facts(context.records),
     }
+
+
+def matching_facts(claims: Mapping[str, str], *states: Mapping[str, Any]) -> dict[str, str]:
+    """The ``facts`` entry of each claim of ``claims`` (short id -> record fingerprint) that
+    one of ``states`` holds with the same record fingerprint (so of the same record), in the
+    order of ``claims``; a claim none of them holds so is left out."""
+    found = {}
+    for short_id, record_fp in claims.items():
+        for state in states:
+            facts = state.get(FACTS) or {}
+            if short_id in facts and state["claims"].get(short_id) == record_fp:
+                found[short_id] = facts[short_id]
+                break
+    return found
+
+
+def with_facts(state: Mapping[str, Any], facts: Mapping[str, str]) -> dict[str, Any]:
+    """``state`` with ``facts`` as its ``facts`` entry; with none when ``facts`` is empty (as a
+    state stored before task 115)."""
+    rest = {key: value for key, value in state.items() if key != FACTS}
+    return {**rest, FACTS: dict(facts)} if facts else rest
+
+
+def known_facts(stored: Mapping[str, Any], records: Iterable[Record]) -> dict[str, str]:
+    """The ``facts`` entry a state stored before task 115 can be given (a one-time fill):
+    ``claim_facts`` of each of ``records`` (``Corpus.record`` of the page's claims, as they
+    were when the page was stored) whose fingerprint is the one ``stored["claims"]`` holds for
+    it, in the order of ``stored["claims"]``. A record that differs is left out: that claim is
+    compared as before (a change of its names alone still counts)."""
+    records = list(records)
+    return matching_facts(stored["claims"], {
+        "claims": {record["id"]: fingerprint(record) for record in records},
+        FACTS: claim_facts(records)})
+
+
+def names_only(old: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
+    """The claims of ``old`` (a stored state, or the one an ask was built from) whose record
+    differs from ``now``'s only in its entity names: both states hold their ``facts`` and
+    those are the same. Such a claim is not a changed claim for the page (task 115)."""
+    old_facts, now_facts = old.get(FACTS) or {}, now.get(FACTS) or {}
+    return [short_id for short_id, record_fp in old["claims"].items()
+            if short_id in old_facts and old_facts[short_id] == now_facts.get(short_id)
+            and record_fp != now["claims"][short_id]]
+
+
+def rebased(old: Mapping[str, Any], now: Mapping[str, Any]) -> dict[str, Any]:
+    """``old`` (a stored state, or the one an ask was built from) with each ``names_only``
+    claim taking ``now``'s record fingerprint, and the ``facts`` of every claim whose record
+    one of them holds (so a state stored before task 115 gains those of its current claims,
+    and compares as before). Its other keys stay."""
+    moved = set(names_only(old, now))
+    claims = {short_id: now["claims"][short_id] if short_id in moved else record_fp
+              for short_id, record_fp in old["claims"].items()}
+    return with_facts({**old, "claims": claims}, matching_facts(claims, now, old))
 
 
 def input_fingerprint(state: Mapping[str, Any]) -> str:
