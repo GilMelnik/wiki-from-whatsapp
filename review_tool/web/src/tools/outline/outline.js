@@ -191,3 +191,10 @@ export function suggestionCounts(counts = {}) {
   if (counts.unusable) parts.push(`${formatCount(counts.unusable)} cannot be used`);
   return parts.join(" · ");
 }
+
+/** How many fixes and suggested moves are of the last update (GET /outline's suggestions and
+ * GET /fixes), for the filter's count; null before either is loaded. */
+export function updatedCount(outline, fixes) {
+  if (!outline && !fixes) return null;
+  return (outline?.suggestions?.updated ?? 0) + (fixes?.updated ?? 0);
+}

@@ -345,6 +345,7 @@
     "prompt_version": 8,
     "write": {"stage": "write", "max_output_tokens": 64000},
     "update": {"stage": "update", "max_output_tokens": 64000, "rewrite_changed_share": 0.5},
+    "update_changes": {"keep_updates": 3},
     "concurrency": 4,
     "batch": true,
     "max_statements_per_point": {"default": 3, "by_kind": {"dispute": 4, "change": 4}},
@@ -869,8 +870,8 @@
       "entities": "the new entities (people, providers, places) and the names and look-alikes the update added to older ones (in the Entities tab choose Flagged → \"Changed by the last update\")",
       "plan": "the pending proposals for new pages and labels, and where the new claims went (in the Wiki plan tab tick \"Changed by the last update\": the pages and labels that got a new claim, the new claims on no page, the proposals that name one)",
       "withheld": "the lone complaints the same-complaint check released (mark any of them \"keep withheld\") and the ones the update withheld again (in the Withheld tab tick \"Changed by the last update\"; \"Still withheld\" also finds a claim by its short id)",
-      "page_fixes": "the fixes step 8 proposed for the pages whose claims changed (accept or reject each one in the Outline's Fixes list; nothing reaches a page until you accept it)",
-      "section_suggestions": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it; step 9 then asks the pages a move touched for fixes) and the fixes step 9 proposed for the pages your moves touched (accept or reject each one in the Outline's Fixes list)",
+      "page_fixes": "the fixes step 8 proposed for the pages whose claims changed (accept or reject each one in the Outline's Fixes list; nothing reaches a page until you accept it; tick \"Changed by the last update\" to see this update's fixes, decided ones too)",
+      "section_suggestions": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it; step 9 then asks the pages a move touched for fixes) and the fixes step 9 proposed for the pages your moves touched (accept or reject each one in the Outline's Fixes list; tick \"Changed by the last update\" to see this update's suggestions, pages and fixes)",
       "proofread": "the language edits step 10 proposed (in the Proofreading tab: accept a page's mistakes at once after a skim, decide each rewording or reject the page's rewordings at once; the run changes no text, and nothing reaches a page until you accept an edit)"
     },
     "waiting_hints": {

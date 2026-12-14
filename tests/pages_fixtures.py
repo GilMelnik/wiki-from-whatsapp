@@ -30,6 +30,7 @@ from step_8_write_pages.run import run
 from step_9_review.section_move import SectionMover
 from tests.claim_fixtures import claim_record, write_claim_inputs
 from tests.plan_fixtures import PAGE_IDS, make_plan, short_id_of
+from tests.entities_fixtures import write_chat
 from utils.json_io import write_json_file
 from utils.llm_client import BatchRequest, _flatten
 from utils.paths import Artifact
@@ -218,6 +219,18 @@ class PagesWorkspace:
         self.sources = write_claim_inputs(claims, root)
         write_json_file(make_plan(), self.plan_path)
         write_json_file(page_assignments(claims), self.assignments_path)
+        self.threads = write_chat(root / "threads_for_the_date.json")
+
+    def step_record(self, step: int) -> dict[str, Path]:
+        """The paths a run of step 8, 9 or 10 dates its update by (a made-up chat) and keeps its
+        record of asks at, in the workspace."""
+        return {"threads_path": self.threads, "asks_path": self.root / f"asks_step_{step}.json"}
+
+    def update_paths(self) -> dict[str, Any]:
+        """Where a review tool reads the update driver's state and the records of steps 8, 9
+        and 10 in the workspace (``OutlineTool``'s ``update_state`` and ``records``)."""
+        return {"update_state": self.root / "update_state.json",
+                "records": tuple(self.step_record(step)["asks_path"] for step in (8, 9, 10))}
 
     def write_claims(self, claims: list[Record]) -> None:
         """Rewrite the claim inputs so that they load to ``claims``."""
@@ -255,7 +268,7 @@ class PagesWorkspace:
 
     def run(self, llm: FakeWriter | None = None, update_llm: FakeWriter | None = None,
             **kwargs: Any) -> dict[str, Any]:
-        return run(sources=self.sources, plan_path=self.plan_path,
+        return run(**self.step_record(8), sources=self.sources, plan_path=self.plan_path,
                    assignments_path=self.assignments_path, artifact=self.artifact,
                    llm=llm or FakeWriter(), update_llm=update_llm or FakeWriter("fake-update"),
                    moves_path=self.moves_path, fixes_path=self.fixes_path, **kwargs)

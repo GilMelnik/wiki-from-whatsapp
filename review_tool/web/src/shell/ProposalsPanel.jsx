@@ -4,7 +4,8 @@ import { ChangeLegend } from "./ChangeLegend.jsx";
 import { Dialog } from "./Dialog.jsx";
 import { Markdown } from "./Markdown.jsx";
 import { Panel } from "./Panel.jsx";
-import { accountingLines, codeLines, CONTEXT, decisionBody, fixAfterDecision, fixDrawing, fixLegendCounts, pageCounts, PROPOSED, REJECT, shownFix, shownOrder, statusText, warningLines } from "./proposals.js";
+import { accountingLines, codeLines, CONTEXT, decisionBody, fixAfterDecision, fixDrawing, fixLegendCounts, pageCounts, PROPOSED, REJECT, shownFix, shownOrder, statusText, updatedSections, warningLines } from "./proposals.js";
+import { UpdateBadges } from "./LastUpdate.jsx";
 import { PanelState } from "./states.jsx";
 import { Bidi, Ltr } from "./text.jsx";
 import { useToast } from "./Toast.jsx";
@@ -143,6 +144,9 @@ function NumbersWarning({ warning }) {
   );
 }
 
+// A proposal of the last update's asks (its `update`).
+const FIX_UPDATE_BADGES = { new: "New" };
+
 function FixCard({ fix, kind, selected, onSelect, busy, onDecide, titles, marks }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -155,6 +159,7 @@ function FixCard({ fix, kind, selected, onSelect, busy, onDecide, titles, marks 
       <header className="flex flex-wrap items-center gap-2">
         <span className="badge badge-sky">{kind.kindLabel(fix.kind)}</span>
         <span className={`badge ${STATUS_BADGES[fix.status]}`}>{STATUS_LABELS[fix.status] ?? fix.status}</span>
+        <UpdateBadges item={fix} labels={FIX_UPDATE_BADGES} />
         <Ltr className="text-xs text-slate-400">{fix.id}</Ltr>
         {proposed && (
           <span className="ms-auto flex gap-2">
@@ -225,11 +230,11 @@ function ProposalSection({ section, busy, onAsk, children }) {
  * `onDecided(answer)`: a decision's (or an undo's) answer, {result, list, page}; `back`: the
  * way back on a phone; `busy` / `onBusy(flag)`: a decision on its way.
  */
-export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix, list, nav, back, busy, onBusy, onDecided, titles, marks }) {
+export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix, list, nav, back, busy, onBusy, onDecided, titles, marks, updated = false }) {
   const toast = useToast();
   const loaded = useResource(() => api.get(`${kind.route}/page`, { page_id: pageId }), [kind.route, pageId]);
   const page = loaded.data ?? null;
-  const sections = page ? kind.sections(page) : [];
+  const sections = page ? updatedSections(kind.sections(page), updated) : [];
   const ordered = shownOrder(page, sections);
   const selected = shownFix(ordered, fixId);
   const lastAccept = list?.last_accept ?? null;

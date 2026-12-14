@@ -48,6 +48,12 @@ once its findings are in the Outline's suggestions file. The record is written f
 that row's findings first, with no model call, also when nothing is due. A suggestions file that
 cannot be read stops the run before any model call.
 
+After the run (not ``--estimate``) the asks it added to the fixes file (the moves' fixes) and the
+suggested moves it added to the suggestions file are appended to its record of each update
+(``PLACEMENT_ASKS_PATH``, ``page_engine.runs.ask_record``), with the date of the chat's latest
+message (``step_4_entities.changes.chat_until_of``, found before any call; the run fails there
+with a clear error when it cannot). The Outline tab's "Changed by the last update" reads it.
+
     python -m step_9_review.run [--estimate] [--rebuild] [--sync]
 
 ``--estimate``: the requests and pages that are due, their input tokens (the free counting
@@ -81,11 +87,14 @@ from __future__ import annotations
 import argparse
 import logging
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Any
 
 from page_engine.model.checks import cited_ids, strip_definitions
+from page_engine.runs.ask_record import AskRecord, recorded_asks
 from page_engine.runs.page_files import PageFiles
+from step_4_entities.changes import chat_until_of
 from step_9_review.embed import MovesEmbed
 from step_9_review.inputs import effective_pages, effective_plan
 from step_9_review.outline import PLACEMENT_CONFIG, PlacementInput
@@ -100,12 +109,14 @@ from utils.logging_setup import git_commit, setup_step_logging
 from utils.model_prices import ESTIMATE_CONFIG, stage_model, usd
 from utils.paths import (
     ASSIGNMENTS,
+    PLACEMENT_ASKS_PATH,
     PLACEMENT_PATH,
     SECTION_SUGGESTIONS_PATH,
     STEP_9,
     WIKI_PAGES,
     Artifact,
     resolve,
+    resolve_threads_path,
 )
 from utils.reconcile import guarded_write, not_older
 from utils.timestamps import utc_now_z
@@ -261,6 +272,8 @@ def run(
     files: PageFiles | None = None,
     update_llm: LLMClient | None = None,
     count_update_tokens: TokenCounter | None = None,
+    threads_path: Path | None = None,
+    asks_path: Path = PLACEMENT_ASKS_PATH,
 ) -> dict[str, Any]:
     """Embed the moves, then check the pages that are due; see the module docstring.
 
@@ -279,71 +292,80 @@ def run(
     (``suggest.write_suggestions``), ``moves`` (``{asked, fixes, failed, written, backup}``)
     and ``review_waiting``: the pages this run asked about moves whose fixes now wait for the
     owner (the update run stops for them). A suggestions file that cannot be read stops the run
-    before any placement call (``SuggestionsError``).
+    before any placement call (``SuggestionsError``). ``threads_path`` (default: the effective
+    conversations) dates the run's update before any call; ``asks_path``: the record of the
+    asks and suggested moves of each update (``page_engine.runs.ask_record``).
     """
     logger = setup_step_logging(STEP_9)
     files = files or PageFiles(pages=pages_artifact, plan_path=plan_path, logger=logger)
     embed = MovesEmbed(files, logger, update_llm=update_llm, use_batch=use_batch)
-    moves = None if estimate else embed.run()
-    pages, pages_path = effective_pages(pages_artifact)
-    plan, plan_path = effective_plan(plan_path)
-    sources = {"plan": plan_path, "pages": pages_path}
-    record = read_json_if_present(path) or {"claims_seen": [], "findings": [], "runs": []}
-    assignments = (read_json_if_present(assignments_path or resolve(ASSIGNMENTS)) or {})
-    pinned = {sid for sid, entry in (assignments.get("assignments") or {}).items()
-              if entry.get("manual")}
-    job = PlacementRun(PlacementInput(plan, pages.get("pages") or {}), record, rebuild=rebuild,
-                       pinned=pinned)
-    model = llm.model if llm is not None else stage_model(STAGE)
-    batch = batch_route(use_batch, llm, STAGE)
-    result: dict[str, Any] = {"pages_due": len(job.due), "calls": len(job.requests),
-                              "batch": batch, "model": model}
-    if moves is not None:
-        result.update(moves=moves[0], review_waiting=moves[1])
-    logger.info(f"{len(job.due)} of {len(job.wiki.page_ids)} written pages cite a claim the check "
-                f"has not seen{' (--rebuild: every page)' if rebuild else ''}: {job.due}; "
-                f"{len(job.requests)} requests")
-    if estimate:
-        rows = job.estimate(count_tokens or AnthropicTokenCounter(model))
-        tokens = sum(row["input_tokens"] for row in rows)
-        price = placement_usd(len(rows), tokens, batch)
-        logger.info(f"Placement estimate: {len(rows)} requests for {len(job.due)} pages, {tokens} "
-                    f"input tokens, about ${price:.2f}{' at the batch price' if batch else ''}")
-        return {**result, "estimate": rows, "input_tokens": tokens, "usd": price,
-                "written": False, "moves": embed.estimate(count_update_tokens)}
-    writer = Writer(path, suggestions_path, pages_artifact, sources, model, logger)
-    caught_up = writer.earlier(record)
-    if not job.requests:
-        moves_log = [files.moves] if files.moves.is_file() else []
-        if not_older(path, [*sources.values(), *moves_log]):
-            logger.info("No page is due and the record is current; no call")
-            return {**result, "findings": 0, "usable": 0, "failed": [],
-                    "written": bool(caught_up), "backup": None}
-        logger.info("No page is due; the record is written again for its metadata (no call)")
+    # Which update this run belongs to, known before anything is asked (not for --estimate).
+    recording: AbstractContextManager[None] = nullcontext()
+    if not estimate:
+        chat_until = chat_until_of(threads_path or resolve_threads_path(), "step 9")
+        recording = recorded_asks(AskRecord(asks_path, suggestions=True), chat_until,
+                                  files.fixes, suggestions_path=suggestions_path)
+    with recording:
+        moves = None if estimate else embed.run()
+        pages, pages_path = effective_pages(pages_artifact)
+        plan, plan_path = effective_plan(plan_path)
+        sources = {"plan": plan_path, "pages": pages_path}
+        record = read_json_if_present(path) or {"claims_seen": [], "findings": [], "runs": []}
+        assignments = (read_json_if_present(assignments_path or resolve(ASSIGNMENTS)) or {})
+        pinned = {sid for sid, entry in (assignments.get("assignments") or {}).items()
+                  if entry.get("manual")}
+        job = PlacementRun(PlacementInput(plan, pages.get("pages") or {}), record, rebuild=rebuild,
+                           pinned=pinned)
+        model = llm.model if llm is not None else stage_model(STAGE)
+        batch = batch_route(use_batch, llm, STAGE)
+        result: dict[str, Any] = {"pages_due": len(job.due), "calls": len(job.requests),
+                                  "batch": batch, "model": model}
+        if moves is not None:
+            result.update(moves=moves[0], review_waiting=moves[1])
+        logger.info(f"{len(job.due)} of {len(job.wiki.page_ids)} written pages cite a claim the check "
+                    f"has not seen{' (--rebuild: every page)' if rebuild else ''}: {job.due}; "
+                    f"{len(job.requests)} requests")
+        if estimate:
+            rows = job.estimate(count_tokens or AnthropicTokenCounter(model))
+            tokens = sum(row["input_tokens"] for row in rows)
+            price = placement_usd(len(rows), tokens, batch)
+            logger.info(f"Placement estimate: {len(rows)} requests for {len(job.due)} pages, {tokens} "
+                        f"input tokens, about ${price:.2f}{' at the batch price' if batch else ''}")
+            return {**result, "estimate": rows, "input_tokens": tokens, "usd": price,
+                    "written": False, "moves": embed.estimate(count_update_tokens)}
+        writer = Writer(path, suggestions_path, pages_artifact, sources, model, logger)
+        caught_up = writer.earlier(record)
+        if not job.requests:
+            moves_log = [files.moves] if files.moves.is_file() else []
+            if not_older(path, [*sources.values(), *moves_log]):
+                logger.info("No page is due and the record is current; no call")
+                return {**result, "findings": 0, "usable": 0, "failed": [],
+                        "written": bool(caught_up), "backup": None}
+            logger.info("No page is due; the record is written again for its metadata (no call)")
+            backup = writer.record(record)
+            return {**result, "findings": 0, "usable": 0, "failed": [], "written": True,
+                    "backup": str(backup) if backup else None}
+        SuggestionsFile(suggestions_path).groups()  # one the step could not write: before paying
+        llm = llm or LLMClient.for_stage(STAGE, logger=logger,
+                                         max_tokens=PLACEMENT_CONFIG["max_output_tokens"])
+        answers = ask_json(llm, job.batch_requests(), batch=batch, logger=logger, resumable=True)
+        number = len(record["runs"]) + 1
+        findings, row = job.outcome(answers, number, utc_now_z(), batch=batch, model=model)
+        for request in row["requests"]:
+            if request["failed"]:
+                logger.warning(f"Request {request['request']} ({request['pages']}) failed and "
+                               f"its pages are sent again next run: {request['failed']}")
+        result.update(findings=len(findings),
+                      usable=sum(1 for finding in findings if not finding["problem"]),
+                      failed=[r["request"] for r in row["requests"] if r["failed"]])
+        logger.info(f"Placement check: {len(job.requests)} requests, {result['findings']} "
+                    f"findings ({result['usable']} usable), failed requests {result['failed']}")
+        record = {"claims_seen": sorted(job.seen), "findings": [*record["findings"], *findings],
+                  "runs": [*record["runs"], row]}
         backup = writer.record(record)
-        return {**result, "findings": 0, "usable": 0, "failed": [], "written": True,
-                "backup": str(backup) if backup else None}
-    SuggestionsFile(suggestions_path).groups()  # one the step could not write: before paying
-    llm = llm or LLMClient.for_stage(STAGE, logger=logger,
-                                     max_tokens=PLACEMENT_CONFIG["max_output_tokens"])
-    answers = ask_json(llm, job.batch_requests(), batch=batch, logger=logger, resumable=True)
-    number = len(record["runs"]) + 1
-    findings, row = job.outcome(answers, number, utc_now_z(), batch=batch, model=model)
-    for request in row["requests"]:
-        if request["failed"]:
-            logger.warning(f"Request {request['request']} ({request['pages']}) failed and "
-                           f"its pages are sent again next run: {request['failed']}")
-    result.update(findings=len(findings),
-                  usable=sum(1 for finding in findings if not finding["problem"]),
-                  failed=[r["request"] for r in row["requests"] if r["failed"]])
-    logger.info(f"Placement check: {len(job.requests)} requests, {result['findings']} "
-                f"findings ({result['usable']} usable), failed requests {result['failed']}")
-    record = {"claims_seen": sorted(job.seen), "findings": [*record["findings"], *findings],
-              "runs": [*record["runs"], row]}
-    backup = writer.record(record)
-    suggestions = writer.suggestions(record, row)
-    return {**result, "written": True, "backup": str(backup) if backup else None,
-            "suggestions": suggestions}
+        suggestions = writer.suggestions(record, row)
+        return {**result, "written": True, "backup": str(backup) if backup else None,
+                "suggestions": suggestions}
 
 
 def main(argv: list[str] | None = None) -> None:

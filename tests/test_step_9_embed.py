@@ -240,16 +240,18 @@ def test_step_9_takes_the_fixes_lock_then_the_pages_locks_as_step_8_does(
         step_8(ws)
     fixes, pages = ws.fixes_path.name, [ws.artifact.original.name, ws.artifact.edited.name]
     embed, check = by_step_9[:3], by_step_9[3:]
-    assert embed == by_step_8 == [fixes, *pages]
+    assert embed == by_step_8[:3] == [fixes, *pages]
     assert embed == sorted(embed)  # the stores' order (``file_locks`` sorts the paths)
-    assert set(check) == {"placement.json"}  # then the placement check's record
+    # then the placement check's record, and last each step's record of asks
+    assert set(check) == {"placement.json", "asks_step_9.json"} and check[-1] == "asks_step_9.json"
+    assert by_step_8[3:] == ["asks_step_8.json"]
 
 
 # ------------------------------------------------------------------ the estimate trade
 
 
 def counted_run(ws: SectionWorkspace, **kwargs: Any) -> dict[str, Any]:
-    return step_8_run(sources=ws.sources, plan_path=ws.plan_path,
+    return step_8_run(**ws.step_record(8), sources=ws.sources, plan_path=ws.plan_path,
                       assignments_path=resolve(ws.assignments_artifact), artifact=ws.artifact,
                       llm=FakeWriter(), update_llm=FakeWriter("fake-update"),
                       count_tokens=CharTokenCounter(), moves_path=ws.moves_path,

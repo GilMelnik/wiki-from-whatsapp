@@ -48,7 +48,9 @@ def step_8(ws: SectionWorkspace, answers: Answers | None = None, *,
     raises)."""
     update = fake_update(answers, asked)
     write = FakeWriter()
-    result = run(sources=ws.sources, plan_path=ws.plan_path,
+    dated = {**ws.step_record(8), **{key: kwargs.pop(key) for key in ("threads_path", "asks_path")
+                                     if key in kwargs}}
+    result = run(**dated, sources=ws.sources, plan_path=ws.plan_path,
                  assignments_path=resolve(ws.assignments_artifact), artifact=ws.artifact,
                  llm=write, update_llm=update, moves_path=ws.moves_path,
                  fixes_path=ws.fixes_path, use_batch=False, count_tokens=lambda *a: 0, **kwargs)

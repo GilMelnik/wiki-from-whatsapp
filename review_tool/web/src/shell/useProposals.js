@@ -1,4 +1,4 @@
-import { DONE_FOLD, fixRows, pageAfterDecision, waitingPage } from "./proposals.js";
+import { DONE_FOLD, fixRows, pageAfterDecision, updatedList, waitingPage } from "./proposals.js";
 import { useStoredState } from "./storage.js";
 import { useResource } from "./useResource.js";
 
@@ -13,11 +13,11 @@ import { useResource } from "./useResource.js";
  * are remembered; `watch`: the artifact keys whose change reloads the list; `narrow`: a phone
  * (no page is chosen for the owner there); `busy`: a decision on its way (nothing can be
  * chosen); `onOpen()`: a page was chosen (a phone shows it); `onDecided()`: after every
- * decision (optional).
+ * decision (optional); `updated`: "Changed by the last update", only the pages it asked.
  */
-export function useProposals(kind, { api, toolId, watch, narrow, busy, onOpen, onDecided }) {
+export function useProposals(kind, { api, toolId, watch, narrow, busy, onOpen, onDecided, updated = false }) {
   const resource = useResource(() => api.get(kind.route), [kind.route], { watch });
-  const list = resource.data ?? null;
+  const list = updatedList(resource.data ?? null, updated);
   const [storedPage, setPage] = useStoredState(toolId, kind.stored.page, null);
   const [itemId, setItemId] = useStoredState(toolId, kind.stored.item, null);
   const [doneOpen, setDoneOpen] = useStoredState(toolId, kind.stored.doneOpen, false);
@@ -37,7 +37,7 @@ export function useProposals(kind, { api, toolId, watch, narrow, busy, onOpen, o
   };
   const decided = (answer) => {
     resource.setData(answer.list);
-    const next = pageAfterDecision(answer.list, pageId);
+    const next = pageAfterDecision(updatedList(answer.list, updated), pageId);
     if (next !== pageId) {
       setPage(next);
       setItemId(null);
@@ -50,5 +50,5 @@ export function useProposals(kind, { api, toolId, watch, narrow, busy, onOpen, o
     onPrevious: () => showPage(waitingPage(list, pageId, -1)),
     onNext: () => showPage(waitingPage(list, pageId, 1)),
   };
-  return { kind, api, toolId, resource, list, rows: fixRows(list, doneOpen, kind.waitingSection), pageId, page, itemId, setItemId, showPage, onRow, decided, nav };
+  return { kind, api, toolId, resource, list, updated, rows: fixRows(list, doneOpen, kind.waitingSection), pageId, page, itemId, setItemId, showPage, onRow, decided, nav };
 }

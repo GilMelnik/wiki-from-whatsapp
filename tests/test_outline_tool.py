@@ -36,7 +36,7 @@ class Setup:
                          upstream=("assignments",)),
         ))
         tool = OutlineTool(graph.files(*OutlineTool.READS), self.suggestions, ws.moves_path,
-                           mover=ws.mover)
+                           mover=ws.mover, **ws.update_paths())
         self.tool = tool
         self.client = TestClient(build_app(root, specs=(tool.spec,), graph=graph), base_url=BASE_URL)
 
