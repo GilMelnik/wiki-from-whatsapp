@@ -1,11 +1,12 @@
 // Pure helpers of the Outline tool's Fixes list (no React): what is particular to the fixes the
 // update call proposes (the short word of each kind, the claims a reject would leave off the
-// page, what the list and its confirmations say), gathered in FIXES_KIND. The list itself, a
+// page, what the list and its confirmations say, the reviews of a fix: who said what, the
+// versions the reviewers proposed, the fixes sound for every reviewer), gathered in FIXES_KIND. The list itself, a
 // page of fixes and the decisions are the shell's code for every kind of proposal
 // (proposals.js, ProposalsPanel.jsx, ProposalsList.jsx, useProposals.js); the Proofreading tool
 // draws the language edits with the same code and its own words.
 
-import { ACCEPT, countText, formatCount, listSummary, pageCounts, PROPOSED, REJECT } from "@shell";
+import { countText, formatCount, listSummary, pageCounts, PROPOSED, REJECT } from "@shell";
 
 const KIND_LABELS = {
   repeat: "Repeat",
@@ -32,9 +33,92 @@ export function emptyText(list) {
   return null;
 }
 
-/** How many still-proposed fixes "Accept all" takes on a page (all of them). */
-export function acceptAllCount(page) {
-  return pageCounts(page).proposed;
+// A review's verdict (GET /fixes/page `reviews.shown[].verdict`): its word and its chip.
+export const VERDICTS = {
+  sound: { label: "Sound", badge: "badge-emerald" },
+  minor: { label: "Small flaw", badge: "badge-amber" },
+  fault: { label: "Fault", badge: "badge-rose" },
+};
+// The route of "Accept this version" and of "Accept all sound" (POST /fixes/<route>).
+export const ACCEPT_VERSION = "accept_version";
+export const ACCEPT_SOUND = "accept_sound";
+
+/** "Orchestrator", "Reader 2": who wrote a review (`by`). */
+export function reviewerName(by) {
+  if (by === "orchestrator") return "Orchestrator";
+  const reader = /^reader-(\d+)$/.exec(by ?? "");
+  return reader ? `Reader ${reader[1]}` : by;
+}
+
+/** "Reader 1", "Reader 1 and Reader 2", "Orchestrator, Reader 1 and Reader 2". */
+export function namesText(names) {
+  const shown = names.map(reviewerName);
+  return shown.length < 2 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
+
+/** A value as JSON with its keys in order: equal values give equal text. */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
+/** The versions the reviewers of a fix proposed, each once with every reviewer who proposed the
+ *  same change (its `why` aside): [{key, by: [by], suggestion}] in the reviews' order. */
+export function suggestionGroups(fix) {
+  const groups = new Map();
+  for (const review of fix.reviews?.shown ?? []) {
+    const { suggestion } = review;
+    if (!suggestion) continue;
+    const key = canonical([suggestion.edits, suggestion.joins, suggestion.points, suggestion.left_out]);
+    if (groups.has(key)) groups.get(key).by.push(review.by);
+    else groups.set(key, { key, by: [review.by], suggestion });
+  }
+  return [...groups.values()];
+}
+
+/** A proposed fix that every reviewer called sound (enough of them) and that fits the page now. */
+export function isSound(fix) {
+  return fix.status === PROPOSED && Boolean(fix.acceptable) && Boolean(fix.reviews?.sound);
+}
+
+/** The fixes "Accept all sound" takes on a page (GET /fixes/page), in its order. */
+export function soundIds(page) {
+  return (page?.fixes ?? []).filter(isSound).map((fix) => fix.id);
+}
+
+/** A proposed fix the owner should look at: not sound for every reviewer, or without enough
+ *  reviews, or that does not fit the page now. */
+export function needsLook(fix) {
+  return fix.status === PROPOSED && !isSound(fix);
+}
+
+export const FIX_FILTERS = [
+  { id: "all", label: "All", keep: () => true },
+  { id: "look", label: "Needs a look", keep: needsLook },
+];
+
+/** The badges of a page in the list (GET /fixes `pages[].reviews`): how many of its waiting
+ *  fixes are sound for every reviewer, carry a reviewer's version, have a "Fault", have no
+ *  review yet. */
+export function reviewBadges(page) {
+  const counts = page.reviews ?? {};
+  return [
+    counts.sound > 0 && { key: "sound", text: `${formatCount(counts.sound)} sound`, title: "Sound for every reviewer", tone: "badge-emerald" },
+    counts.suggestion > 0 && { key: "suggestion", text: `${formatCount(counts.suggestion)} with a version`, title: "A reviewer proposed another version", tone: "badge-sky" },
+    counts.fault > 0 && { key: "fault", text: `${formatCount(counts.fault)} fault`, title: "A reviewer found a fault", tone: "badge-rose" },
+    counts.unreviewed > 0 && { key: "unreviewed", text: `${formatCount(counts.unreviewed)} not reviewed`, title: "No review yet", tone: "badge-slate" },
+  ].filter(Boolean);
+}
+
+/** The notes above a page's fixes: the reviews file's problem, and how many fixes are sound. */
+export function pageNotes(page) {
+  const notes = page.reviews_problem ? [{ tone: "warning", text: `The reviews cannot be shown: ${page.reviews_problem}` }] : [];
+  const waiting = pageCounts(page).proposed;
+  if (!waiting) return notes;
+  const sound = soundIds(page).length;
+  const needs = page.sound_needs ?? 0;
+  return [...notes, { tone: "plain", text: `Sound for every reviewer: ${formatCount(sound)} of ${countText(waiting, "waiting fix", formatCount, "waiting fixes")} (at least ${formatCount(needs)} reviews, all “Sound”, and the fix fits the page).` }];
 }
 
 /** The new claims of the page (GET /fixes/page `new_claims`) that would be left off it if the
@@ -50,18 +134,23 @@ export function claimsLeftOff(page, fixIds = null) {
   return (page?.new_claims ?? []).filter((claim) => byRejected.has(claim) && !byOthers.has(claim));
 }
 
-/** What the confirmation of "Accept all" / "Reject all" says: {title, text, claims}. */
-export function confirmText(route, page) {
+/** What the confirmation of "Reject all" says: {title, text, claims}. */
+export function rejectConfirm(page) {
   const count = pageCounts(page).proposed;
-  const fixes = countText(count, "fix", formatCount, "fixes");
-  if (route === ACCEPT) {
-    return { title: `Accept ${fixes}?`, text: `Each fix that still fits the page is applied, in order; one that does not stays proposed. "Undo the last accept" puts the page back.`, claims: [] };
-  }
-  const claims = claimsLeftOff(page);
   return {
-    title: `Reject ${fixes}?`,
+    title: `Reject ${countText(count, "fix", formatCount, "fixes")}?`,
     text: `A reject cannot be undone: the ${count === 1 ? "fix is" : "fixes are"} decided for good.`,
-    claims,
+    claims: claimsLeftOff(page),
+  };
+}
+
+/** What the confirmation of "Accept all sound" says: {title, text, claims}. */
+export function soundConfirm(page) {
+  const count = soundIds(page).length;
+  return {
+    title: `Accept ${countText(count, "sound fix", formatCount, "sound fixes")}?`,
+    text: `This takes ${countText(count, "fix", formatCount, "fixes")} of this page that every reviewer called sound (at least ${formatCount(page.sound_needs ?? 0)} reviews) and that fit the page now, in order; one that no longer fits after the others stays waiting. Every other fix stays waiting. "Undo the last accept" puts the page back.`,
+    claims: [],
   };
 }
 
@@ -79,18 +168,22 @@ export function fixSections(page) {
   return [{ id: "all", heading: null, fixes: page?.fixes ?? [], actions: [] }];
 }
 
-/** "Accept all" and "Reject all": every still-proposed fix of the page. */
+/** "Accept all sound (N)": the page's fixes sound for every reviewer; "Reject all": every
+ *  still-proposed fix of the page. No bulk action accepts a fix a reviewer did not call sound. */
 export function fixPageActions(page) {
+  const sound = soundIds(page);
   return [
-    { id: ACCEPT, route: ACCEPT, group: null, label: "Accept all", count: acceptAllCount(page), primary: true, confirm: confirmText(ACCEPT, page) },
-    { id: REJECT, route: REJECT, group: null, label: "Reject all", count: pageCounts(page).proposed, primary: false, confirm: confirmText(REJECT, page) },
+    { id: ACCEPT_SOUND, route: ACCEPT_SOUND, group: null, fixIds: sound, label: `Accept all sound (${formatCount(sound.length)})`, count: sound.length, primary: true, confirm: soundConfirm(page) },
+    { id: REJECT, route: REJECT, group: null, label: "Reject all", count: pageCounts(page).proposed, primary: false, confirm: rejectConfirm(page) },
   ];
 }
 
 const ROW_TITLE = "Fixes that wait for a decision";
 
 // What the Fixes view says and where it asks: its routes (GET /fixes, /fixes/page, POST
-// /fixes/accept | reject | undo), its words, and the keys its choices are remembered under.
+// /fixes/accept | reject | undo | accept_version | accept_sound), its words, the keys its
+// choices are remembered under, its filter ("Needs a look") and its notes. The reviews of each
+// fix are drawn by FixReviews.jsx (the tool adds it as `FixExtra`).
 export const FIXES_KIND = {
   route: "/fixes",
   title: "Proposed fixes",
@@ -105,9 +198,11 @@ export const FIXES_KIND = {
   stored: { page: "fixPage", item: "fix", doneOpen: "fixesDoneOpen" },
   emptyText,
   summary: listSummary,
-  rowBadges: (page) => (page.proposed > 0 ? [{ key: PROPOSED, text: formatCount(page.proposed), title: ROW_TITLE, tone: "badge-amber" }] : []),
+  rowBadges: (page) => (page.proposed > 0 ? [{ key: PROPOSED, text: formatCount(page.proposed), title: ROW_TITLE, tone: "badge-amber" }, ...reviewBadges(page)] : []),
   kindLabel,
   sections: fixSections,
   pageActions: fixPageActions,
   decisionText,
+  filters: FIX_FILTERS,
+  pageNotes,
 };

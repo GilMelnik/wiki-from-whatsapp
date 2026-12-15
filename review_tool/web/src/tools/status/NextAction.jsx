@@ -43,7 +43,7 @@ function StepRun({ step, state }) {
       <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
         {step.paid && <span className="badge badge-amber">Paid</span>}
         <span>
-          Command: <Ltr>{step.command}</Ltr>
+          Command: <Ltr className="break-all">{step.command}</Ltr>
         </span>
       </p>
     </div>

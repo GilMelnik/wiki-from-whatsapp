@@ -40,7 +40,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from page_engine.fixes.fix import base_page, checked
+from page_engine.fixes.fix import PageParts, base_page, checked
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
     FIXES,
@@ -54,6 +54,7 @@ from page_engine.fixes.fixes_file import (
 from page_engine.model.names_in_text import link_text
 from page_engine.model.text import current_text
 from page_engine.runs.fix_store import page_digest
+from page_engine.runs.planner import Job
 from review_tool.tools.outline.highlights import fix_passages
 from review_tool.tools.outline.view import OutlineView
 
@@ -103,30 +104,40 @@ def fixes_list(view: OutlineView, path: Path, kind: str = FIXES) -> dict[str, An
             "last_accept": shown_accept(payload, titles, kind)}
 
 
+def page_base(view: OutlineView, page_id: str) -> tuple[Job | None, PageParts | None]:
+    """What step 8 would do with the page and the page its fixes are checked on (after what
+    needs no model, ``fix.base_page``); ``None`` when the page has no text or no claims."""
+    job = view.jobs.get(page_id)
+    base = (None if job is None or job.source is None
+            else base_page(current_text(job.source), job.context).page)
+    return job, base
+
+
+def checked_here(view: OutlineView, job: Job | None, base: PageParts | None,
+                 fix: Mapping[str, Any]) -> dict[str, Any]:
+    """A proposed fix checked on the page as it is now (``page_base``): ``acceptable``,
+    ``problem`` and its edits where they stand (``passages``, ``undrawn``)."""
+    if base is None:
+        return {"acceptable": False, "passages": [], "undrawn": [],
+                "problem": ("The page has no claims now." if job is None else
+                            "Step 8 is to write the page in full: its fixes no longer apply.")}
+    result = checked(base, fix, job.context, view.plan)
+    return {"acceptable": result.acceptable, "problem": result.problem,
+            **fix_passages(base.body, fix["edits"], lambda link: link_text(link, view.plan))}
+
+
 def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:
     """One page's fixes (see the module docstring); ``KeyError`` when it has none."""
     payload, titles = view.wiki.fixes, page_titles(view)
     fixes = page_fixes(payload, page_id)
     if not fixes:
         raise KeyError(page_id)
-    job = view.jobs.get(page_id)
-    base = (None if job is None or job.source is None
-            else base_page(current_text(job.source), job.context).page)
+    job, base = page_base(view, page_id)
     shown = []
     for fix in fixes:
-        acceptable, problem = False, ""
-        drawn: dict[str, list[dict[str, Any]]] = {"passages": [], "undrawn": []}
-        if fix["status"] == PROPOSED:
-            if base is None:
-                problem = ("The page has no claims now." if job is None else
-                           "Step 8 is to write the page in full: its fixes no longer apply.")
-            else:
-                result = checked(base, fix, job.context, view.plan)
-                acceptable, problem = result.acceptable, result.problem
-                drawn = fix_passages(base.body, fix["edits"],
-                                     lambda link: link_text(link, view.plan))
-        shown.append({**fix, "acceptable": acceptable, "problem": problem, **drawn,
-                      "update": view.asks.proposal(page_id, fix, FIXES)})
+        here = (checked_here(view, job, base, fix) if fix["status"] == PROPOSED else
+                {"acceptable": False, "problem": "", "passages": [], "undrawn": []})
+        shown.append({**fix, **here, "update": view.asks.proposal(page_id, fix, FIXES)})
     ask = latest_ask(payload, page_id) or {}
     return {"page_id": page_id, "title": titles.get(page_id),
             "digest": page_digest(view.wiki.page(page_id), fixes), "fixes": shown,

@@ -45,6 +45,10 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
   they are now; refused (409) when the page or its fixes changed since the ``digest`` was read
 - ``POST /fixes/undo``   ``{id}`` → ``{result, list, page}``: the last accept put back
   (``FixStore.undo``)
+- the reviews of the fixes (``reviews``, read fresh for every answer): in ``/fixes`` and
+  ``/fixes/page``, and ``POST /fixes/accept_version`` | ``/fixes/accept_sound`` (accept a fix
+  in a reviewer's version; accept a page's fixes that are sound for every reviewer)
+  (``fix_reviews``)
 
 "Changed by the last update" (``last_asks.UpdateAsks``: the driver's state and the records steps
 8, 9 and 10 keep of their asks, watched with the snapshot's files): ``/outline`` gives
@@ -55,7 +59,7 @@ last update's step 9 added it) and ``suggestions.updated`` (how many); ``/fixes`
 ``/fixes/page`` its ``update`` (``["new"]`` when it is of the last update's asks, proposed or
 decided).
 
-The fixes routes are a ``proposals.ProposalDesk``; the language edits step 10 proposes have
+The fixes routes are a ``proposals.ProposalDesk`` (``fix_reviews.ReviewedFixDesk``); the language edits step 10 proposes have
 their own tool (``review_tool.tools.proofreading``, task 107), which reads this tool's snapshot
 (``store_handle``) and decides on its page files (``mover``).
 
@@ -87,13 +91,12 @@ from pydantic import BaseModel
 
 from page_engine.model.paragraphs import Paragraph
 from page_engine.model.sections import Place, SectionError, UnitRef
-from page_engine.runs.fix_store import CONTENT
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
-from review_tool.tools.outline.fixes import fixes_list, fixes_page
+from review_tool.tools.outline.fix_reviews import FixReviewScreens, ReviewedFixDesk
 from review_tool.tools.outline.highlights import highlights
 from review_tool.tools.outline.last_asks import NEW, RECORD_PATHS, UpdateAsks
-from review_tool.tools.outline.proposals import ProposalDesk, UndoBody, as_http_errors
+from review_tool.tools.outline.proposals import UndoBody, as_http_errors
 from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_9_review.section_move import MoveRequest, SectionMover
@@ -107,7 +110,7 @@ from step_9_review.suggestions_file import (
     SuggestionsFile,
 )
 from utils.json_io import read_json_if_present
-from utils.paths import UPDATE_STATE_PATH
+from utils.paths import FIX_REVIEWS_PATH, UPDATE_STATE_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +168,8 @@ class OutlineTool:
     def __init__(self, watched: Iterable[Path], suggestions: Path, moves: Path, *,
                  mover: Callable[[], SectionMover] = SectionMover,
                  update_state: Path = UPDATE_STATE_PATH,
-                 records: tuple[Path, Path, Path] = RECORD_PATHS) -> None:
+                 records: tuple[Path, Path, Path] = RECORD_PATHS,
+                 reviews: Path = FIX_REVIEWS_PATH) -> None:
         self.mover = mover
         self.suggestions = SuggestionsFile(suggestions)
         self.moves = moves
@@ -183,7 +187,7 @@ class OutlineTool:
         router.add_api_route("/undo", self.undo, methods=["POST"])
         router.add_api_route("/suggestions/dismiss", self.dismiss, methods=["POST"])
         router.add_api_route("/suggestions/restore", self.restore, methods=["POST"])
-        ProposalDesk(self.store_handle, mover, CONTENT, fixes_list, fixes_page).add_routes(
+        ReviewedFixDesk(self.store_handle, mover, FixReviewScreens(reviews)).add_routes(
             router, "/fixes")
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
                              reads=self.READS, writes=self.WRITES)

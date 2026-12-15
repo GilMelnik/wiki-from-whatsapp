@@ -22,6 +22,10 @@ edited copy, the fixes file) and works on the files as they are then. For fixes:
   (``PageRun.fixed``: front matter built in code, the summary from the opening paragraph,
   ``language_edits`` kept so proofreading reads only the changed sentences) with a backup of
   each file; the accept is recorded for its undo.
+- ``accept_as(page_id, fix_id, version, of, by)`` accepts one fix in a reviewer's version
+  (``page_engine.fixes.reviews_file``: a suggestion of a review) the same way: the version's
+  fields take the place of the model's, which the fix keeps (``fixes_file.MODEL``), with who
+  proposed the version (``ACCEPTED_FROM``).
 - ``reject(page_id, fix_ids)`` marks the fixes rejected; the page is not written, unless that
   decided its last fix.
 - When every fix of the page's latest ask is decided, the page is stored with its stored state
@@ -33,7 +37,7 @@ edited copy, the fixes file) and works on the files as they are then. For fixes:
 - ``undo(accept_id)`` puts the pages' files of the LAST accept that is not undone (of either
   kind) back exactly as they were before it, only when nothing changed them since and the page
   was not asked again since (by an ask of the accept's kind), and sets its proposals back to
-  proposed.
+  proposed (a fix accepted in a reviewer's version gets the model's fields back).
 
 ``fix_ids`` ``None``: every still-proposed proposal of the page (a kind may hold some back:
 language edits with a warning are decided one by one, ``Proposals.held_back``), or with
@@ -54,9 +58,11 @@ from typing import Any
 from page_engine.fixes.fix import PageParts, base_page, checked
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
+    ACCEPTED_FROM,
     FIXES,
     LANGUAGE,
     MADE,
+    MODEL,
     PROPOSED,
     REJECTED,
     finished_parts,
@@ -64,12 +70,14 @@ from page_engine.fixes.fixes_file import (
     last_accept,
     latest_ask,
     latest_of,
+    model_version,
     page_fixes,
     page_proposals,
     read_fixes,
     stored_state,
     write_fixes,
 )
+from page_engine.fixes.reviews_file import VERSION_FIELDS, fix_of
 from page_engine.model.inputs import rebased
 from page_engine.model.text import current_text
 from page_engine.runs.page_files import (
@@ -271,32 +279,58 @@ class FixStore:
             held = kind.held_back(self._waiting(payload, page_id, group)) if fix_ids is None else []
             chosen = self._chosen(payload, page_id, fix_ids, held, group)
             left = {"left": [proposal["id"] for proposal in held]} if kind.name != FIXES else {}
-            decision = kind.open(self.files, wiki, payload, page_id)
-            accepted, refused = [], {}
-            for fix in chosen:
-                problem = decision.take(fix)
-                if problem:
-                    refused[fix["id"]] = problem
-                else:
-                    accepted.append(fix)
-            if not accepted:
-                return {"accepted": [], "refused": refused, "accept": None, "finished": False,
-                        **left}
-            now = utc_now_z()
-            for fix in accepted:
-                fix.update(status=ACCEPTED, decided_at=now)
-            finished = decision.store(payload)
-            ask = latest_of(payload, page_id, kind.name)
-            entry = {"id": len(payload["accepts"]) + 1, "at": now, "page_id": page_id,
-                     "ask": ask["ask"] if ask else None,
-                     "fixes": [fix["id"] for fix in accepted], **finished.pop("record"),
-                     **({"kind": kind.name} if kind.name != FIXES else {})}
-            payload["accepts"].append(entry)
-            write_fixes(self.path, payload)
+            return {**self._accepted(wiki, payload, page_id, chosen), **left}
+
+    def accept_as(self, page_id: str, fix_id: str, version: Mapping[str, Any], of: str,
+                  by: Sequence[str], digest: str | None = None) -> dict[str, Any]:
+        """Accept the proposed fix ``fix_id`` in a reviewer's version (``version``: the fields
+        of ``reviews_file.VERSION_FIELDS``) as ``accept`` accepts it, with the same checks; ``of``:
+        the ``reviews_file.fix_of`` the version was proposed for (a fix that changed since is
+        refused), ``by``: who proposed it. The fix keeps the model's fields in
+        ``fixes_file.MODEL`` and ``by`` in ``ACCEPTED_FROM``; a version that does not fit leaves
+        the fix as the model wrote it (``refused``). Returns what ``accept`` returns."""
+        with file_locks(*self.locked):
+            wiki = self.files.load()
+            payload = read_fixes(self.path)
+            self._check(wiki, payload, page_id, digest)
+            [fix] = self._chosen(payload, page_id, [fix_id])
+            if fix_of(fix) != of:
+                raise FixRefused(f"The fix {fix_id} is not the one that was reviewed: look at it "
+                                 "again.")
+            fix.update({MODEL: model_version(fix), ACCEPTED_FROM: list(by),
+                        **{key: version[key] for key in VERSION_FIELDS}})
+            return self._accepted(wiki, payload, page_id, [fix])
+
+    def _accepted(self, wiki: Wiki, payload: dict[str, Any], page_id: str,
+                  chosen: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        """Take ``chosen`` in order on the page as it stands and store what was taken with the
+        accept's record (the caller holds the locks); see ``accept``."""
+        kind = self.kind
+        decision = kind.open(self.files, wiki, payload, page_id)
+        accepted, refused = [], {}
+        for fix in chosen:
+            problem = decision.take(fix)
+            if problem:
+                refused[fix["id"]] = problem
+            else:
+                accepted.append(fix)
+        if not accepted:
+            return {"accepted": [], "refused": refused, "accept": None, "finished": False}
+        now = utc_now_z()
+        for fix in accepted:
+            fix.update(status=ACCEPTED, decided_at=now)
+        finished = decision.store(payload)
+        ask = latest_of(payload, page_id, kind.name)
+        entry = {"id": len(payload["accepts"]) + 1, "at": now, "page_id": page_id,
+                 "ask": ask["ask"] if ask else None,
+                 "fixes": [fix["id"] for fix in accepted], **finished.pop("record"),
+                 **({"kind": kind.name} if kind.name != FIXES else {})}
+        payload["accepts"].append(entry)
+        write_fixes(self.path, payload)
         ids = entry["fixes"]
         self.logger.info(f"Accepted {kind.plural} {ids} of {page_id} (accept {entry['id']}); "
                          f"not applied: {refused}; backups {entry['backups']}")
-        return {"accepted": ids, "refused": refused, "accept": entry["id"], **finished, **left}
+        return {"accepted": ids, "refused": refused, "accept": entry["id"], **finished}
 
     def reject(self, page_id: str, fix_ids: Sequence[str] | None = None,
                digest: str | None = None, group: str | None = None) -> dict[str, Any]:
@@ -336,8 +370,9 @@ class FixStore:
             restore_written(entry)
             for fix in page_proposals(payload, page_id, kind):
                 if fix["id"] in entry["fixes"]:
-                    fix.update(status=PROPOSED, decided_at=None)
+                    fix.update(status=PROPOSED, decided_at=None, **fix.pop(MODEL, {}))
                     fix.pop(MADE, None)
+                    fix.pop(ACCEPTED_FROM, None)
             entry["undone"] = utc_now_z()
             write_fixes(self.path, payload)
         self.logger.info(f"Undid accept {accept_id}: {PLURALS[kind]} {entry['fixes']} of "

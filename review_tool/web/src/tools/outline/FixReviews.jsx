@@ -1,0 +1,107 @@
+import { Accounting, fixDrawing, formatCount, Passage, ProposedEdit, PROPOSED, VERSION_ADDED_CLASS, VERSION_LOOKS } from "@shell";
+import { ACCEPT_VERSION, namesText, reviewerName, suggestionGroups, VERDICTS } from "./fixes.js";
+
+// The reviews of one fix, under the model's change (GET /fixes/page `reviews`): a row per
+// review (who, a verdict chip, the note), then each version a reviewer proposed, once with
+// every reviewer who proposed it, drawn in the fix's own paragraph view with what it puts in
+// in violet (the model's is green), so the page now, the model's version and the reviewer's
+// read side by side. A version that fits the page now has "Accept this version" (the fix is
+// accepted as the reviewer wrote it; undo gives back the model's); one that does not says why
+// it cannot be accepted (it does not fit the page as it is now, or brings new problems).
+// A fix accepted in a reviewer's version says whose, and shows the model's own edits.
+
+function ReviewRow({ review }) {
+  const verdict = VERDICTS[review.verdict] ?? { label: review.verdict, badge: "badge-slate" };
+  return (
+    <li className="space-y-1">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{reviewerName(review.by)}</span>
+        <span className={`badge ${verdict.badge}`}>{verdict.label}</span>
+      </p>
+      <p dir="ltr" className="text-slate-700">
+        {review.note}
+      </p>
+    </li>
+  );
+}
+
+function Version({ group, fix, page, busy, send, titles, marks }) {
+  const { suggestion } = group;
+  const proposed = fix.status === PROPOSED;
+  const drawing = fixDrawing({ ...suggestion, status: fix.status });
+  const accept = () => send(ACCEPT_VERSION, { page_id: page.page_id, fix_id: fix.id, by: group.by[0], digest: page.digest }, fix.id);
+  return (
+    <div className="space-y-2 rounded border-s-4 border-violet-400 bg-violet-50 p-2">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Version of {namesText(group.by)}</span>
+        {proposed && suggestion.acceptable && (
+          <button type="button" className="btn btn-sm btn-primary ms-auto" disabled={busy} onClick={accept}>
+            Accept this version
+          </button>
+        )}
+      </p>
+      {suggestion.why && (
+        <p dir="ltr" className="text-slate-700">
+          {suggestion.why}
+        </p>
+      )}
+      {proposed && !suggestion.acceptable && (
+        <p className="note note-danger" dir="auto">
+          This version cannot be accepted: {suggestion.problem}
+        </p>
+      )}
+      {drawing.passages.map((passage, index) => (
+        <Passage key={index} passage={passage} titles={titles} marks={marks} looks={VERSION_LOOKS} />
+      ))}
+      {drawing.edits.map((edit, index) => (
+        <ProposedEdit key={index} edit={edit} titles={titles} marks={marks} addedClass={VERSION_ADDED_CLASS} />
+      ))}
+      <Accounting fix={suggestion} />
+    </div>
+  );
+}
+
+/** The model's own edits of a fix accepted in a reviewer's version. */
+function ModelVersion({ fix, titles, marks }) {
+  if (!fix.model) return null;
+  const edits = fixDrawing({ ...fix.model, status: fix.status }).edits;
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-slate-500">
+        Accepted in the version of {namesText(fix.accepted_from ?? [])}. The model proposed:
+      </p>
+      {edits.map((edit, index) => (
+        <ProposedEdit key={index} edit={edit} titles={titles} marks={marks} />
+      ))}
+    </div>
+  );
+}
+
+/** The reviews of `fix` (an entry of GET /fixes/page `fixes`, on `page`); `send(route, body,
+ *  fixId)`: a decision through the panel. */
+export function FixReviews({ fix, page, busy, send, titles, marks }) {
+  const reviews = fix.reviews ?? { shown: [], stale: 0 };
+  const groups = suggestionGroups(fix);
+  return (
+    <section className="space-y-3 border-t border-slate-200 pt-3" aria-label="Reviews">
+      <ModelVersion fix={fix} titles={titles} marks={marks} />
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reviews</h4>
+      {reviews.shown.length === 0 && <p className="text-slate-500">No review yet.</p>}
+      {reviews.shown.length > 0 && (
+        <ul className="space-y-2">
+          {reviews.shown.map((review) => (
+            <ReviewRow key={review.by} review={review} />
+          ))}
+        </ul>
+      )}
+      {groups.map((group) => (
+        <Version key={group.key} group={group} fix={fix} page={page} busy={busy} send={send} titles={titles} marks={marks} />
+      ))}
+      {reviews.stale > 0 && (
+        <p className="text-xs text-slate-500">
+          {formatCount(reviews.stale)} {reviews.stale === 1 ? "review is" : "reviews are"} for an earlier version of this fix.
+        </p>
+      )}
+    </section>
+  );
+}

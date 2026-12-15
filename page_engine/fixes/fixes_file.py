@@ -9,7 +9,7 @@ written under its lock::
                   withheld: [short id], deleted: n, orphaned: [short id], fixes: n,
                   keys: [fix fingerprint]}],
         "fixes": [{id, ask, kind, why, edits, joins, points, left_out,
-                   status, problem, decided_at}],
+                   status, problem, decided_at, model?, accepted_from?}],
         "covered": [move id],
         "language": {
             "asks": [{ask, at, model, new_sentences, edits: n, dropped: {reason: n}}],
@@ -35,7 +35,10 @@ nothing new). ``covered``: the moves a page written in full no longer has to be 
 works it out again on the page as it is when it shows it). When a page is asked again its
 still-proposed fixes are dropped (the new request covers again what their asks covered); its
 decided ones and every ask stay as history. When a move is undone, the still-proposed fixes of
-the asks that covered it are dropped.
+the asks that covered it are dropped. A fix the owner accepted in a reviewer's version (task 116,
+``fix_store.FixStore.accept_as``) holds that version's fields (what was applied), the model's
+own fields in ``model`` (``FIX_FIELDS``; ``model_version``) and who proposed the version in
+``accepted_from`` (``["reader-2"]``); an undo of that accept gives it back the model's fields.
 
 ``language`` holds the LANGUAGE EDITS step 10 proposed for the page (task 106,
 ``page_engine.fixes.language``), apart from its asks and fixes so that nothing that reads those
@@ -82,6 +85,9 @@ STATE_KEYS = ("writer", "brief", "claims")
 # The two kinds of proposal (an accept of language edits records its kind; one of fixes none).
 FIXES, LANGUAGE = "fixes", "language"
 MADE = "made"
+# A fix's model fields; a fix accepted in a reviewer's version keeps the model's in ``MODEL``.
+FIX_FIELDS = ("kind", "why", "edits", "joins", "points", "left_out")
+MODEL, ACCEPTED_FROM = "model", "accepted_from"
 
 
 def empty() -> dict[str, Any]:
@@ -141,8 +147,13 @@ def _distinct_fixes(asks: Sequence[Mapping[str, Any]]) -> int:
 
 def fix_key(fix: Mapping[str, Any]) -> str:
     """A fingerprint of what a fix proposes (its model fields)."""
-    return fingerprint({key: fix[key] for key in ("kind", "why", "edits", "joins", "points",
-                                                  "left_out")})
+    return fingerprint({key: fix[key] for key in FIX_FIELDS})
+
+
+def model_version(fix: Mapping[str, Any]) -> dict[str, Any]:
+    """The fix as the model proposed it (``FIX_FIELDS``), also once it was accepted in a
+    reviewer's version."""
+    return dict(fix.get(MODEL) or {key: fix[key] for key in FIX_FIELDS})
 
 
 def asked_moves(payload: Mapping[str, Any], *, settled: bool = False) -> dict[str, set[int]]:

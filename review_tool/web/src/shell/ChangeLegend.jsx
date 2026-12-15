@@ -1,4 +1,4 @@
-import { ADDED_CLASS, DELETED_CLASS } from "./changeClasses.js";
+import { ADDED_CLASS, DELETED_CLASS, VERSION_ADDED_CLASS } from "./changeClasses.js";
 import { CHANGE_LOOKS, ChangeLabel } from "./Markdown.jsx";
 import { useStoredState } from "./storage.js";
 
@@ -55,6 +55,7 @@ export function ChangeLegend({ toolId, counts, plainNote = "Plain text does not 
     },
     counts.removed > 0 && { key: "removed", short: "taken out", sample: <Sample className={DELETED_CLASS}>מילים</Sample>, text: "Struck through in red: the words the fix takes out of the page." },
     counts.added > 0 && { key: "added", short: "put in", sample: <Sample className={ADDED_CLASS}>מילים</Sample>, text: "Bold in green: the words the fix puts in, where they go." },
+    counts.versionAdded > 0 && { key: "versionAdded", short: "a reviewer's", sample: <Sample className={VERSION_ADDED_CLASS}>מילים</Sample>, text: "Bold in violet, underlined: the words a reviewer's version of the fix puts in instead." },
   ].filter(Boolean);
   return (
     <div className="card space-y-1.5 p-2 text-xs text-slate-600">

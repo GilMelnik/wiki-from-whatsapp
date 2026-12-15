@@ -30,13 +30,13 @@ function ProposalRow({ row, kind }) {
   const badges = kind.rowBadges(page);
   return (
     <span className="flex flex-wrap items-start gap-x-2 gap-y-1">
-      <span className="min-w-0 flex-1">
+      <span className="min-w-[9rem] flex-1">
         <Bidi className="block">{page.title ?? page.page_id}</Bidi>
         <span className="text-xs text-slate-500">{statusText(page)}</span>
         <UpdateBadges item={page} labels={PAGE_UPDATE_BADGES} className="mt-0.5" />
       </span>
       {badges.length > 0 && (
-        <span className="flex shrink-0 flex-wrap gap-1">
+        <span className="flex flex-wrap gap-1">
           {badges.map((badge) => (
             <span key={badge.key} className={`badge ${badge.tone}`} title={badge.title}>
               {badge.text}

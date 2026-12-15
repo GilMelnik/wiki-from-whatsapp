@@ -35,8 +35,9 @@ class Setup:
             ArtifactNode("pages", "Pages", ws.artifact.original, ws.artifact.edited,
                          upstream=("assignments",)),
         ))
+        self.reviews = root / "fix_reviews.json"
         tool = OutlineTool(graph.files(*OutlineTool.READS), self.suggestions, ws.moves_path,
-                           mover=ws.mover, **ws.update_paths())
+                           mover=ws.mover, reviews=self.reviews, **ws.update_paths())
         self.tool = tool
         self.client = TestClient(build_app(root, specs=(tool.spec,), graph=graph), base_url=BASE_URL)
 

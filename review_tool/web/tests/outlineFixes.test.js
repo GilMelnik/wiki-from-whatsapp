@@ -19,7 +19,7 @@ import {
   waitingPage,
   whereText,
 } from "../src/shell/proposals.js";
-import { claimsLeftOff, confirmText, decisionText, emptyText, FIXES_KIND, fixPageActions, fixSections, kindLabel } from "../src/tools/outline/fixes.js";
+import { claimsLeftOff, decisionText, emptyText, FIXES_KIND, fixPageActions, fixSections, kindLabel, rejectConfirm, soundConfirm } from "../src/tools/outline/fixes.js";
 import { DETAIL_SCREEN, FIXES_VIEW, LIST_SCREEN, shownScreen } from "../src/tools/outline/selection.js";
 
 // Synthetic answers of GET /fixes and GET /fixes/page (the Outline tool's Fixes view).
@@ -166,21 +166,23 @@ test("a proposed fix is drawn as its passages, each under where it stands, then 
 test("a decision goes with the digest the page was loaded with", () => {
   assert.deepEqual(decisionBody(PAGE, "a:1.2"), { page_id: "a", fix_ids: ["a:1.2"], digest: "d1" });
   assert.deepEqual(decisionBody(PAGE), { page_id: "a", fix_ids: null, digest: "d1" });
+  assert.deepEqual(decisionBody(PAGE, null, null, ["a:1.2", "a:1.4"]), { page_id: "a", fix_ids: ["a:1.2", "a:1.4"], digest: "d1" });
   assert.equal(decisionText("reject", { rejected: ["x"] }), "1 fix rejected");
   assert.equal(decisionText("accept", { accepted: ["x", "y"], refused: {} }), "2 fixes accepted");
   assert.equal(decisionText("accept", { accepted: ["x"], refused: { y: "why" } }), "1 fix accepted; 1 could not be applied (see why on each)");
 });
 
-test("the fixes stay in one list, with the page's Accept all and Reject all", () => {
+test("the fixes stay in one list, with the page's Accept all sound and Reject all", () => {
   assert.deepEqual(
     fixSections(PAGE).map((section) => [section.heading, section.fixes.length, section.actions.length]),
     [[null, PAGE.fixes.length, 0]]
   );
   const [accept, reject] = fixPageActions(PAGE);
-  assert.deepEqual([accept.label, accept.route, accept.group, accept.count], ["Accept all", "accept", null, pageCounts(PAGE).proposed]);
+  // no fix of PAGE has reviews: nothing is sound, the button is disabled
+  assert.deepEqual([accept.label, accept.route, accept.group, accept.count, accept.fixIds], ["Accept all sound (0)", "accept_sound", null, 0, []]);
   assert.deepEqual([reject.label, reject.route, reject.group, reject.count], ["Reject all", "reject", null, pageCounts(PAGE).proposed]);
-  assert.deepEqual(accept.confirm, confirmText("accept", PAGE));
-  assert.deepEqual(reject.confirm, confirmText("reject", PAGE));
+  assert.deepEqual(accept.confirm, soundConfirm(PAGE));
+  assert.deepEqual(reject.confirm, rejectConfirm(PAGE));
   assert.equal(FIXES_KIND.pageActions, fixPageActions);
   assert.equal(FIXES_KIND.rowBadges({ proposed: 0 }).length, 0);
   assert.equal(FIXES_KIND.rowBadges({ proposed: 3 })[0].text, "3");
@@ -214,12 +216,9 @@ test("rejecting all says which new claims would be left off the page", () => {
   assert.deepEqual(claimsLeftOff(page), ["g-1", "g-2"]);
   assert.deepEqual(claimsLeftOff(page, ["p:1.3"]), []); // g-2 is still told by p:1.4
   assert.deepEqual(claimsLeftOff(page, ["p:1.2"]), ["g-1"]);
-  const reject = confirmText("reject", page);
+  const reject = rejectConfirm(page);
   assert.equal(reject.title, "Reject 3 fixes?");
   assert.match(reject.text, /cannot be undone/);
   assert.deepEqual(reject.claims, ["g-1", "g-2"]);
-  const accept = confirmText("accept", page);
-  assert.equal(accept.title, "Accept 3 fixes?");
-  assert.deepEqual(accept.claims, []);
   assert.deepEqual(codeLines({ orphaned: ["g-5"] }).map((line) => [line.kind, line.claims]), [["orphaned", ["g-5"]]]);
 });

@@ -1,0 +1,188 @@
+"""The reviews of the proposed fixes in the Outline's Fixes view (task 116): what the
+orchestrator and the readers said of each fix (``page_engine.fixes.reviews_file``), their
+versions of a fix checked on the page as it stands, and the two accepts they allow. Every change
+is still the owner's own press.
+
+The reviews file is read fresh for every answer (the orchestrator's script writes it while the
+site runs); a file that is missing holds no review, and one that is not JSON or not of the
+right shape shows no review and says why (``reviews_problem``). On top of
+``fixes.fixes_list`` and ``fixes.fixes_page`` (``FixReviewScreens.listing`` / ``page``):
+
+- the list: per page ``reviews: {sound, suggestion, fault, unreviewed}``, counted over its
+  proposed fixes: how many are sound for the reviews (at least ``review.outline.
+  sound_needs_reviews`` reviews, every one ``sound``), carry a suggestion, have a ``fault``, have
+  no review yet; and ``reviews_problem``;
+- a page: ``sound_needs`` and ``reviews_problem``, and per fix ``reviews: {shown: [{by, verdict,
+  note, suggestion}], stale, sound}`` (``stale``: how many are for an earlier version of the fix,
+  not shown; ``sound`` for the reviews). For a proposed fix each suggestion is checked as an
+  accept checks a fix, with its edits drawn where they stand (``fixes.checked_here``:
+  ``acceptable``, ``problem``, ``passages``, ``undrawn``); a decided fix's are not. A fix
+  accepted in a reviewer's version holds the model's own fields in ``model`` and who proposed
+  the version in ``accepted_from`` (``fixes_file``).
+
+The SOUND SET of a page (``sound``): its proposed fixes that are sound for the reviews and that
+code finds acceptable now. Routes (``ReviewedFixDesk``, under ``/fixes``), each answering
+``{result, list, page}`` as the desk's decisions do:
+
+- ``POST /fixes/accept_version`` ``{page_id, fix_id, by, digest}``: the fix accepted in the
+  version of the reviewer ``by`` (``FixStore.accept_as``; ``accepted_from`` names every reviewer
+  who proposed the same change, ``reviews_file.same_version``); 409 when that reviewer
+  proposed none, when the file has problems or when the fix changed since it was reviewed;
+- ``POST /fixes/accept_sound`` ``{page_id, fix_ids, digest}``: the page's sound set accepted
+  (``FixStore.accept``); ``fix_ids`` is the set the screen showed, refused (409) when it is not
+  the sound set now.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from page_engine.fixes.fix import PageParts
+from page_engine.fixes.fixes_file import PROPOSED, proposed as proposed_fixes
+from page_engine.fixes.reviews_file import (
+    FAULT,
+    FixReviews,
+    in_version,
+    read_reviews,
+    reviews_of,
+    same_version,
+    shape_problems,
+)
+from page_engine.runs.fix_store import CONTENT, FixStore
+from page_engine.runs.page_files import PageFiles
+from page_engine.runs.planner import Job
+from review_tool.stores import StoreHandle
+from review_tool.tools.outline.fixes import checked_here, fixes_list, fixes_page, page_base
+from review_tool.tools.outline.proposals import ProposalDesk, as_http_errors
+from review_tool.tools.outline.view import OutlineView
+from utils.config import section
+
+SOUND_NEEDS = int(section("review")["outline"]["sound_needs_reviews"])
+UNCHECKED = {"acceptable": False, "problem": "", "passages": [], "undrawn": []}
+
+
+class VersionBody(BaseModel):
+    page_id: str
+    fix_id: str
+    by: str
+    digest: str
+
+
+class SoundBody(BaseModel):
+    page_id: str
+    fix_ids: list[str]
+    digest: str
+
+
+class FixReviewScreens:
+    """The Fixes list and a page of fixes with the reviews of ``path`` (see the module
+    docstring); ``needs``: how many reviews make a fix sound."""
+
+    def __init__(self, path: Path, needs: int = SOUND_NEEDS) -> None:
+        self.path = path
+        self.needs = needs
+
+    def read(self) -> tuple[dict[str, Any], str | None]:
+        """The reviews file as it is now and why it cannot be used (``None``: it can)."""
+        try:
+            payload = read_reviews(self.path)
+        except ValueError as exc:
+            return {"pages": {}}, str(exc.args[0])
+        found = shape_problems(payload)
+        if found:
+            return {"pages": {}}, (f"{self.path.name} has {len(found)} problems (check it with "
+                                   f"python -m page_engine.fixes.reviews_file): {found[0]}")
+        return payload, None
+
+    def listing(self, view: OutlineView, fixes_path: Path) -> dict[str, Any]:
+        payload, problem = self.read()
+        listing = fixes_list(view, fixes_path)
+        for page in listing["pages"]:
+            page_id = page["page_id"]
+            proposed = [reviews_of(payload, page_id, fix)
+                        for fix in proposed_fixes(view.wiki.fixes, page_id)]
+            page["reviews"] = {
+                "sound": sum(1 for found in proposed if found.sound(self.needs)),
+                "suggestion": sum(1 for found in proposed
+                                  if any(r["suggestion"] is not None for r in found.reviews)),
+                "fault": sum(1 for found in proposed
+                             if any(r["verdict"] == FAULT for r in found.reviews)),
+                "unreviewed": sum(1 for found in proposed if not found.reviews)}
+        return {**listing, "reviews_problem": problem}
+
+    def _shown(self, view: OutlineView, job: Job | None, base: PageParts | None,
+               fix: Mapping[str, Any], found: FixReviews) -> dict[str, Any]:
+        proposed = fix["status"] == PROPOSED
+        reviews = []
+        for review in found.reviews:
+            suggestion = review["suggestion"]
+            if suggestion is not None:
+                here = (checked_here(view, job, base, in_version(fix, suggestion)) if proposed
+                        else UNCHECKED)
+                suggestion = {**suggestion, **here}
+            reviews.append({**review, "suggestion": suggestion})
+        return {"shown": reviews, "stale": found.stale, "sound": found.sound(self.needs)}
+
+    def page(self, view: OutlineView, page_id: str) -> dict[str, Any]:
+        payload, problem = self.read()
+        shown = fixes_page(view, page_id)
+        job, base = page_base(view, page_id)
+        for fix in shown["fixes"]:
+            fix["reviews"] = self._shown(view, job, base, fix, reviews_of(payload, page_id, fix))
+        return {**shown, "sound_needs": self.needs, "reviews_problem": problem}
+
+    def sound(self, view: OutlineView, page_id: str) -> list[str]:
+        """The page's sound set (see the module docstring), in its order."""
+        return [fix["id"] for fix in self.page(view, page_id)["fixes"]
+                if fix["status"] == PROPOSED and fix["acceptable"] and fix["reviews"]["sound"]]
+
+
+class ReviewedFixDesk(ProposalDesk):
+    """The desk of the fixes with the two accepts the reviews allow (see the module
+    docstring)."""
+
+    def __init__(self, view: StoreHandle[OutlineView], files: Callable[[], PageFiles],
+                 screens: FixReviewScreens) -> None:
+        super().__init__(view, files, CONTENT, screens.listing, screens.page)
+        self.screens = screens
+
+    def add_routes(self, router: APIRouter, route: str) -> None:
+        super().add_routes(router, route)
+        router.add_api_route(f"{route}/accept_version", self.accept_version, methods=["POST"])
+        router.add_api_route(f"{route}/accept_sound", self.accept_sound, methods=["POST"])
+
+    def accept_version(self, body: VersionBody) -> dict[str, Any]:
+        payload, problem = self.screens.read()
+        if problem:
+            raise HTTPException(status_code=409, detail=problem)
+        entry = ((payload["pages"].get(body.page_id) or {}).get(body.fix_id)
+                 or {"of": "", "reviews": []})
+        version = next((review["suggestion"] for review in entry["reviews"]
+                        if review["by"] == body.by), None)
+        if version is None:
+            raise HTTPException(status_code=409, detail=f"{body.by} proposed no version of the "
+                                                        f"fix {body.fix_id}.")
+        same = [review["by"] for review in entry["reviews"]
+                if review["suggestion"] is not None and same_version(review["suggestion"], version)]
+        with as_http_errors():
+            result = FixStore(self.files()).accept_as(body.page_id, body.fix_id, version,
+                                                      entry["of"], same, digest=body.digest)
+        return self._decided(result, body.page_id)
+
+    def accept_sound(self, body: SoundBody) -> dict[str, Any]:
+        sound = self.screens.sound(self._get(), body.page_id)
+        if not sound:
+            raise HTTPException(status_code=409, detail=f"No fix of the page {body.page_id} is "
+                                                        "sound for every reviewer now.")
+        if sorted(body.fix_ids) != sorted(sound):
+            raise HTTPException(status_code=409, detail="The reviews or the fixes changed since "
+                                                        "this screen was loaded: look at them "
+                                                        "again.")
+        with as_http_errors():
+            result = FixStore(self.files()).accept(body.page_id, sound, digest=body.digest)
+        return self._decided(result, body.page_id)
