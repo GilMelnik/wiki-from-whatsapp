@@ -26,7 +26,7 @@ export { Dialog } from "./Dialog.jsx";
 export { useToast } from "./Toast.jsx";
 export { useBanner } from "./Banner.jsx";
 export { takeLinkParam, ToolLink } from "./navigation.jsx";
-export { JobLog, useStepRun } from "./JobControls.jsx";
+export { JobLog } from "./JobControls.jsx";
 export { ActionButton } from "./ActionButton.jsx";
 export { LastUpdateLine, UpdateBadges, UpdateFilter } from "./LastUpdate.jsx";
 export { Section } from "./Section.jsx";
@@ -56,9 +56,9 @@ export { ClaimChange, ClaimFacts, ConversationPart, CorrectedBadge, CorrectionBe
 // A written page's text with its changes drawn, and the proposals to a page (the Outline's
 // fixes, the Proofreading tool's language edits): their list, one page of them, and the state
 // of a list; their pure helpers come with pure.js (markdown.js, changes.js, proposals.js).
-export { Markdown } from "./Markdown.jsx";
+export { Markdown, VERSION_LOOKS } from "./Markdown.jsx";
 export { ChangeLegend } from "./ChangeLegend.jsx";
-export { ProposalsPanel } from "./ProposalsPanel.jsx";
+export { Accounting, Passage, ProposalsPanel, ProposedEdit } from "./ProposalsPanel.jsx";
 export { ProposalsList, ProposalsOverview } from "./ProposalsList.jsx";
 export { useProposals } from "./useProposals.js";
 export { useNarrow } from "./useNarrow.js";

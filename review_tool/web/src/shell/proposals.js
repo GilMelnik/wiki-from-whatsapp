@@ -185,19 +185,31 @@ export function fixDrawing(fix) {
 }
 
 /** The legend's counts of a page's proposals: the marks of their changed paragraphs
- *  (changes.legendCounts), and the text taken out and put in by each edit shown as old and
- *  new. */
+ *  (changes.legendCounts), the text taken out and put in by each edit shown as old and new,
+ *  and what the reviewers' versions of a fix put in (`versionAdded`; GET /fixes/page `reviews`). */
 export function fixLegendCounts(page) {
   const drawn = (page?.fixes ?? []).map(fixDrawing);
-  const parts = drawn.flatMap((drawing) => drawing.passages.flatMap((passage) => passage.parts.filter((part) => part.kind === CHANGED)));
-  const counts = legendCounts({ fixes: parts });
+  const changed = (drawings) => drawings.flatMap((drawing) => drawing.passages.flatMap((passage) => passage.parts.filter((part) => part.kind === CHANGED)));
+  const counts = legendCounts({ fixes: changed(drawn) });
+  const versions = (page?.fixes ?? []).flatMap((fix) => (fix.reviews?.shown ?? []).filter((review) => review.suggestion).map((review) => fixDrawing({ ...review.suggestion, status: fix.status })));
   const edits = drawn.flatMap((drawing) => drawing.edits);
-  return { ...counts, removed: counts.removed + edits.filter((edit) => edit.old).length, added: counts.added + edits.filter((edit) => edit.new).length };
+  return {
+    ...counts,
+    removed: counts.removed + edits.filter((edit) => edit.old).length,
+    added: counts.added + edits.filter((edit) => edit.new).length,
+    versionAdded: legendCounts({ versions: changed(versions) }).added,
+  };
+}
+
+/** A page's sections (`kind.sections`) with only the proposals `keep(proposal)` keeps (a
+ *  kind's filter); a section left with none stays, empty. */
+export function filteredSections(sections, keep) {
+  return sections.map((section) => ({ ...section, fixes: section.fixes.filter(keep) }));
 }
 
 /** The body of POST <route>/accept or /reject: one proposal (`fixId`), or every still-proposed
- *  one of the page (`fixId` null), of `group` when one is named, with the digest the screen was
- *  loaded with. */
-export function decisionBody(page, fixId = null, group = null) {
-  return { page_id: page.page_id, fix_ids: fixId ? [fixId] : null, digest: page.digest, ...(group ? { group } : {}) };
+ *  one of the page (`fixId` null), of `group` when one is named, or the proposals a bulk action
+ *  names (`fixIds`), with the digest the screen was loaded with. */
+export function decisionBody(page, fixId = null, group = null, fixIds = null) {
+  return { page_id: page.page_id, fix_ids: fixIds ?? (fixId ? [fixId] : null), digest: page.digest, ...(group ? { group } : {}) };
 }

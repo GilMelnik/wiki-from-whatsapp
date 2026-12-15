@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Bidi, countText, FIXES_ARTIFACT, formatCount, Layout, Panel, PanelState, ProposalsOverview, ProposalsPanel, UpdateFilter, useNarrow, useProposals, useResource, useStoredState, useToast } from "@shell";
 import { api } from "./api.js";
 import { FIXES_KIND } from "./fixes.js";
+import { FixReviews } from "./FixReviews.jsx";
 import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
 import { OutlineList } from "./OutlineList.jsx";
 import { suggestionCounts, TOOL_ID, updatedCount } from "./outline.js";
@@ -26,13 +27,19 @@ import {
 } from "./selection.js";
 import { UndoDialog } from "./UndoDialog.jsx";
 
+// The Fixes view's kind, with the reviews drawn under each fix.
+const FIXES = { ...FIXES_KIND, FixExtra: FixReviews };
+
 // Outline: the written wiki as every page's headings, and the suggested moves of its sections
 // and paragraphs, built as the Plan tool is: the shared Layout with a list on the left and the
 // chosen item alone in the main panel. The list has three views (a switch at its top): the
 // suggestions (the default while any waits), by group, the pages, by category, and the fixes
 // step 8 or step 9 proposed, by page (the shell's ProposalsPanel: each fix in place on the
-// page, accepted or rejected one by one or all at once, the last accept undone; after a
-// decision the next fix that waits is chosen, then the next page whose fixes wait). The
+// page with the reviews the orchestrator and the readers wrote of it and their versions,
+// accepted (as the model wrote it or in a reviewer's version) or rejected one by one, the fixes
+// every reviewer called sound accepted at once, the last accept undone; "Needs a look" keeps
+// the others; after a decision the next fix that waits is chosen, then the next page whose
+// fixes wait). The
 // language edits step 10 proposes have a tool of their own (Proofreading), drawn and decided by
 // the same shell code. A suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
 // it, the text where it stands, and the preview of both pages with the changes in colour, then
@@ -123,7 +130,7 @@ function OutlineTool({ tool }) {
   // The fixes file is no read of the tool's (a wiki without it is whole), but a change to it
   // reloads the Fixes list.
   const fixesWatch = useMemo(() => [...tool.reads, FIXES_ARTIFACT], [tool.reads]);
-  const fixes = useProposals(FIXES_KIND, { api, toolId: TOOL_ID, watch: fixesWatch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), onDecided: () => outline.reload(), updated });
+  const fixes = useProposals(FIXES, { api, toolId: TOOL_ID, watch: fixesWatch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), onDecided: () => outline.reload(), updated });
   const proposals = { [FIXES_VIEW]: fixes };
 
   const view = (VIEWS.includes(storedView) ? storedView : null) ?? (data ? initialView(suggestions) : SUGGESTIONS_VIEW);

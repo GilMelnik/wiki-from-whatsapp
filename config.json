@@ -385,6 +385,7 @@
     },
     "fixes": {
       "file": "page_fixes.json",
+      "reviews_file": "fix_reviews.json",
       "mode": "fixes",
       "editor_reason": "editor_decided",
       "quoted_chars": 60,
@@ -501,6 +502,9 @@
       "max_failures": 5,
       "window_seconds": 900,
       "max_form_bytes": 4096
+    },
+    "outline": {
+      "sound_needs_reviews": 2
     },
     "jobs": {
       "log_lines": 500,

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ADDED_CLASS, DELETED_CLASS } from "./changeClasses.js";
 import { ChangeLegend } from "./ChangeLegend.jsx";
 import { Dialog } from "./Dialog.jsx";
-import { Markdown } from "./Markdown.jsx";
+import { CHANGE_LOOKS, Markdown } from "./Markdown.jsx";
 import { Panel } from "./Panel.jsx";
-import { accountingLines, codeLines, CONTEXT, decisionBody, fixAfterDecision, fixDrawing, fixLegendCounts, pageCounts, PROPOSED, REJECT, shownFix, shownOrder, statusText, updatedSections, warningLines } from "./proposals.js";
+import { accountingLines, codeLines, CONTEXT, decisionBody, filteredSections, fixAfterDecision, fixDrawing, fixLegendCounts, pageCounts, PROPOSED, REJECT, shownFix, shownOrder, statusText, updatedSections, warningLines } from "./proposals.js";
 import { UpdateBadges } from "./LastUpdate.jsx";
 import { PanelState } from "./states.jsx";
 import { Bidi, Ltr } from "./text.jsx";
@@ -28,12 +28,16 @@ import { useResource } from "./useResource.js";
 // page's own bulk actions (`kind.pageActions`: the fixes' "Accept all", "Reject all"), "Undo
 // the last accept" and the pages before and after stay in the footer. A decision goes with the
 // digest the page was loaded with: a page that changed meanwhile is refused and shown again.
+// A kind may add filters of the proposals shown (`kind.filters`, the first chosen first), notes
+// above them (`kind.pageNotes`) and a block under each proposal (`kind.FixExtra`: the Outline's
+// reviews of a fix, with its own decisions sent through the panel).
 
 const STATUS_BADGES = { proposed: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
 const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "Rejected" };
 
-/** One passage of a proposed fix (fixes.fixDrawing): where it stands, then its parts. */
-function Passage({ passage, titles, marks }) {
+/** One passage of a proposed fix (fixes.fixDrawing): where it stands, then its parts;
+ *  `looks`: how its changes are drawn (a reviewer's version draws what it puts in apart). */
+export function Passage({ passage, titles, marks, looks = CHANGE_LOOKS }) {
   return (
     <div dir="rtl" lang="he" className="space-y-3 rounded border border-slate-200 p-2">
       {/* Plain inline text, not a flex badge: inside a flex box Chrome does not mirror the
@@ -45,10 +49,10 @@ function Passage({ passage, titles, marks }) {
       </p>
       {passage.parts.map((part, index) =>
         part.kind === CONTEXT ? (
-          <Markdown key={index} text={part.text} titles={titles} marks={marks} className="text-slate-500" />
+          <Markdown key={index} text={part.text} titles={titles} marks={marks} className="text-slate-500" looks={looks} />
         ) : (
           <div key={index} className="border-s-4 border-blue-500 ps-3">
-            <Markdown text={part.text} titles={titles} marks={marks} />
+            <Markdown text={part.text} titles={titles} marks={marks} looks={looks} />
           </div>
         )
       )}
@@ -57,13 +61,13 @@ function Passage({ passage, titles, marks }) {
 }
 
 /** An edit shown as its old and new text: a decided fix's, or one that cannot be drawn in
- *  place (fixes.fixDrawing). */
-function ProposedEdit({ edit, titles, marks }) {
+ *  place (fixes.fixDrawing); `addedClass`: the look of the new text. */
+export function ProposedEdit({ edit, titles, marks, addedClass = ADDED_CLASS }) {
   return (
     <div className={`space-y-1 rounded border-s-4 p-2 ${edit.decided ? "border-slate-300" : "border-rose-300"}`}>
       <p className="text-xs text-slate-500">{edit.note}</p>
       {edit.old && <Markdown text={edit.old} titles={titles} marks={marks} className={DELETED_CLASS} />}
-      {edit.new && <Markdown text={edit.new} titles={titles} marks={marks} className={ADDED_CLASS} />}
+      {edit.new && <Markdown text={edit.new} titles={titles} marks={marks} className={addedClass} />}
     </div>
   );
 }
@@ -89,7 +93,7 @@ function CodeNote({ code }) {
   );
 }
 
-function Accounting({ fix }) {
+export function Accounting({ fix }) {
   const lines = accountingLines(fix);
   if (!lines.length) return null;
   return (
@@ -147,7 +151,7 @@ function NumbersWarning({ warning }) {
 // A proposal of the last update's asks (its `update`).
 const FIX_UPDATE_BADGES = { new: "New" };
 
-function FixCard({ fix, kind, selected, onSelect, busy, onDecide, titles, marks }) {
+function FixCard({ fix, page, kind, selected, onSelect, busy, onDecide, send, titles, marks }) {
   const ref = useRef(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView?.({ block: "nearest" });
@@ -191,7 +195,21 @@ function FixCard({ fix, kind, selected, onSelect, busy, onDecide, titles, marks 
       ))}
       {!fix.edits?.length && <p className="text-xs text-slate-500">This fix changes no text of the page.</p>}
       <Accounting fix={fix} />
+      {kind.FixExtra && <kind.FixExtra fix={fix} page={page} busy={busy} send={send} titles={titles} marks={marks} />}
     </section>
+  );
+}
+
+/** The kind's filters of a page's proposals (`kind.filters`), one pressed. */
+function FilterChoice({ filters, value, onChange }) {
+  return (
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
+      {filters.map((item) => (
+        <button key={item.id} type="button" aria-pressed={item.id === value} className={`btn btn-sm ${item.id === value ? "border-blue-500 bg-blue-50" : ""}`} onClick={() => onChange(item.id)}>
+          {item.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -234,7 +252,10 @@ export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix,
   const toast = useToast();
   const loaded = useResource(() => api.get(`${kind.route}/page`, { page_id: pageId }), [kind.route, pageId]);
   const page = loaded.data ?? null;
-  const sections = page ? updatedSections(kind.sections(page), updated) : [];
+  const filters = kind.filters ?? [];
+  const [filterId, setFilterId] = useState(filters[0]?.id ?? null);
+  const filter = filters.find((item) => item.id === filterId);
+  const sections = page ? filteredSections(updatedSections(kind.sections(page), updated), filter?.keep ?? (() => true)) : [];
   const ordered = shownOrder(page, sections);
   const selected = shownFix(ordered, fixId);
   const lastAccept = list?.last_accept ?? null;
@@ -246,12 +267,13 @@ export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix,
     onFix(answer.page ? fixAfterDecision(shownOrder(answer.page, kind.sections(answer.page)), decided) : null);
     onDecided(answer);
   };
-  const decide = async (route, id = null, group = null) => {
+  // A decision (POST <route>/<what>, `body`) on `decidedId` (null: the selected proposal).
+  const send = async (route, body, decidedId = null) => {
     onBusy(true);
     try {
-      const answer = await api.post(`${kind.route}/${route}`, decisionBody(page, id, group));
+      const answer = await api.post(`${kind.route}/${route}`, body);
       toast.success(kind.decisionText(route, answer.result));
-      settle(answer, id ?? selected);
+      settle(answer, decidedId ?? selected);
     } catch (error) {
       toast.error(error);
       loaded.reload();
@@ -259,6 +281,7 @@ export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix,
       onBusy(false);
     }
   };
+  const decide = (route, id = null, group = null, fixIds = null) => send(route, decisionBody(page, id, group, fixIds), id);
   const undo = async () => {
     onBusy(true);
     try {
@@ -301,7 +324,7 @@ export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix,
         confirmLabel={confirming?.route === REJECT ? "Reject them" : "Accept them"}
         tone={confirming?.route === REJECT ? "danger" : "primary"}
         onClose={() => setConfirming(null)}
-        onConfirm={() => decide(confirming.route, null, confirming.group)}
+        onConfirm={() => decide(confirming.route, null, confirming.group, confirming.fixIds ?? null)}
       >
         <div className="space-y-2 text-sm">
           <p>{confirm?.text}</p>
@@ -324,13 +347,20 @@ export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix,
               <p>
                 On <Bidi className="font-semibold">{title ?? page.title ?? pageId}</Bidi> · {statusText(pageCounts(page))}
               </p>
+              {(kind.pageNotes?.(page) ?? []).map((note, index) => (
+                <p key={index} className={`note note-${note.tone}`}>
+                  {note.text}
+                </p>
+              ))}
               <CodeNote code={page.code} />
               <ChangeLegend toolId={toolId} counts={fixLegendCounts(page)} plainNote={kind.plainNote} />
+              {filters.length > 0 && <FilterChoice filters={filters} value={filterId} onChange={setFilterId} />}
               {sections.map((section) => (
                 <ProposalSection key={section.id} section={section} busy={busy} onAsk={setConfirming}>
                   {section.fixes.map((fix) => (
-                    <FixCard key={fix.id} fix={fix} kind={kind} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} titles={titles} marks={marks} />
+                    <FixCard key={fix.id} fix={fix} page={page} kind={kind} selected={fix.id === selected} onSelect={onFix} busy={busy} onDecide={decide} send={send} titles={titles} marks={marks} />
                   ))}
+                  {section.fixes.length === 0 && <p className="text-slate-500">Nothing here with this filter.</p>}
                 </ProposalSection>
               ))}
             </div>

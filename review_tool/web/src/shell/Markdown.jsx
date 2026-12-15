@@ -1,4 +1,4 @@
-import { ADDED_CLASS, DELETED_CLASS } from "./changeClasses.js";
+import { ADDED_CLASS, DELETED_CLASS, VERSION_ADDED_CLASS } from "./changeClasses.js";
 import { blocks, inline } from "./markdown.js";
 
 // A written page's text, read comfortably on a phone: Hebrew, right to left, a large font with
@@ -19,6 +19,9 @@ export const CHANGE_LOOKS = {
   removed: { text: DELETED_CLASS },
   added: { text: ADDED_CLASS },
 };
+
+// A reviewer's version of a fix: what it puts in, apart from the model's.
+export const VERSION_LOOKS = { ...CHANGE_LOOKS, added: { text: VERSION_ADDED_CLASS } };
 
 /** The word that names a change, as a small badge (English, left to right). */
 export function ChangeLabel({ change }) {
@@ -58,9 +61,9 @@ function Piece({ piece, marks }) {
   return <span>{piece.text}</span>;
 }
 
-function Inline({ text, titles, marks }) {
+function Inline({ text, titles, marks, looks }) {
   return inline(text, titles).map((piece, index) => {
-    const look = CHANGE_LOOKS[piece.changes?.[0]];
+    const look = looks[piece.changes?.[0]];
     if (!look || piece.type === "label") return <Piece key={index} piece={piece} marks={marks} />;
     return (
       <span key={index} className={look.text}>
@@ -71,15 +74,16 @@ function Inline({ text, titles, marks }) {
 }
 
 /** The markdown `text` rendered right to left; `marks`: show the reference marks (small);
- *  `className`: the text's colour (and any other look). */
-export function Markdown({ text, titles = {}, marks = true, className = "text-slate-900" }) {
+ *  `className`: the text's colour (and any other look); `looks`: the look of each kind of
+ *  change (default CHANGE_LOOKS; a reviewer's version of a fix draws what it puts in apart). */
+export function Markdown({ text, titles = {}, marks = true, className = "text-slate-900", looks = CHANGE_LOOKS }) {
   return (
     <div dir="rtl" lang="he" className={`space-y-3 text-[17px] leading-8 ${className}`}>
       {blocks(text).map((block, index) => {
         if (block.type === "heading") {
           return (
             <p key={index} role="heading" aria-level={block.level} className={`pt-2 font-semibold ${HEADING_SIZES[block.level]}`}>
-              <Inline text={block.text} titles={titles} marks={marks} />
+              <Inline text={block.text} titles={titles} marks={marks} looks={looks} />
             </p>
           );
         }
@@ -89,7 +93,7 @@ export function Markdown({ text, titles = {}, marks = true, className = "text-sl
             <List key={index} className={`space-y-1 ps-6 ${block.ordered ? "list-decimal" : "list-disc"}`}>
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex}>
-                  <Inline text={item} titles={titles} marks={marks} />
+                  <Inline text={item} titles={titles} marks={marks} looks={looks} />
                 </li>
               ))}
             </List>
@@ -98,7 +102,7 @@ export function Markdown({ text, titles = {}, marks = true, className = "text-sl
         if (block.type === "quote") {
           return (
             <blockquote key={index} className="border-s-4 border-slate-300 ps-3 text-slate-700">
-              <Inline text={block.text} titles={titles} marks={marks} />
+              <Inline text={block.text} titles={titles} marks={marks} looks={looks} />
             </blockquote>
           );
         }
@@ -111,7 +115,7 @@ export function Markdown({ text, titles = {}, marks = true, className = "text-sl
         }
         return (
           <p key={index}>
-            <Inline text={block.text} titles={titles} marks={marks} />
+            <Inline text={block.text} titles={titles} marks={marks} looks={looks} />
           </p>
         );
       })}

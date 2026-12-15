@@ -140,6 +140,9 @@ SECTION_SUGGESTIONS_PATH = step_path(STEP_8, section("pages")["sections"]["sugge
 # The fixes the update call proposes for written pages and the owner's decisions on them
 # (``page_engine.fixes.fixes_file``): ids, short ids and the model's edits; private.
 PAGE_FIXES_PATH = step_path(STEP_8, section("pages")["fixes"]["file"])
+# What the orchestrator and readers say of each proposed fix before the owner decides it, written
+# by the orchestrator's script, read by the Outline (``page_engine.fixes.reviews_file``); private.
+FIX_REVIEWS_PATH = step_path(STEP_8, section("pages")["fixes"]["reviews_file"])
 # What steps 8, 9 and 10 asked in each update (``page_engine.runs.ask_record``): the asks per
 # page (step 9 also its new suggestions); the Outline and Proofreading tabs' "Changed by the last
 # update" read them.

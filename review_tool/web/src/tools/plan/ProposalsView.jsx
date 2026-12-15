@@ -1,7 +1,7 @@
 import { ADDED_CLASS, Bidi, changedByUpdate, claimCount, DELETED_CLASS, DryRun, formatCount, formatDateTime, JOB_STATE_LABELS, Ltr, Panel, PanelState, Section, titleOf, UpdateBadges, useJobs, usePicking } from "@shell";
 import { ASSIGNMENTS_KEY, placedCount, PROPOSAL_KINDS, proposalOperation, proposalRowId, STATUS_LABELS } from "./assign.js";
 import { DiffText } from "./ChangeSetCards.jsx";
-import { NotRunYet, RunAssignButton } from "./AssignmentViews.jsx";
+import { NotRunYet } from "./AssignmentViews.jsx";
 import { ClaimActions } from "./ClaimActions.jsx";
 import { ClaimRow } from "./ClaimRow.jsx";
 import { PROPOSAL_UPDATE_BADGES } from "./plan.js";
@@ -13,8 +13,8 @@ import { PROPOSAL_UPDATE_BADGES } from "./plan.js";
 // be moved by hand as in the claim lists), and the dry run of the plan change (what accepting
 // it does downstream). The decision is in the side column. Accepting opens the plan's own dialog prefilled (the
 // owner fixes the id, the category or the text) and saves the plan change and the decision
-// together; the claims are then placed by the next assignment run, which is offered here (the
-// frame asks before a paid run). Rejected proposals are never made again; they can be put
+// together; the claims are then placed by the next assignment run (the owner runs it outside
+// the site; a note here says whether it has run since). Rejected proposals are never made again; they can be put
 // back to pending from the list of all proposals. A proposal that names a claim of the last update
 // says so; "Changed by the last update" (`updated`) keeps only those.
 
@@ -205,9 +205,8 @@ function RunOffer({ offer, onDismiss }) {
           : "The proposal's claims are placed only at the next run of the assignment step; the window you confirmed listed what it will ask again (paid)."}
       </p>
       <div className="flex flex-wrap gap-2">
-        {!ranSince && <RunAssignButton />}
         <button type="button" className="btn btn-sm" onClick={onDismiss}>
-          {ranSince ? "Close" : "Not now"}
+          Close
         </button>
       </div>
     </div>

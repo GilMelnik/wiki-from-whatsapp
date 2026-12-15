@@ -9,8 +9,7 @@ export const SUCCEEDED = "succeeded";
 export const FAILED = "failed";
 export const CANCELLED = "cancelled";
 
-// What the banner's button does.
-export const RUN_ACTION = "run";
+// What the banner's button does (the only one: show the log of a run).
 export const LOG_ACTION = "log";
 
 export const JOB_STATE_LABELS = {
@@ -74,7 +73,8 @@ function newestInputChange(artifact, byKey) {
  * job rewriting it; `feeding`: a running job that rewrites one of its inputs; `latest`: the
  * newest job of its step. `quiet`: the tool says itself that the artifact is out of date (a
  * paid step the owner runs when ready), so only "running", "wait for the input" and "the last
- * run failed" are shown. Returns {tone, text, action: RUN_ACTION | LOG_ACTION, actionLabel, jobId?}.
+ * run failed" are shown. Returns {tone, text, action?: LOG_ACTION, actionLabel?, jobId?}: an
+ * out-of-date notice has no button (the owner runs the step outside the site).
  */
 export function artifactNotice({ artifact, byKey, step, running, feeding, latest, writes, quiet = false }) {
   if (!artifact) return null;
@@ -114,8 +114,6 @@ export function artifactNotice({ artifact, byKey, step, running, feeding, latest
   return {
     tone: "warning",
     text: `${stale} ${step.title} updates it, keeping manual edits.`,
-    action: RUN_ACTION,
-    actionLabel: step.paid ? "Run step…" : "Run step",
   };
 }
 

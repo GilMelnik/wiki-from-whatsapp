@@ -5,7 +5,7 @@ import { appendProgress, indexJobs, indexSteps } from "./jobState.js";
 import { createLatestGuard, useLatest } from "./latest.js";
 
 // The step runner, client side. Server: GET /api/steps (the step registry), GET /api/jobs,
-// POST /api/jobs {step, rebuild}, GET /api/jobs/{id}, POST /api/jobs/{id}/cancel. Events:
+// GET /api/jobs/{id}, POST /api/jobs/{id}/cancel (the site starts no step itself). Events:
 // job_started / job_finished (payload = job summary), job_progress (payload = {id, from,
 // lines, highlights}); all three carry `key` = the artifact the step produces.
 
@@ -94,10 +94,6 @@ export function useJobs() {
   }, [snapshot]);
 }
 
-export function startJob(stepKey, { rebuild = false } = {}) {
-  return commonApi.post("/jobs", { step: stepKey, rebuild });
-}
-
 export function cancelJob(jobId) {
   return commonApi.post(`/jobs/${encodeURIComponent(jobId)}/cancel`);
 }
@@ -152,9 +148,8 @@ export function useJobLog(jobId) {
   return state;
 }
 
-// Which dialog of the step runner is open: the job panel (with a selected job) or the
-// confirmation before a paid run or a rebuild. Rendered once by JobHost.
-let ui = { panelOpen: false, panelJobId: null, confirm: null };
+// Whether the job panel is open, and which job it shows. Rendered once by JobHost.
+let ui = { panelOpen: false, panelJobId: null };
 const uiListeners = new Set();
 
 function setUi(next) {
@@ -183,13 +178,4 @@ export function closeJobPanel() {
 
 export function selectPanelJob(jobId) {
   setUi({ panelJobId: jobId });
-}
-
-/** Ask before running: `{step, rebuild}`; JobHost shows the dialog. */
-export function askToRun(request) {
-  setUi({ confirm: request });
-}
-
-export function closeConfirm() {
-  setUi({ confirm: null });
 }
