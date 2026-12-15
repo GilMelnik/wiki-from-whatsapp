@@ -217,7 +217,10 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     word (OWNER-REQUESTS 171), after the first three pages of the second update: five more
     rules for every fix (when a thing was said is not when it happened, a date the article
     gives stays without a claim behind it, one member's report is told as one member's, a
-    disagreeing claim is told next to the sentence it disagrees with, short sentences)."""
+    disagreeing claim is told next to the sentence it disagrees with, short sentences). And
+    once more that day (OWNER-REQUESTS 172 to 174), after the second slice: a claim that
+    repeats what the page says adds its mark and may bring the sentence's time up to date,
+    never a sentence, and a report is not dated only because it is new."""
     ws = PagesWorkspace(tmp_path)
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
     context = corpus.context("agencies", corpus.catalogue())
@@ -231,7 +234,7 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry), _flatten(edits))] == [
         "ea9029106722fecabef1d10e8d798f525052e079fcf61b0ab34551cbaf0027f9",
-        "b919dc04c44bb4e68245856c733d7e16041a49aba853d147eb40510a936292f0",
+        "a995d9426554773fe4b4f6c5bbd649d45dcbb41d68549ee3b789024f2735d6d2",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "81a44eae38928fcce3873d1297d1c4198fd94db4897be36eaad9d85f1ca4ec69",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548",

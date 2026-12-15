@@ -145,14 +145,26 @@ def test_a_caution_names_the_time_never_an_age() -> None:
                 '"המידע בן כשנתיים". Everything else carries no date') in rule_5
 
 
-def test_five_rules_for_a_fix_on_dates_one_member_disagreement_and_length() -> None:
-    """The owner's word of 2026-12-15 (OWNER-REQUESTS 171), after the first three pages of the
-    second update: five more rules for every fix. They are in the update's instructions only."""
+def test_six_rules_for_a_fix_on_repeats_dates_one_member_disagreement_and_length() -> None:
+    """The owner's word of 2026-12-15, after the first three pages of the second update: five more
+    rules for every fix (OWNER-REQUESTS 171). After the second slice (172 to 174) a sixth leads
+    them: a claim that repeats what the page says adds its mark and may bring the sentence's time
+    up to date, never a sentence; and a report is not dated only because it is new. They are in
+    the update's instructions only."""
     rules = UPDATE_SYSTEM.split("Rules for every fix:\n")[1].split("\n\n## What you return")[0]
-    assert rules.splitlines()[-6:-1] == [
-        "- The month in a claim's line is when it was SAID, not when the thing happened. Write "
-        '"בספטמבר 2026 חבר סיפר ש...", never "בספטמבר 2026 הקופה דחתה", unless the claim\'s text '
-        "itself gives the date of the event.",
+    assert rules.splitlines()[-7:-1] == [
+        "- A new claim earns new text only for what the article does not yet say: another fact, "
+        "number, condition, provider, change or disagreement. When the article already says it, "
+        "in other words or from an earlier time, add only the claim's mark to that sentence. "
+        "When that sentence gives a time and the claim is newer, also bring the time up to date, "
+        'in as few words as you can: move "נכון ל..." to the claim\'s month, and take out a '
+        "warning that the information may be out of date when writing rule 5 no longer asks for "
+        "one. That a thing was said again is not news: it adds a mark and at most a newer date, "
+        "never a sentence. In an update many claims add only a mark.",
+        "- The month in a claim's line is when it was SAID, not when the thing happened: never "
+        'date an event by it ("בספטמבר 2026 הקופה דחתה"), unless the claim\'s text itself gives '
+        "the date of the event. A new sentence carries a date only where writing rule 5 asks for "
+        "one; a report is not dated only because it is new.",
         '- Change a date the article already gives ("נכון ל...") only when a new or changed '
         "claim backs that very statement. A statement that no line of <changes> speaks about "
         "keeps its date.",

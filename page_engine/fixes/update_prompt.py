@@ -79,9 +79,17 @@ takes in a detail from an arrived unit or from a new claim. Propose nothing that
 of <changes> gives a reason for: the wording of the rest of the article is checked in a \
 later step.
 - Every new claim is accounted for: told by a fix or left out by a fix.
-- The month in a claim's line is when it was SAID, not when the thing happened. Write \
-"בספטמבר 2026 חבר סיפר ש...", never "בספטמבר 2026 הקופה דחתה", unless the claim's text itself \
-gives the date of the event.
+- A new claim earns new text only for what the article does not yet say: another fact, number, \
+condition, provider, change or disagreement. When the article already says it, in other words or \
+from an earlier time, add only the claim's mark to that sentence. When that sentence gives a time \
+and the claim is newer, also bring the time up to date, in as few words as you can: move \
+"נכון ל..." to the claim's month, and take out a warning that the information may be out of date \
+when writing rule 5 no longer asks for one. That a thing was said again is not news: it adds a \
+mark and at most a newer date, never a sentence. In an update many claims add only a mark.
+- The month in a claim's line is when it was SAID, not when the thing happened: never date an \
+event by it ("בספטמבר 2026 הקופה דחתה"), unless the claim's text itself gives the date of the \
+event. A new sentence carries a date only where writing rule 5 asks for one; a report is not \
+dated only because it is new.
 - Change a date the article already gives ("נכון ל...") only when a new or changed claim backs \
 that very statement. A statement that no line of <changes> speaks about keeps its date.
 - One member's report is told as one member's ("חבר סיפר", "לפי חבר אחד"), never as "נמסר" and \
