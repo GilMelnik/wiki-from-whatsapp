@@ -145,6 +145,27 @@ def test_a_caution_names_the_time_never_an_age() -> None:
                 '"המידע בן כשנתיים". Everything else carries no date') in rule_5
 
 
+def test_five_rules_for_a_fix_on_dates_one_member_disagreement_and_length() -> None:
+    """The owner's word of 2026-12-15 (OWNER-REQUESTS 171), after the first three pages of the
+    second update: five more rules for every fix. They are in the update's instructions only."""
+    rules = UPDATE_SYSTEM.split("Rules for every fix:\n")[1].split("\n\n## What you return")[0]
+    assert rules.splitlines()[-6:-1] == [
+        "- The month in a claim's line is when it was SAID, not when the thing happened. Write "
+        '"בספטמבר 2026 חבר סיפר ש...", never "בספטמבר 2026 הקופה דחתה", unless the claim\'s text '
+        "itself gives the date of the event.",
+        '- Change a date the article already gives ("נכון ל...") only when a new or changed '
+        "claim backs that very statement. A statement that no line of <changes> speaks about "
+        "keeps its date.",
+        '- One member\'s report is told as one member\'s ("חבר סיפר", "לפי חבר אחד"), never as '
+        '"נמסר" and never as a plain fact.',
+        "- When a new claim disagrees with what the article already says about the same thing, "
+        "tell it next to that sentence and say which is newer. Do not leave the two apart, and "
+        "do not set against each other two claims that are about different things.",
+        "- Prefer a new short sentence to a longer old one. Do not add a clause to a sentence "
+        "that already has two."]
+    assert "when it was SAID" not in WRITE_SYSTEM
+
+
 def test_revision_8_no_relative_time_nothing_local_and_the_pregnancy_spelling() -> None:
     """The owner's rules of 2026-12-05 (``pages.prompt_version`` 8), in both system prompts."""
     assert PAGES_CONFIG["prompt_version"] == 8

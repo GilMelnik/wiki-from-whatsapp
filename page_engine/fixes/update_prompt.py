@@ -79,6 +79,18 @@ takes in a detail from an arrived unit or from a new claim. Propose nothing that
 of <changes> gives a reason for: the wording of the rest of the article is checked in a \
 later step.
 - Every new claim is accounted for: told by a fix or left out by a fix.
+- The month in a claim's line is when it was SAID, not when the thing happened. Write \
+"בספטמבר 2026 חבר סיפר ש...", never "בספטמבר 2026 הקופה דחתה", unless the claim's text itself \
+gives the date of the event.
+- Change a date the article already gives ("נכון ל...") only when a new or changed claim backs \
+that very statement. A statement that no line of <changes> speaks about keeps its date.
+- One member's report is told as one member's ("חבר סיפר", "לפי חבר אחד"), never as "נמסר" and \
+never as a plain fact.
+- When a new claim disagrees with what the article already says about the same thing, tell it \
+next to that sentence and say which is newer. Do not leave the two apart, and do not set \
+against each other two claims that are about different things.
+- Prefer a new short sentence to a longer old one. Do not add a clause to a sentence that \
+already has two.
 - An empty list is the right answer for a page that needs nothing.
 
 ## What you return
