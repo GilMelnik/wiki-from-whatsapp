@@ -96,7 +96,7 @@ class FixReviewScreens:
         found = shape_problems(payload)
         if found:
             return {"pages": {}}, (f"{self.path.name} has {len(found)} problems (check it with "
-                                   f"python -m page_engine.fixes.reviews_file): {found[0]}")
+                                   f"python -m page_engine.runs.reviews_check): {found[0]}")
         return payload, None
 
     def listing(self, view: OutlineView, fixes_path: Path) -> dict[str, Any]:

@@ -11,11 +11,10 @@ from typing import Any
 import pytest
 
 from page_engine.fixes.fixes_file import ACCEPTED_FROM, MODEL, model_version, read_fixes
+from page_engine.runs.reviews_check import check, main
 from page_engine.fixes.reviews_file import (
     FixReviews,
-    check,
     fix_of,
-    main,
     reviews_of,
     shape_problems,
 )
