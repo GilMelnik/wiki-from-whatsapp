@@ -6,7 +6,6 @@ import {
   FAILED,
   indexJobs,
   LOG_ACTION,
-  RUN_ACTION,
   RUNNING,
   SUCCEEDED,
 } from "../src/shell/jobState.js";
@@ -16,18 +15,15 @@ const classified = { key: "classified", title: "Classified conversations", mtime
 const byKey = { threads, classified };
 const safeStep = { key: "step_2", title: "Step 2", produces: "classified", paid: false, command: "python -m step_2" };
 
-test("a stale artifact offers the run button of its step", () => {
-  const notice = artifactNotice({ artifact: classified, byKey, step: safeStep });
-  assert.equal(notice.tone, "warning");
-  assert.equal(notice.action, RUN_ACTION);
-  assert.equal(notice.actionLabel, "Run step");
-  assert.match(notice.text, /out of date: “Conversations” \(.+\) changed/);
-  assert.match(notice.text, /Step 2/);
-});
-
-test("a paid step's button says a dialog follows", () => {
-  const notice = artifactNotice({ artifact: classified, byKey, step: { ...safeStep, paid: true } });
-  assert.equal(notice.actionLabel, "Run step…");
+test("a stale artifact names its step and offers no run button", () => {
+  for (const step of [safeStep, { ...safeStep, paid: true }]) {
+    const notice = artifactNotice({ artifact: classified, byKey, step });
+    assert.equal(notice.tone, "warning");
+    assert.equal(notice.action, undefined);
+    assert.equal(notice.actionLabel, undefined);
+    assert.match(notice.text, /out of date: “Conversations” \(.+\) changed/);
+    assert.match(notice.text, /Step 2/);
+  }
 });
 
 test("nothing to say about an up-to-date artifact or one no step produces", () => {
@@ -61,7 +57,7 @@ test("a run that failed after the change keeps a danger notice with the log", ()
   assert.equal(notice.action, LOG_ACTION);
   assert.equal(notice.jobId, "j2");
   const before = { ...latest, started_at: "2026-11-10T09:30:00.000+00:00" };
-  assert.equal(artifactNotice({ artifact: classified, byKey, step: safeStep, latest: before }).action, RUN_ACTION);
+  assert.equal(artifactNotice({ artifact: classified, byKey, step: safeStep, latest: before }).tone, "warning");
 });
 
 test("a quiet artifact keeps only the running, waiting and failed notices", () => {

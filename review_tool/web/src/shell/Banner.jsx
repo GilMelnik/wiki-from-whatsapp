@@ -5,8 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 // "an input changed, re-run the step").
 //
 //   useBanner("pii.unsaved", dirty ? { tone: "warning", text: "Some changes are not saved" } : null);
-//   useBanner("stale", stale ? { tone: "warning", text: "...", actionLabel: "Run again",
-//                               onAction: rerun } : null);
+//   useBanner("running", job ? { tone: "info", text: "...", actionLabel: "Show log",
+//                                onAction: showLog } : null);
 //
 // The hook is declarative: pass the banner while it applies and `null` when it does not.
 // Ids are page-wide, so prefix them with the tool id. Tones: info, warning, danger, success.

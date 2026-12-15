@@ -1,8 +1,8 @@
-import { formatDateTime, JobLog, useStepRun } from "@shell";
+import { formatDateTime, JobLog, Ltr } from "@shell";
 
-// What the owner decides on the status tool, for the selected artifact: does its step need to
-// run, can it run from here, what will it cost. One note says why (which input changed and
-// when, the failed run, the running one), with the buttons that act on it.
+// What the owner learns on the status tool, for the selected artifact: does its step need to
+// run, and what does a run cost. One note says why (which input changed and when, the failed
+// run, the running one). The site starts no step: the owner runs it outside, by its command.
 
 function changedInputs(artifact, byKey) {
   return artifact.stale_because
@@ -30,26 +30,22 @@ function why({ artifact, state, step, running, latest, byKey }) {
   return { tone: "success", text: "Up to date with everything it is made from. Nothing to run." };
 }
 
-function RunButtons({ step, state, running }) {
-  const run = useStepRun();
+function StepRun({ step, state }) {
   const needed = state.kind === "stale" || state.kind === "failed" || state.kind === "missing";
   return (
     <div className="space-y-2">
       {needed && (
         <p className="text-slate-700">
-          Running {step.title} processes only what changed and keeps your edits.
+          A run of {step.title} processes only what changed and keeps your edits.
           {step.paid && " It makes paid API calls for the changed items."}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={`btn ${needed ? "btn-primary" : ""}`} disabled={Boolean(running)} onClick={() => run(step.key)}>
-          {step.paid ? "Run step…" : "Run step"}
-        </button>
+      <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
         {step.paid && <span className="badge badge-amber">Paid</span>}
-        <button type="button" className="btn btn-sm btn-quiet ms-auto text-rose-700" disabled={Boolean(running)} onClick={() => run(step.key, { rebuild: true })}>
-          Rebuild from scratch…
-        </button>
-      </div>
+        <span>
+          Command: <Ltr>{step.command}</Ltr>
+        </span>
+      </p>
     </div>
   );
 }
@@ -60,7 +56,7 @@ export function NextAction({ artifact, state, step, running, latest, byKey }) {
   return (
     <section className="space-y-3">
       <p className={`note note-${note.tone}`}>{note.text}</p>
-      {step && state.kind !== "running" && <RunButtons step={step} state={state} running={running} />}
+      {step && state.kind !== "running" && <StepRun step={step} state={state} />}
       {logId && <JobLog jobId={logId} className="max-h-72" />}
     </section>
   );

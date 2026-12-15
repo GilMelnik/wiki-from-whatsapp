@@ -1,5 +1,5 @@
-import { formatCount, claimCount, Kbd, Ltr, Panel, useJobs, useStepRun } from "@shell";
-import { ASSIGNMENTS_KEY, DETAILS_TAB, CLAIMS_TAB } from "./assign.js";
+import { formatCount, claimCount, Kbd, Ltr, Panel } from "@shell";
+import { DETAILS_TAB, CLAIMS_TAB } from "./assign.js";
 import { Tabs } from "./bits.jsx";
 import { ClaimTable } from "./ClaimTable.jsx";
 
@@ -18,19 +18,6 @@ const LIST_TEXTS = {
   },
 };
 
-/** The step-7 run button (the frame confirms a paid run first). */
-export function RunAssignButton({ label = "Run the assignment step…" }) {
-  const run = useStepRun();
-  const { stepsByArtifact, runningByArtifact } = useJobs();
-  const step = stepsByArtifact[ASSIGNMENTS_KEY];
-  const running = runningByArtifact[ASSIGNMENTS_KEY];
-  return (
-    <button type="button" className="btn btn-sm" disabled={!step || Boolean(running)} onClick={() => run(step.key)}>
-      {running ? "The assignment step is running…" : label}
-    </button>
-  );
-}
-
 export function NotRunYet() {
   return (
     <div className="note note-info space-y-2">
@@ -39,7 +26,6 @@ export function NotRunYet() {
         <Ltr>python -m step_7_assign.run</Ltr>); then this is where you see and fix where every claim went, and how big
         every page is.
       </p>
-      <RunAssignButton />
     </div>
   );
 }

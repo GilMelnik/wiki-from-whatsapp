@@ -26,7 +26,7 @@ export { Dialog } from "./Dialog.jsx";
 export { useToast } from "./Toast.jsx";
 export { useBanner } from "./Banner.jsx";
 export { takeLinkParam, ToolLink } from "./navigation.jsx";
-export { JobLog, useStepRun } from "./JobControls.jsx";
+export { JobLog } from "./JobControls.jsx";
 export { ActionButton } from "./ActionButton.jsx";
 export { LastUpdateLine, UpdateBadges, UpdateFilter } from "./LastUpdate.jsx";
 export { Section } from "./Section.jsx";
