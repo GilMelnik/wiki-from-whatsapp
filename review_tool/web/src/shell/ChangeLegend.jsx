@@ -60,13 +60,13 @@ export function ChangeLegend({ toolId, counts, plainNote = "Plain text does not 
       key: "versionLeftOut",
       short: "a reviewer leaves out",
       sample: <Sample className={VERSION_DELETED_CLASS}>מילים</Sample>,
-      text: "Struck through in violet: words of the model's version that the reviewer's version leaves out.",
+      text: "Struck through in violet with a dashed line: words of the model's version that the reviewer's version leaves out.",
     },
     counts.versionKept > 0 && {
       key: "versionKept",
       short: "a reviewer keeps",
       sample: <Sample className={VERSION_KEPT_CLASS}>מילים</Sample>,
-      text: "Underlined in violet dots: words of the page that the model takes out and the reviewer's version keeps.",
+      text: "Underlined in violet with a wavy line: words of the page that the model takes out and the reviewer's version keeps.",
     },
   ].filter(Boolean);
   return (

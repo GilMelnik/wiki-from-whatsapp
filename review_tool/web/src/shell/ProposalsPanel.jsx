@@ -39,7 +39,7 @@ const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "R
  *  `looks`: how its changes are drawn (a reviewer's version draws what it puts in apart). */
 export function Passage({ passage, titles, marks, looks = CHANGE_LOOKS }) {
   return (
-    <div dir="rtl" lang="he" className="space-y-3 rounded border border-slate-200 p-2">
+    <div dir="rtl" lang="he" className="space-y-3 break-words rounded border border-slate-200 p-2">
       {/* Plain inline text, not a flex badge: inside a flex box Chrome does not mirror the
           "›" between the headings, and it would point back against the Hebrew. */}
       <p className="text-xs leading-6">

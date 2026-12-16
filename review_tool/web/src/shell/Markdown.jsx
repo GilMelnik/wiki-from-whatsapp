@@ -22,11 +22,16 @@ export const CHANGE_LOOKS = {
   removed: { text: DELETED_CLASS },
   added: { text: ADDED_CLASS },
   // A reviewer's version over the model's fix: what it changes in the model's version.
-  versionAdded: { text: VERSION_ADDED_CLASS },
+  // (a little apart from the words it replaces, which stand right before it)
+  versionAdded: { text: `${VERSION_ADDED_CLASS} ms-1` },
   modelLeftOut: { text: VERSION_DELETED_CLASS },
   pageLeftOut: { text: VERSION_DELETED_CLASS },
   kept: { text: VERSION_KEPT_CLASS },
 };
+
+// The changes that colour their words (a fix's and a version's): a link inside one keeps its
+// dotted underline and takes the change's colour, so it reads as part of the change.
+const WORD_CHANGES = new Set(["removed", "added", "versionAdded", "modelLeftOut", "pageLeftOut", "kept"]);
 
 // A reviewer's version of a fix drawn against the page alone (the model's own fix cannot be
 // drawn): everything it puts in in violet.
@@ -66,8 +71,9 @@ function Piece({ piece, marks }) {
     ) : null;
   }
   if (piece.type === "link") {
+    const coloured = piece.changes?.some((change) => WORD_CHANGES.has(change));
     return (
-      <span className="text-blue-700 underline decoration-dotted underline-offset-4" title={piece.target}>
+      <span className={`${coloured ? "" : "text-blue-700 "}underline decoration-dotted underline-offset-4`} title={piece.target}>
         {piece.text}
       </span>
     );
