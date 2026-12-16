@@ -32,8 +32,8 @@ letters (a word, with the geresh, gershayim, hyphen or apostrophe inside it) is 
 character is one, so no mark splits them; a line's heading, list or quote markers stay
 outside every mark. No confetti (``_word_pairs``): an unchanged run of at most
 ``review.outline.version_absorbed_words`` words between two changes counts as changed, and two
-stretches whose shared words are fewer than ``review.outline.version_least_shared`` of the
-shorter one's are not woven: the one leaves out whole, the other puts in whole.
+stretches whose shared words (before that) are fewer than ``review.outline.version_least_shared``
+of the shorter one's are not woven: the one leaves out whole, the other puts in whole.
 
 ``version_passages``: ``{passages, undrawn, against_model}``, the passages as
 ``fix_highlights.fix_passages`` gives them (``where`` read on P and R), ``undrawn`` the version's
@@ -123,7 +123,7 @@ def _word_pairs(ours: Sequence[str], theirs: Sequence[str]) -> list[tuple[int, i
     kept = [block for block in blocks
             if (block.a, block.b) == (0, 0) or (block.a + block.size, block.b + block.size) == end
             or _words(ours[block.a:block.a + block.size]) > ABSORBED]
-    shared = sum(_words(ours[block.a:block.a + block.size]) for block in kept)
+    shared = sum(_words(ours[block.a:block.a + block.size]) for block in blocks)
     if shared < LEAST_SHARED * min(_words(ours), _words(theirs)):
         return []
     return [(block.a + step, block.b + step) for block in kept for step in range(block.size)]

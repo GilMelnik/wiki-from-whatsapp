@@ -9,5 +9,5 @@
 export const ADDED_CLASS = "font-bold text-emerald-700 no-underline";
 export const DELETED_CLASS = "text-rose-700 line-through decoration-2";
 export const VERSION_ADDED_CLASS = "font-bold text-violet-700 underline decoration-violet-400 decoration-2 underline-offset-4";
-export const VERSION_DELETED_CLASS = "text-violet-700 line-through decoration-double decoration-violet-500";
+export const VERSION_DELETED_CLASS = "text-violet-700 line-through decoration-double decoration-violet-500 decoration-2";
 export const VERSION_KEPT_CLASS = "text-violet-700 underline decoration-dotted decoration-violet-500 decoration-2 underline-offset-4";
