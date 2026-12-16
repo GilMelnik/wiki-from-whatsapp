@@ -39,18 +39,21 @@ import { useResource } from "./useResource.js";
 const STATUS_BADGES = { proposed: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
 const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "Rejected" };
 
-/** One passage of a proposed fix (fixes.fixDrawing): where it stands, then its parts;
- *  `looks`: how its changes are drawn (a reviewer's version draws what it puts in apart). */
-export function Passage({ passage, titles, marks, looks = CHANGE_LOOKS }) {
+/** One passage of a proposed fix (fixes.fixDrawing): where it stands (not when the card above
+ *  names it already, `where={false}`), then its parts; `looks`: how its changes are drawn (a
+ *  reviewer's version draws what it puts in apart). */
+export function Passage({ passage, titles, marks, looks = CHANGE_LOOKS, where = true }) {
   return (
     <div dir="rtl" lang="he" className="space-y-3 break-words rounded border border-slate-200 p-2">
       {/* Plain inline text, not a flex badge: inside a flex box Chrome does not mirror the
           "›" between the headings, and it would point back against the Hebrew. */}
-      <p className="text-xs leading-6">
-        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600" title="Where on the page">
-          {passage.opening ? <bdi dir="ltr">{passage.where}</bdi> : passage.where}
-        </span>
-      </p>
+      {where && (
+        <p className="text-xs leading-6">
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600" title="Where on the page">
+            {passage.opening ? <bdi dir="ltr">{passage.where}</bdi> : passage.where}
+          </span>
+        </p>
+      )}
       {passage.parts.map((part, index) =>
         part.kind === CONTEXT ? (
           <Markdown key={index} text={part.text} titles={titles} marks={marks} className="text-slate-500" looks={looks} />
@@ -119,10 +122,16 @@ function NumbersWarning({ warning }) {
   );
 }
 
-/** A proposal's own heading above its chips (`kind.cardHeading`: {text, english}): a refined
- *  section's `##` heading in Hebrew, or a word in English ("Opening"). */
+/** A proposal's own heading above its chips (`kind.cardHeading`: {text, english, label}): a
+ *  refined section's `##` heading in Hebrew, or a word in English ("Opening"), under a small
+ *  line that names it as the server's words do ("Section 2"). */
 function CardHeading({ heading }) {
-  return heading.english ? <h3 className="text-base font-semibold">{heading.text}</h3> : <Bidi as="h3" className="text-base font-semibold">{heading.text}</Bidi>;
+  return (
+    <div>
+      {heading.label && <p className="text-xs text-slate-500">{heading.label}</p>}
+      {heading.english ? <h3 className="text-base font-semibold">{heading.text}</h3> : <Bidi as="h3" className="text-base font-semibold">{heading.text}</Bidi>}
+    </div>
+  );
 }
 
 // A proposal of the last update's asks (its `update`).
@@ -172,7 +181,7 @@ function FixCard({ fix, page, kind, selected, onSelect, busy, onDecide, send, ti
           </p>
         ))}
       {drawing.passages.map((passage, index) => (
-        <Passage key={index} passage={passage} titles={titles} marks={marks} />
+        <Passage key={index} passage={passage} titles={titles} marks={marks} where={!kind.cardHeading} />
       ))}
       {drawing.edits.map((edit, index) => (
         <ProposedEdit key={index} edit={edit} titles={titles} marks={marks} />

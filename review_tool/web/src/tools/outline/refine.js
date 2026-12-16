@@ -14,9 +14,11 @@ export const REFINE_NOUNS = { one: "section", many: "sections" };
 const ROW_TITLE = "Refined sections that wait for a decision";
 
 /** A refined section's heading on its card: its `##` heading in Hebrew, or "Opening" for the
- *  text before the first heading (section 0). */
+ *  text before the first heading (section 0), with its number as the server's problems name
+ *  it ("accept section 2 first"). */
 export function sectionHeading(fix) {
-  return fix.section === 0 || !fix.heading ? { text: "Opening", english: true } : { text: fix.heading, english: false };
+  const label = `Section ${fix.section}`;
+  return fix.section === 0 || !fix.heading ? { text: "Opening", english: true, label } : { text: fix.heading, english: false, label };
 }
 
 /** What the list says in one line when no page waits, else null. */

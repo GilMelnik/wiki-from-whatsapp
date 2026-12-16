@@ -44,8 +44,8 @@ const PAGE = {
 };
 
 test("a refined section's card is headed by its own heading, the opening in English", () => {
-  assert.deepEqual(sectionHeading(PAGE.fixes[0]), { text: "Opening", english: true });
-  assert.deepEqual(sectionHeading(PAGE.fixes[1]), { text: "חלק 1", english: false });
+  assert.deepEqual(sectionHeading(PAGE.fixes[0]), { text: "Opening", english: true, label: "Section 0" });
+  assert.deepEqual(sectionHeading(PAGE.fixes[1]), { text: "חלק 1", english: false, label: "Section 1" });
   assert.equal(REFINE_KIND.cardHeading, sectionHeading);
   assert.equal(FIXES_KIND.cardHeading, undefined);
 });
