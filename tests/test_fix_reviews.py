@@ -19,6 +19,8 @@ from page_engine.fixes.reviews_file import (
     shape_problems,
 )
 from page_engine.runs.fix_store import FixRefused, FixStore
+from review_tool.tools.outline.highlights import CHANGED, CLOSE, OPEN
+from review_tool.tools.outline.version_highlights import MODEL_LEFT_OUT, VERSION_ADDED
 from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, step_9_moves
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import Setup
@@ -164,6 +166,12 @@ def test_a_page_shows_each_fix_s_reviews_and_its_suggestions_checked(setup: Setu
     fits, misfit = shown[1]["suggestion"], shown[2]["suggestion"]
     assert fits["acceptable"] and fits["problem"] == "" and fits["passages"]
     assert not misfit["acceptable"] and "not in the page" in misfit["problem"]
+    # drawn over the model's fix: "קצר" is the model's word the version leaves out, "ארוך"
+    # the version's own
+    assert fits["against_model"] and misfit["against_model"]
+    [changed] = [part["text"] for part in fits["passages"][0]["parts"] if part["kind"] == CHANGED]
+    assert f"{OPEN}{MODEL_LEFT_OUT}קצר{CLOSE}{OPEN}{VERSION_ADDED}ארוך{CLOSE}" in changed
+    assert misfit["undrawn"] == [{"old": "טקסט שאינו בדף", "new": "חדש", "found": False}]
     assert second["reviews"] == {"shown": [], "stale": 1, "sound": False}
     listing = setup.get("/fixes")
     assert listing["pages"][0]["reviews"] == {"sound": 0, "suggestion": 1, "fault": 1,
@@ -212,6 +220,8 @@ def test_accept_this_version_from_the_outline(setup: Setup) -> None:
     assert answer["result"]["accepted"] == [FIRST]
     accepted = answer["page"]["fixes"][0]
     assert accepted[ACCEPTED_FROM] == ["reader-1", "reader-2"]
+    decided = accepted["reviews"]["shown"][1]["suggestion"]
+    assert decided["passages"] == [] and decided["against_model"] is False
     assert accepted[MODEL]["edits"] == [{"old": TOR, "new": SHORTER}]
     assert len(accepted["reviews"]["shown"]) == 3  # still the reviews of the model's fix
     undone = setup.post("/fixes/undo", {"id": 1})

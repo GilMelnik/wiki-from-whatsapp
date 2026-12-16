@@ -4,8 +4,8 @@
 // marks [^g-…] (shown small), the wiki's links [[page|text]] / [[label:id|text]] and markdown
 // links [text](url) (shown as their text). Anything else is plain text.
 //
-// A move preview (and a proposed fix) marks what it changes inside the text (the server's
-// review_tool/tools/outline/highlights.py): CHANGE_OPEN and a kind letter before a change,
+// A move preview (and a proposed fix, and a reviewer's version of one) marks what it changes
+// inside the text (the server's review_tool/tools/outline/highlights.py): CHANGE_OPEN and a kind letter before a change,
 // CHANGE_CLOSE after it, nested at most once (a reference mark that goes, inside a sentence that
 // loses it). Every inline piece carries the kinds of the changes it is inside (`changes`), and a
 // "label" piece follows the end of each change that is named in words (`LABELLED`).
@@ -16,9 +16,23 @@ const QUOTE = /^[ \t]*>[ \t]?(.*)$/;
 const FENCE = /^ {0,3}(```|~~~)/;
 export const CHANGE_OPEN = "\uE000";
 export const CHANGE_CLOSE = "\uE001";
-// The kinds, by the letter the server writes: a move's, and a proposed fix's (the text it
-// takes out, the text it puts in).
-export const CHANGES = { L: "loses", B: "bare", G: "gone", U: "unlinked", R: "removed", A: "added" };
+// The kinds, by the letter the server writes: a move's; a proposed fix's (the text it takes
+// out, the text it puts in); and, in a reviewer's version drawn over the model's fix
+// (review_tool/tools/outline/version_highlights.py), what the version changes in the model's
+// version: what only it puts in, the model's words it leaves out, the page's words only it
+// takes out, the page's words the model takes out and it keeps.
+export const CHANGES = {
+  L: "loses",
+  B: "bare",
+  G: "gone",
+  U: "unlinked",
+  R: "removed",
+  A: "added",
+  V: "versionAdded",
+  O: "modelLeftOut",
+  D: "pageLeftOut",
+  K: "kept",
+};
 const LABELLED = new Set(["loses", "bare", "unlinked"]);
 const CHANGE_TOKEN = /\uE000([A-Z])|\uE001/g;
 const INLINE = /\[\^([^\]\s]+)\]|\[\[(label:)?([\w\-./]+)(?:\|([^\]\n]*))?\]\]|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*|\*([^*\n]+)\*/g;

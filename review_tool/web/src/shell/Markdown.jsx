@@ -1,4 +1,4 @@
-import { ADDED_CLASS, DELETED_CLASS, VERSION_ADDED_CLASS } from "./changeClasses.js";
+import { ADDED_CLASS, DELETED_CLASS, VERSION_ADDED_CLASS, VERSION_DELETED_CLASS, VERSION_KEPT_CLASS } from "./changeClasses.js";
 import { blocks, inline } from "./markdown.js";
 
 // A written page's text, read comfortably on a phone: Hebrew, right to left, a large font with
@@ -6,7 +6,10 @@ import { blocks, inline } from "./markdown.js";
 // In a move preview, the changes the server marked are drawn in place, each with a colour AND a
 // word or a strike-through (never colour alone): a sentence that loses a reference mark, one
 // left with none (stronger: it needs a hand edit), the mark that goes, a link that becomes
-// plain text; in a proposed fix, the words it takes out and the words it puts in.
+// plain text; in a proposed fix, the words it takes out and the words it puts in; in a
+// reviewer's version drawn over the model's fix, also what it changes in the model's version.
+// A reference mark inside a change shows as "ref" even when the marks are hidden, so a change
+// that only puts in, takes out or moves a mark is still seen.
 
 const HEADING_SIZES = { 1: "text-xl", 2: "text-lg", 3: "text-base", 4: "text-base", 5: "text-sm", 6: "text-sm" };
 
@@ -18,9 +21,20 @@ export const CHANGE_LOOKS = {
   // A proposed fix: what it takes out and what it puts in (struck / bold: never colour alone).
   removed: { text: DELETED_CLASS },
   added: { text: ADDED_CLASS },
+  // A reviewer's version over the model's fix: what it changes in the model's version.
+  // (a little apart from the words it replaces, which stand right before it)
+  versionAdded: { text: `${VERSION_ADDED_CLASS} ms-1` },
+  modelLeftOut: { text: VERSION_DELETED_CLASS },
+  pageLeftOut: { text: VERSION_DELETED_CLASS },
+  kept: { text: VERSION_KEPT_CLASS },
 };
 
-// A reviewer's version of a fix: what it puts in, apart from the model's.
+// The changes that colour their words (a fix's and a version's): a link inside one keeps its
+// dotted underline and takes the change's colour, so it reads as part of the change.
+const WORD_CHANGES = new Set(["removed", "added", "versionAdded", "modelLeftOut", "pageLeftOut", "kept"]);
+
+// A reviewer's version of a fix drawn against the page alone (the model's own fix cannot be
+// drawn): everything it puts in in violet.
 export const VERSION_LOOKS = { ...CHANGE_LOOKS, added: { text: VERSION_ADDED_CLASS } };
 
 /** The word that names a change, as a small badge (English, left to right). */
@@ -43,6 +57,13 @@ function Piece({ piece, marks }) {
         </sup>
       );
     }
+    if (piece.changes?.length) {
+      return (
+        <sup dir="ltr" className="mx-0.5 font-sans text-[11px]" title={piece.id}>
+          ref
+        </sup>
+      );
+    }
     return marks ? (
       <sup className="mx-px font-sans text-[10px] text-slate-400" title={piece.id}>
         •
@@ -50,8 +71,9 @@ function Piece({ piece, marks }) {
     ) : null;
   }
   if (piece.type === "link") {
+    const coloured = piece.changes?.some((change) => WORD_CHANGES.has(change));
     return (
-      <span className="text-blue-700 underline decoration-dotted underline-offset-4" title={piece.target}>
+      <span className={`${coloured ? "" : "text-blue-700 "}underline decoration-dotted underline-offset-4`} title={piece.target}>
         {piece.text}
       </span>
     );

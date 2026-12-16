@@ -32,11 +32,11 @@ from review_tool.tools.outline.highlights import (
     REMOVED,
     SAME,
     UNLINKED,
-    fix_passages,
     marked_sentence,
     plain,
     wrapped,
 )
+from review_tool.tools.outline.fix_highlights import fix_passages
 from tests.pages_fixtures import IDS
 from tests.test_outline_paragraphs import PRICES, RUN, _move
 from tests.test_outline_tool import CHOICE, Setup, _move as _section_move

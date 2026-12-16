@@ -31,8 +31,9 @@ export function shownParts(parts = []) {
   return shown.map((item) => (item.kind === "fold" ? { ...item, headings: item.parts.flatMap((part) => headingsOf(part.text)) } : item));
 }
 
-/** How many changes of the kind `letter` (CHANGES) the parts mark. */
-function countMarked(parts, letter) {
+/** How many changes of `kind` (a kind of CHANGES, by name) the parts mark. */
+export function markCount(parts, kind) {
+  const letter = Object.keys(CHANGES).find((key) => CHANGES[key] === kind);
   return parts.reduce((sum, part) => sum + part.text.split(`${CHANGE_OPEN}${letter}`).length - 1, 0);
 }
 
@@ -43,14 +44,13 @@ function countMarked(parts, letter) {
  */
 export function legendCounts(highlights) {
   const parts = Object.values(highlights ?? {}).flat();
-  const letter = (kind) => Object.keys(CHANGES).find((key) => CHANGES[key] === kind);
   return {
     leaves: parts.filter((part) => part.kind === LEAVES).length,
     arrives: parts.filter((part) => part.kind === ARRIVES).length,
-    loses: countMarked(parts, letter("loses")),
-    bare: countMarked(parts, letter("bare")),
-    unlinked: countMarked(parts, letter("unlinked")),
-    removed: countMarked(parts, letter("removed")),
-    added: countMarked(parts, letter("added")),
+    loses: markCount(parts, "loses"),
+    bare: markCount(parts, "bare"),
+    unlinked: markCount(parts, "unlinked"),
+    removed: markCount(parts, "removed"),
+    added: markCount(parts, "added"),
   };
 }

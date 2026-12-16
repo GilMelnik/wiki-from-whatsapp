@@ -9,7 +9,7 @@ overlap (``touches``). Edits are applied in one of two ways:
   edits' spans are compared there (``touching``) and the edits are made together, from the
   last to the first (``spliced``, whose ``join`` may close up where a deletion was made). The
   fixes (``page_engine.fixes.fix``) are applied so, and the Outline tool draws a fix by the
-  same answer (``review_tool.tools.outline.highlights``);
+  same answer (``review_tool.tools.outline.fix_highlights``);
 - one after another (``RunningBody``): each ``old`` is looked up in the body as the edits
   before it left it, and the spans of the replacements made so far are kept where they now
   stand. The second ask (``step_8_write_pages.second_ask``) applies its edits so, and step 10

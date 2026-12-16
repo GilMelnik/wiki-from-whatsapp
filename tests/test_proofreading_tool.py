@@ -21,11 +21,10 @@ from review_tool.tools.outline.highlights import (
     CHANGED,
     CLOSE,
     CONTEXT,
-    CUT,
     OPEN,
     REMOVED,
-    fix_passages,
 )
+from review_tool.tools.outline.fix_highlights import CUT, fix_passages
 from review_tool.tools.outline.tool import OutlineTool
 from review_tool.tools.proofreading.tool import ProofreadingTool
 from step_10_proofread.run import run

@@ -504,7 +504,9 @@
       "max_form_bytes": 4096
     },
     "outline": {
-      "sound_needs_reviews": 2
+      "sound_needs_reviews": 2,
+      "version_absorbed_words": 2,
+      "version_least_shared": 0.5
     },
     "jobs": {
       "log_lines": 500,

@@ -17,7 +17,7 @@
 
 import { formatCount } from "./format.js";
 import { countText } from "./planText.js";
-import { legendCounts } from "./changes.js";
+import { legendCounts, markCount } from "./changes.js";
 
 export const PROPOSED = "proposed";
 export const ACCEPT = "accept";
@@ -186,18 +186,28 @@ export function fixDrawing(fix) {
 
 /** The legend's counts of a page's proposals: the marks of their changed paragraphs
  *  (changes.legendCounts), the text taken out and put in by each edit shown as old and new,
- *  and what the reviewers' versions of a fix put in (`versionAdded`; GET /fixes/page `reviews`). */
+ *  and those of the reviewers' versions of a fix (GET /fixes/page `reviews`): a version drawn
+ *  over the model's fix (`against_model`) counts what only it puts in (`versionAdded`), what it
+ *  leaves out of the model's version (`versionLeftOut`) and what of the page it keeps that the
+ *  model takes out (`versionKept`), and is counted in `versionsOverModel`; one drawn against the
+ *  page alone counts all it puts in as `versionAdded`. */
 export function fixLegendCounts(page) {
   const drawn = (page?.fixes ?? []).map(fixDrawing);
   const changed = (drawings) => drawings.flatMap((drawing) => drawing.passages.flatMap((passage) => passage.parts.filter((part) => part.kind === CHANGED)));
   const counts = legendCounts({ fixes: changed(drawn) });
-  const versions = (page?.fixes ?? []).flatMap((fix) => (fix.reviews?.shown ?? []).filter((review) => review.suggestion).map((review) => fixDrawing({ ...review.suggestion, status: fix.status })));
+  const versions = (page?.fixes ?? []).flatMap((fix) => (fix.reviews?.shown ?? []).filter((review) => review.suggestion).map((review) => ({ ...review.suggestion, status: fix.status })));
+  const over = versions.filter((version) => version.against_model === true);
+  const overParts = changed(over.map(fixDrawing));
+  const aloneParts = changed(versions.filter((version) => version.against_model !== true).map(fixDrawing));
   const edits = drawn.flatMap((drawing) => drawing.edits);
   return {
     ...counts,
     removed: counts.removed + edits.filter((edit) => edit.old).length,
     added: counts.added + edits.filter((edit) => edit.new).length,
-    versionAdded: legendCounts({ versions: changed(versions) }).added,
+    versionAdded: markCount(aloneParts, "added") + markCount(overParts, "versionAdded"),
+    versionLeftOut: markCount(overParts, "modelLeftOut") + markCount(overParts, "pageLeftOut"),
+    versionKept: markCount(overParts, "kept"),
+    versionsOverModel: over.filter((version) => fixDrawing(version).passages.length > 0).length,
   };
 }
 

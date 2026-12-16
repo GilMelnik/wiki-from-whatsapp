@@ -63,6 +63,9 @@ body {
   .badge-emerald {
     @apply bg-emerald-100 text-emerald-700;
   }
+  .badge-violet {
+    @apply bg-violet-100 text-violet-800;
+  }
 
   /* A standing remark inside a panel: <p className="note note-warning">. */
   .note {

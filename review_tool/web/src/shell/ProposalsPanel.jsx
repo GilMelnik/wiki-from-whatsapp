@@ -39,7 +39,7 @@ const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "R
  *  `looks`: how its changes are drawn (a reviewer's version draws what it puts in apart). */
 export function Passage({ passage, titles, marks, looks = CHANGE_LOOKS }) {
   return (
-    <div dir="rtl" lang="he" className="space-y-3 rounded border border-slate-200 p-2">
+    <div dir="rtl" lang="he" className="space-y-3 break-words rounded border border-slate-200 p-2">
       {/* Plain inline text, not a flex badge: inside a flex box Chrome does not mirror the
           "›" between the headings, and it would point back against the Hebrew. */}
       <p className="text-xs leading-6">
@@ -93,6 +93,34 @@ function CodeNote({ code }) {
   );
 }
 
+/** One line of a fix's claim accounting (proposals.accountingLines), in words. */
+export function AccountingLine({ line }) {
+  if (line.kind === "join") {
+    return (
+      <>
+        Claim <Ltr className="font-mono">{line.claim}</Ltr> joins the point of <Ltr className="font-mono">{line.to}</Ltr>
+      </>
+    );
+  }
+  if (line.kind === "point") {
+    return (
+      <>
+        New point ({line.pointKind}): <Bidi className="text-sm text-slate-800">{line.statement}</Bidi> · claims{" "}
+        {line.claims.map((claim) => (
+          <Ltr key={claim} className="me-1 font-mono">
+            {claim}
+          </Ltr>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      Claim <Ltr className="font-mono">{line.claim}</Ltr> is left out: {line.reason}
+    </>
+  );
+}
+
 export function Accounting({ fix }) {
   const lines = accountingLines(fix);
   if (!lines.length) return null;
@@ -100,26 +128,7 @@ export function Accounting({ fix }) {
     <ul className="space-y-1 text-xs text-slate-600">
       {lines.map((line, index) => (
         <li key={index}>
-          {line.kind === "join" && (
-            <>
-              Claim <Ltr className="font-mono">{line.claim}</Ltr> joins the point of <Ltr className="font-mono">{line.to}</Ltr>
-            </>
-          )}
-          {line.kind === "point" && (
-            <>
-              New point ({line.pointKind}): <Bidi className="text-sm text-slate-800">{line.statement}</Bidi> · claims{" "}
-              {line.claims.map((claim) => (
-                <Ltr key={claim} className="me-1 font-mono">
-                  {claim}
-                </Ltr>
-              ))}
-            </>
-          )}
-          {line.kind === "left_out" && (
-            <>
-              Claim <Ltr className="font-mono">{line.claim}</Ltr> is left out: {line.reason}
-            </>
-          )}
+          <AccountingLine line={line} />
         </li>
       ))}
     </ul>
