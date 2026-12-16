@@ -506,7 +506,8 @@
     "outline": {
       "sound_needs_reviews": 2,
       "absorbed_words": 2,
-      "least_shared": 0.5
+      "least_shared": 0.5,
+      "word_prefixes": "ובכלמשה"
     },
     "jobs": {
       "log_lines": 500,

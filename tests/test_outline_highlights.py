@@ -232,21 +232,21 @@ def test_an_item_added_to_and_taken_from_a_list_and_a_list_as_context() -> None:
 def test_one_edit_that_spans_two_paragraphs() -> None:
     assert _drawn([(f"{FIRST}\n\n{SECOND}", f"{FIRST} עוד.\n\nפסקה שנייה ושונה.")]) == [(SECTION, [
         (CONTEXT, "פתיח שני של הדף.\n\n## סעיף [[costs|עלויות]]"),
-        (CHANGED, f"{FIRST}[+ עוד.]\n\nפסקה שנייה [-בסעיף.][+ושונה.]"),
+        (CHANGED, f"{FIRST}[+ עוד.]\n\nפסקה שנייה [-בסעיף][+ושונה]."),
         (CONTEXT, f"### תת סעיף\n\n{LIST}")])]
     joined = _drawn([(f"מילים.[^g-00000001]\n\n{SECOND}", "מילים.[^g-00000001] ועוד.")])
-    # two paragraphs become one: they go whole, the new one comes whole
-    assert joined[0][1][1] == (CHANGED, f"[-{FIRST}]\n\n[-{SECOND}]\n[+{FIRST} ועוד.]")
+    # two paragraphs become one: the first takes the words that come, the second goes whole
+    assert joined[0][1][1] == (CHANGED, f"{FIRST}[+ ועוד.]\n\n[-{SECOND}]")
 
 
 def test_the_first_and_the_last_paragraph_and_the_opening() -> None:
     assert _drawn([("פתיח ראשון", "פתיח ראשי")]) == [([], [
         (CHANGED, "פתיח [-ראשון][+ראשי] של הדף."), (CONTEXT, "פתיח שני של הדף.")])]
     assert _drawn([("פסקה אחרונה של הדף.", "סוף.")]) == [(["סעיף אחרון"], [
-        (CONTEXT, "פסקה אחרונה ראשונה."), (CHANGED, "[-פסקה אחרונה של הדף.][+סוף.]")])]
+        (CONTEXT, "פסקה אחרונה ראשונה."), (CHANGED, "[-פסקה אחרונה של הדף][+סוף].")])]
     # a change under a heading at the page's start: the heading is its only context
     assert _drawn([("טקסט.", "טקסט אחר.")], "## כותרת\n\nטקסט.\n") == [(["כותרת"], [
-        (CONTEXT, "## כותרת"), (CHANGED, "[-טקסט.][+טקסט אחר.]")])]
+        (CONTEXT, "## כותרת"), (CHANGED, "טקסט[+ אחר].")])]
 
 
 def test_a_new_section_stands_where_the_section_before_it_ends() -> None:
@@ -258,7 +258,7 @@ def test_a_new_section_stands_where_the_section_before_it_ends() -> None:
 def test_edits_close_together_are_one_passage_and_far_apart_two_in_page_order() -> None:
     same = _drawn([("כמה", "מעט"), ("בסעיף עם", "בסעיף, עם")])
     assert len(same) == 1 and same[0][1][1] == (
-        CHANGED, "פסקה ראשונה [-בסעיף][+בסעיף,] עם [-כמה][+מעט] מילים.[^g-00000001]")
+        CHANGED, "פסקה ראשונה בסעיף[+,] עם [-כמה][+מעט] מילים.[^g-00000001]")
     neighbours = _drawn([(SECOND, "פסקה שנייה."), ("כמה", "מעט")])
     assert [kind for kind, _ in neighbours[0][1]] == [CONTEXT, CHANGED, CONTEXT]
     assert len(neighbours) == 1 and "\n\n" in neighbours[0][1][1][1]
@@ -291,8 +291,8 @@ def test_two_edits_on_one_line_one_breaking_it_are_drawn_together_as_the_fix_app
     for edits in ([("כמה", "מעט"), NEW_PARAGRAPH], [NEW_PARAGRAPH, ("כמה", "מעט")]):
         assert _drawn(edits) == [(SECTION, [
             (CONTEXT, "פתיח שני של הדף.\n\n## סעיף [[costs|עלויות]]"),
-            (CHANGED, "[-פסקה ראשונה בסעיף עם כמה מילים.[^g-00000001]]\n"
-                      "[+פסקה ראשונה בסעיף עם מעט מילים.[^g-00000001]]\n\n[+פסקה חדשה.]"),
+            (CHANGED, "פסקה ראשונה בסעיף עם [-כמה][+מעט] מילים.[^g-00000001]\n\n"
+                      "[+פסקה חדשה.]"),
             (CONTEXT, SECOND)])]
 
 

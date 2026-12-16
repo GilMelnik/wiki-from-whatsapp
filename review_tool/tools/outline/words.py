@@ -5,7 +5,10 @@ change of a proposal (``fix_highlights.marked_edit``) and a reviewer's version o
 UNITS (``tokens``): a reference mark, a wiki link, a markdown link, a bold or an italic pair is
 one unit, a run of spaces is one, a run of letters (a word, with the geresh, gershayim, hyphen
 or apostrophe inside it) is one, any other character is one. A drawing puts its marks only
-between units, so no mark splits them.
+between units, so no mark splits them; the one cut it may make inside a word is after the
+Hebrew prefix letters a word gains or loses (``prefixed``: ``review.outline.word_prefixes``, the
+letters that stand for a word of their own, as "and", "the" or "in"), so a word that only gains
+one shows only that letter as put in.
 
 NO CONFETTI (``word_pairs``): of two stretches of units, the runs they share are kept apart only
 when they hold more than ``review.outline.absorbed_words`` words (a shared run at either end of
@@ -31,6 +34,7 @@ from utils.config import section
 _OUTLINE = section("review")["outline"]
 ABSORBED = int(_OUTLINE["absorbed_words"])
 LEAST_SHARED = float(_OUTLINE["least_shared"])
+PREFIXES = frozenset(_OUTLINE["word_prefixes"])
 
 _LETTERS = r"[\w֑-ׇ]+"  # with Hebrew points and the maqaf
 _TOKEN = re.compile(r"\[\^[^\]\s]+\]|\[\[[^\]\n]*\]\]|\[[^\]\n]+\]\([^)\s]+\)|\*\*.+?\*\*"
@@ -40,6 +44,13 @@ _TOKEN = re.compile(r"\[\^[^\]\s]+\]|\[\[[^\]\n]*\]\]|\[[^\]\n]+\]\([^)\s]+\)|\*
 def tokens(text: str) -> list[str]:
     """``text`` as units (see the module docstring); joined, they are ``text``."""
     return _TOKEN.findall(text)
+
+
+def prefixed(word: str, longer: str) -> bool:
+    """Whether ``longer`` is the word ``word`` with Hebrew prefix letters before it."""
+    gained = longer[:len(longer) - len(word)]
+    return (bool(gained) and len(word) > 1 and longer.endswith(word) and word[:1].isalpha()
+            and all(letter in PREFIXES for letter in gained))
 
 
 def _words(units: Sequence[str]) -> int:
