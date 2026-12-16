@@ -32,7 +32,7 @@ from page_engine.model.names_in_text import link_text
 from page_engine.runs.fix_store import page_digest
 from page_engine.runs.language_store import page_and_context
 from review_tool.tools.outline.fixes import fixes_list, page_titles, shown_accept
-from review_tool.tools.outline.highlights import fix_passages
+from review_tool.tools.outline.fix_highlights import fix_passages
 from review_tool.tools.outline.view import OutlineView
 
 
