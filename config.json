@@ -414,7 +414,7 @@
     "max_output_tokens": 64000,
     "resend_new_share": 0.2,
     "target_share": 0.66,
-    "estimate": {"chars_per_token": 1.7, "output_tokens_per_call": {"low": 15000, "high": 35000}}
+    "estimate": {"chars_per_token": 1.7, "output_tokens_per_call": {"low": 35000, "high": 55000}}
   },
   "proofread": {
     "enabled": true,
