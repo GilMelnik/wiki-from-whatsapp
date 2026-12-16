@@ -22,6 +22,7 @@ STEP_6 = "step_6_plan"
 STEP_7 = "step_7_assign"
 STEP_8 = "step_8_write_pages"
 STEP_9 = "step_9_review"
+STEP_10 = "step_10_refine"
 STEP_11 = "step_11_proofread"
 STEP_12 = "step_12_site"
 UPDATE_RUN = "update_run"
@@ -79,6 +80,12 @@ WIKI_PAGES = Artifact(
 # The placement check's record: the claims it has seen and every finding of every run
 # (``step_9_review.run``; no edited copy: the owner acts on the findings in the Outline tool).
 PLACEMENT_PATH = step_path(STEP_9, "placement.json")
+# What step 10's refining runs read and sent (``step_10_refine.run``; the proposals are in the
+# fixes file, the text in the pages).
+REFINE_RECORD = step_path(STEP_10, "refine.json")
+# What the orchestrator and readers say of each refined section before the owner decides it
+# (``page_engine.fixes.reviews_file``, ``"kind": "refine"``); private.
+REFINE_REVIEWS_PATH = step_path(STEP_10, "refine_reviews.json")
 # What the last proofreading pass did (``step_11_proofread.run``; the text is in the pages).
 PROOFREAD_RECORD = step_path(STEP_11, "proofread.json")
 

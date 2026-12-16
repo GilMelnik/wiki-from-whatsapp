@@ -13,6 +13,7 @@
       "review": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "propose": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "low"},
       "update": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
+      "refine": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "proofread": {"provider": "anthropic", "model": "claude-fable-5-2", "thinking_param": "high"},
       "entity_judge": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
       "same_complaint": {"provider": "anthropic", "model": "claude-opus-5-5", "thinking_param": "high"},
@@ -407,6 +408,13 @@
       "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
       "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"
     ]
+  },
+  "refine": {
+    "stage": "refine",
+    "max_output_tokens": 64000,
+    "resend_new_share": 0.2,
+    "target_share": 0.66,
+    "estimate": {"chars_per_token": 1.7, "output_tokens_per_call": {"low": 15000, "high": 35000}}
   },
   "proofread": {
     "enabled": true,
@@ -880,6 +888,7 @@
       "withheld": "the lone complaints the same-complaint check released (mark any of them \"keep withheld\") and the ones the update withheld again (in the Withheld tab tick \"Changed by the last update\"; \"Still withheld\" also finds a claim by its short id)",
       "page_fixes": "the fixes step 8 proposed for the pages whose claims changed (accept or reject each one in the Outline's Fixes list; nothing reaches a page until you accept it; tick \"Changed by the last update\" to see this update's fixes, decided ones too)",
       "section_suggestions": "the placement check's findings (move each section or paragraph that belongs on another page, or dismiss it; step 9 then asks the pages a move touched for fixes) and the fixes step 9 proposed for the pages your moves touched (accept or reject each one in the Outline's Fixes list; tick \"Changed by the last update\" to see this update's suggestions, pages and fixes)",
+      "refine": "the refined sections step 10 proposed (each section the model shortened is a proposal with its checks and warnings, its readers' reviews and their versions; accept, reject or accept a reader's version; the run changes no text, and nothing reaches a page until you accept a section)",
       "proofread": "the language edits step 11 proposed (in the Proofreading tab: accept a page's mistakes at once after a skim, decide each rewording or reject the page's rewordings at once; the run changes no text, and nothing reaches a page until you accept an edit; tick \"Changed by the last update\" to see the pages and edits of this update, decided ones too)"
     },
     "waiting_hints": {
