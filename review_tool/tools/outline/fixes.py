@@ -23,7 +23,7 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
   only rejected fixes tell is left off the page: the screen warns before a reject). A proposed fix is checked on the page as it is now (``fix.checked``, after
   what needs no model, ``fix.base_page``): ``acceptable`` and, when not, ``problem`` (why);
   a decided fix is neither. A proposed fix's edits where they stand on that page
-  (``highlights.fix_passages``): ``passages`` (``[{where, parts: [{kind: changed | context,
+  (``fix_highlights.fix_passages``): ``passages`` (``[{where, parts: [{kind: changed | context,
   text}]}]``, in page order: the paragraphs an edit touches in full, with the nearest
   unchanged paragraph and the headings before and after, edits close together in one
   passage; ``where``: the headings it stands under, ``[]`` the opening) and ``undrawn``
@@ -56,7 +56,9 @@ from page_engine.model.text import current_text
 from page_engine.runs.fix_store import page_digest
 from page_engine.runs.planner import Job
 from review_tool.tools.outline.fix_highlights import fix_passages
+from review_tool.tools.outline.version_highlights import version_passages
 from review_tool.tools.outline.view import OutlineView
+from utils.wiki_links import WikiLink
 
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
 # How many proposals of the listing are of the last update's asks.
@@ -114,16 +116,25 @@ def page_base(view: OutlineView, page_id: str) -> tuple[Job | None, PageParts | 
 
 
 def checked_here(view: OutlineView, job: Job | None, base: PageParts | None,
-                 fix: Mapping[str, Any]) -> dict[str, Any]:
+                 fix: Mapping[str, Any], over: Mapping[str, Any] | None = None
+                 ) -> dict[str, Any]:
     """A proposed fix checked on the page as it is now (``page_base``): ``acceptable``,
-    ``problem`` and its edits where they stand (``passages``, ``undrawn``)."""
+    ``problem`` and its edits where they stand (``passages``, ``undrawn``); ``over``: the
+    model's fix that ``fix``, a reviewer's version of it, is drawn over
+    (``version_highlights.version_passages``, which adds ``against_model``)."""
     if base is None:
         return {"acceptable": False, "passages": [], "undrawn": [],
+                **({} if over is None else {"against_model": False}),
                 "problem": ("The page has no claims now." if job is None else
                             "Step 8 is to write the page in full: its fixes no longer apply.")}
     result = checked(base, fix, job.context, view.plan)
-    return {"acceptable": result.acceptable, "problem": result.problem,
-            **fix_passages(base.body, fix["edits"], lambda link: link_text(link, view.plan))}
+
+    def visible(link: WikiLink) -> str | None:
+        return link_text(link, view.plan)
+
+    drawn = (fix_passages(base.body, fix["edits"], visible) if over is None
+             else version_passages(base.body, over["edits"], fix["edits"], visible))
+    return {"acceptable": result.acceptable, "problem": result.problem, **drawn}
 
 
 def fixes_page(view: OutlineView, page_id: str) -> dict[str, Any]:

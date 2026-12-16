@@ -15,8 +15,12 @@ right shape shows no review and says why (``reviews_problem``). On top of
 - a page: ``sound_needs`` and ``reviews_problem``, and per fix ``reviews: {shown: [{by, verdict,
   note, suggestion}], stale, sound}`` (``stale``: how many are for an earlier version of the fix,
   not shown; ``sound`` for the reviews). For a proposed fix each suggestion is checked as an
-  accept checks a fix, with its edits drawn where they stand (``fixes.checked_here``:
-  ``acceptable``, ``problem``, ``passages``, ``undrawn``); a decided fix's are not. A fix
+  accept checks a fix, with its edits drawn where they stand OVER THE MODEL'S FIX
+  (``fixes.checked_here``: ``acceptable``, ``problem``, ``passages``, ``undrawn``,
+  ``against_model``; ``version_highlights``: the model's change in its own kinds, what the
+  version changes in the model's version in four more; ``against_model: false`` when the
+  model's fix cannot be drawn whole on the page, and the version is drawn against the page
+  alone); a decided fix's are not (``against_model: false``, no passages). A fix
   accepted in a reviewer's version holds the model's own fields in ``model`` and who proposed
   the version in ``accepted_from`` (``fixes_file``).
 
@@ -63,7 +67,8 @@ from review_tool.tools.outline.view import OutlineView
 from utils.config import section
 
 SOUND_NEEDS = int(section("review")["outline"]["sound_needs_reviews"])
-UNCHECKED = {"acceptable": False, "problem": "", "passages": [], "undrawn": []}
+UNCHECKED = {"acceptable": False, "problem": "", "passages": [], "undrawn": [],
+             "against_model": False}
 
 
 class VersionBody(BaseModel):
@@ -122,8 +127,8 @@ class FixReviewScreens:
         for review in found.reviews:
             suggestion = review["suggestion"]
             if suggestion is not None:
-                here = (checked_here(view, job, base, in_version(fix, suggestion)) if proposed
-                        else UNCHECKED)
+                here = (checked_here(view, job, base, in_version(fix, suggestion), fix)
+                        if proposed else UNCHECKED)
                 suggestion = {**suggestion, **here}
             reviews.append({**review, "suggestion": suggestion})
         return {"shown": reviews, "stale": found.stale, "sound": found.sound(self.needs)}
