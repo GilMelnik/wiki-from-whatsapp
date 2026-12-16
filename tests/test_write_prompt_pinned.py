@@ -8,6 +8,9 @@ fingerprints below were taken before task 98 changed the update call.
 The system prompt's fingerprint was retaken once, on 2026-12-14, on the owner's word
 (OWNER-REQUESTS 170): one sentence added to rule 5 (a caution names the time the information
 is from, never its age). ``pages.prompt_version`` stays 8, so no page is written again.
+It was retaken again on 2026-12-16, on the owner's word (OWNER-REQUESTS 181): rule 5 tells no
+older figure of the same thing (the claim that only gives it is left out as ``trivial``), and
+figures that may be of different things all stay. ``pages.prompt_version`` stays 8 again.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from tests.pages_fixtures import PagesWorkspace
 from utils.config import LLM_CONFIG
 from utils.llm_client import _flatten
 
-WRITE_SYSTEM_SHA256 = "ea9029106722fecabef1d10e8d798f525052e079fcf61b0ab34551cbaf0027f9"
+WRITE_SYSTEM_SHA256 = "524590b745cdf1fb00ffc7d2cf3dcc44fb964ae901a62077679f04c6b5de6fcc"
 WRITE_SCHEMA_SHA256 = "8a402645954738cb69ad49e3c174a08d958cd91bba363fe51caad7a56283c92d"
 OPUS_WRITER = "31bc417874972d281acbb1b81de5e49b4c243870"
 WRITE_USER_SHA256 = "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d"
