@@ -208,7 +208,8 @@ def test_the_warnings_of_a_run(ws: RefineWorkspace) -> None:
         s2=s2.replace(told(C), "")))
     first, second = ws.proposals()
     assert "«054-1234567»" in first["warnings"][0]
-    assert "It has 2 sentences without a reference mark; the section has 0 now." in first["warnings"]
+    assert ("These sentences are new and carry no reference mark: "
+            "«משפט בלי סימון.»; «ועוד משפט ארוך בלי סימון בכלל …»." in first["warnings"])
     assert any(warning.startswith("It is longer than the section now") for warning in
                first["warnings"])
     # claim 8 has no mark once both sections are applied, and the model does not leave it out
@@ -217,6 +218,28 @@ def test_the_warnings_of_a_run(ws: RefineWorkspace) -> None:
     assert unlisted in first["warnings"] and unlisted in second["warnings"]
     # the link sentence stays in section 2: no warning for its link targets
     assert not any("«costs»" in warning for warning in second["warnings"])
+
+
+def test_the_warning_names_each_new_sentence_without_a_mark(ws: RefineWorkspace) -> None:
+    """A sentence split in two whose first half lost its mark is named; a sentence without a
+    mark kept word for word, one that gained a mark, a pointer and a line that opens a list
+    are not."""
+    payload = ws.pages()
+    page = payload["pages"]["agencies"]
+    page["body_md"] = page["body_md"].replace(
+        repeated(C), f"{repeated(C)} משפט ישן בלי סימון. משפט שנשאר בלי סימון.")
+    ws.write_edited(payload)
+    s1 = units(ws.page()["body_md"])[1].text
+    first_of_a = f"הטענה {A} מספרת על הניסיון הראשון.[^{A}]"
+    new = (s1.replace(first_of_a, f"הטענה {A} מספרת על הניסיון. הוא היה הראשון.[^{A}]")
+             .replace("משפט ישן בלי סימון.", f"משפט ישן עם סימון.[^{A}]")
+           + "\nעוד על כך בדף [[costs|דף אחר]].\n\nיש כאן שני דברים:\n\n"
+           + f"- הדבר הראשון.[^{A}]\n- הדבר השני.[^{B}]")
+    ws.refine(only_agencies(s1=new))
+    [proposal] = ws.proposals()
+    named = [warning for warning in proposal["warnings"] if "no reference mark" in warning]
+    assert named == ["These sentences are new and carry no reference mark: "
+                     f"«הטענה {A} מספרת על הניסיון.»."]
 
 
 def test_a_lost_link_is_a_warning(ws: RefineWorkspace) -> None:

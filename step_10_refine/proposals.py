@@ -11,7 +11,10 @@ applied) and ``warnings``: short English lines for the owner, when
 
 - a contact detail (a phone number, an e-mail or a web address) or a link target stands in the
   section now and nowhere on the page once every proposal of the page is applied;
-- the new text has more sentences without a reference mark than the section has now;
+- the new text has sentences without a reference mark that the section does not have now,
+  word for word (``new_unmarked``: a sentence with a link to another page, a pointer, and one
+  that ends with a colon, which opens a list, aside); the line quotes the first words of each
+  (``refine.quoted_words``);
 - the new text is longer than the section now (in words);
 - the model leaves out a claim of the section with no reason text;
 - a main claim with a mark in the section now has no mark once every proposal is applied and
@@ -35,6 +38,8 @@ from page_engine.fixes.refine import Unit, link_targets, refine_checked, units
 from page_engine.model.checks import CITATION, cited_ids, prose_words, sentences
 from page_engine.model.inputs import PageContext
 from page_engine.model.points import REASONS
+from step_10_refine.refiner import REFINE_CONFIG
+from utils.wiki_links import find_wiki_links
 
 _CONTACT = re.compile(r"https?://\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.-]+|\+?\d[\d \-()]{7,}\d")
 _PHONE_DIGITS = 9
@@ -49,10 +54,27 @@ def contacts(text: str) -> set[str]:
             or sum(char.isdigit() for char in item) >= _PHONE_DIGITS}
 
 
-def unmarked(text: str) -> int:
-    """How many sentences of ``text`` (headings aside) carry no reference mark."""
-    return sum(1 for sentence in sentences(text)
-               if not sentence.startswith("#") and not CITATION.search(sentence))
+def unmarked(text: str) -> list[str]:
+    """The sentences of ``text`` (headings aside) that carry no reference mark."""
+    return [sentence for sentence in sentences(text)
+            if not sentence.startswith("#") and not CITATION.search(sentence)]
+
+
+def new_unmarked(old: str, new: str) -> list[str]:
+    """The sentences of ``new`` without a reference mark that are not, word for word, a
+    sentence without one of ``old``, a sentence with a wiki link (a pointer) and one that ends
+    with a colon (it opens a list) aside."""
+    kept = set(unmarked(old))
+    return [sentence for sentence in unmarked(new)
+            if sentence not in kept and not find_wiki_links(sentence)
+            and not sentence.endswith(":")]
+
+
+def first_words(sentence: str) -> str:
+    """The sentence's first ``refine.quoted_words`` words in «», with "…" when it has more."""
+    words = sentence.split()
+    size = REFINE_CONFIG["quoted_words"]
+    return f"«{' '.join(words[:size])}{' …' if len(words) > size else ''}»"
 
 
 @dataclass
@@ -97,9 +119,10 @@ def _warnings(proposal: Mapping[str, Any], applied: str, listed: Mapping[str, An
     if lost:
         found.append("It takes out what no other place of the page holds once every refined "
                      "section is applied: " + ", ".join(f"«{item}»" for item in lost) + ".")
-    if unmarked(new) > unmarked(old):
-        found.append(f"It has {unmarked(new)} sentences without a reference mark; the section "
-                     f"has {unmarked(old)} now.")
+    bare = new_unmarked(old, new)
+    if bare:
+        found.append("These sentences are new and carry no reference mark: "
+                     + "; ".join(first_words(sentence) for sentence in bare) + ".")
     if prose_words(new) > prose_words(old):
         found.append(f"It is longer than the section now ({prose_words(new)} words; "
                      f"{prose_words(old)} now).")
