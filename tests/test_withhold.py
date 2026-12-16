@@ -119,7 +119,7 @@ def test_steps_7_and_8_run_with_no_entities_file(ws: PagesWorkspace, tmp_path: P
     ws.run()
     ws.sources.entities.unlink()
     ws.run(rebuild=True)
-    Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)  # what steps 8 and 10 read
+    Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)  # what steps 8 and 11 read
     assert not list(tmp_path.glob("entities*"))
 
 

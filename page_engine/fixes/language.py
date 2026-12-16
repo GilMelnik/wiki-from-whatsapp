@@ -1,5 +1,5 @@
 """A LANGUAGE EDIT: one replacement ``{old, new, kind, why}`` the Hebrew language editor (step
-10, ``step_10_proofread.proofreader``) proposes, and the rules it is kept or refused by: at the
+11, ``step_11_proofread.proofreader``) proposes, and the rules it is kept or refused by: at the
 run that proposes it, and again when the owner accepts it (``page_engine.runs.
 language_store``), so the package holds them (task 106).
 

@@ -12,7 +12,7 @@ overlap (``touches``). Edits are applied in one of two ways:
   same answer (``review_tool.tools.outline.fix_highlights``);
 - one after another (``RunningBody``): each ``old`` is looked up in the body as the edits
   before it left it, and the spans of the replacements made so far are kept where they now
-  stand. The second ask (``step_8_write_pages.second_ask``) applies its edits so, and step 10
+  stand. The second ask (``step_8_write_pages.second_ask``) applies its edits so, and step 11
   keeps the language edits it proposes so (``page_engine.fixes.language``).
 
 What becomes of an edit that is not located or touches another is the caller's policy, not

@@ -1,4 +1,4 @@
-"""The owner's decisions on the language edits step 10 proposed (task 106), by the one store
+"""The owner's decisions on the language edits step 11 proposed (task 106), by the one store
 (``FixStore`` with ``LANGUAGE_EDITS``) on the synthetic wiki: an accept applies the edit and
 marks the sentences it made, a reject marks the sentence as it is so the edit is never
 proposed again, neither marks text added after the run, two edits in one sentence, "accept
@@ -23,7 +23,7 @@ from page_engine.fixes.fixes_file import (
 from page_engine.model.checks import sentences
 from page_engine.runs.fix_store import FixRefused, FixStore, page_digest
 from page_engine.runs.language_store import LANGUAGE_EDITS
-from step_10_proofread.run import run
+from step_11_proofread.run import run
 from tests.pages_fixtures import FakeProofreader
 from tests.written_fixtures import WrittenWorkspace
 from utils.json_io import write_json_file
@@ -44,15 +44,15 @@ def ws(tmp_path: Path) -> WrittenWorkspace:
 
 
 def proofread(ws: WrittenWorkspace, edits: list[dict[str, str]]) -> dict[str, Any]:
-    """Step 10 with a fake editor that proposes ``edits`` for costs and nothing elsewhere."""
-    return run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
+    """Step 11 with a fake editor that proposes ``edits`` for costs and nothing elsewhere."""
+    return run(**ws.step_record(11), pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
                sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                assignments_path=ws.assignments_path,
                llm=FakeProofreader(lambda page_id, body: edits if page_id == "costs" else []))
 
 
 def due(ws: WrittenWorkspace) -> list[str]:
-    """The pages the next step-10 run would send."""
+    """The pages the next step-11 run would send."""
     return [row["page"] for row in run(
         pages_artifact=ws.artifact, record_path=ws.root / "proofread.json", sources=ws.sources,
         plan_path=ws.plan_path, fixes_path=ws.fixes_path, assignments_path=ws.assignments_path,
@@ -128,7 +128,7 @@ def test_a_decision_never_marks_text_added_after_the_run(ws: WrittenWorkspace) -
     assert body.startswith("פתיחה קצרה על הדף costs ועל עוד.")
     assert fingerprint(sentences(body)[0]) not in read(ws)
     assert fingerprint(NEW) not in read(ws)
-    assert due(ws) == ["costs"]  # step 10 reads both
+    assert due(ws) == ["costs"]  # step 11 reads both
 
 
 @pytest.mark.parametrize("one_by_one", [True, False])

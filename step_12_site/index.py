@@ -3,7 +3,7 @@
 The shape is the Worker's (``worker/wiki_index.schema.json``; field sources in
 ``tasks/41-wiki-mcp/report.md``): the site's disclaimer line (the one the markdown twins open
 with, which ``get_page`` puts before every page body), every plan label and every entity tag (a
-label of kind ``site.entity_tags.kind``, ``step_11_site.entity_tags``), then every published page
+label of kind ``site.entity_tags.kind``, ``step_12_site.entity_tags``), then every published page
 in navigation order with its front-matter metadata (``entities`` as ``content.Site`` publishes
 them: only the names the page's text holds), its resolved labels and entity tags / related
 pages / out-links (only published pages) and its body as written, wiki links and ``[^g-…]`` marks kept, without
@@ -17,8 +17,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from step_11_site.agent_pages import disclaimer_line
-from step_11_site.content import Site
+from step_12_site.agent_pages import disclaimer_line
+from step_12_site.content import Site
 from utils.config import section
 from utils.json_io import read_json_file
 from utils.timestamps import utc_now_z

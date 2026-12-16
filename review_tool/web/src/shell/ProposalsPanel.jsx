@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Accounting } from "./Accounting.jsx";
 import { ADDED_CLASS, DELETED_CLASS } from "./changeClasses.js";
 import { ChangeLegend } from "./ChangeLegend.jsx";
 import { Dialog } from "./Dialog.jsx";
 import { CHANGE_LOOKS, Markdown } from "./Markdown.jsx";
 import { Panel } from "./Panel.jsx";
-import { accountingLines, codeLines, CONTEXT, decisionBody, filteredSections, fixAfterDecision, fixDrawing, fixLegendCounts, pageCounts, PROPOSED, REJECT, shownFix, shownOrder, statusText, updatedSections, warningLines } from "./proposals.js";
+import { codeLines, CONTEXT, decisionBody, filteredSections, fixAfterDecision, fixDrawing, fixLegendCounts, pageCounts, PROPOSED, REJECT, shownFix, shownOrder, statusText, updatedSections, warningLines } from "./proposals.js";
 import { UpdateBadges } from "./LastUpdate.jsx";
 import { PanelState } from "./states.jsx";
 import { Bidi, Ltr } from "./text.jsx";
@@ -30,23 +31,29 @@ import { useResource } from "./useResource.js";
 // digest the page was loaded with: a page that changed meanwhile is refused and shown again.
 // A kind may add filters of the proposals shown (`kind.filters`, the first chosen first), notes
 // above them (`kind.pageNotes`) and a block under each proposal (`kind.FixExtra`: the Outline's
-// reviews of a fix, with its own decisions sent through the panel).
+// reviews of a fix, with its own decisions sent through the panel); a heading of each proposal
+// in place of its kind's chip (`kind.cardHeading(fix)`: a refined section's) and a line above
+// its claim accounting (`kind.accountingTitle`). A proposal's `warnings` show as amber notes;
+// the claims a page gives the texts of (`page.claims`) show those texts.
 
 const STATUS_BADGES = { proposed: "badge-amber", accepted: "badge-emerald", rejected: "badge-slate" };
 const STATUS_LABELS = { proposed: "Proposed", accepted: "Accepted", rejected: "Rejected" };
 
-/** One passage of a proposed fix (fixes.fixDrawing): where it stands, then its parts;
- *  `looks`: how its changes are drawn (a reviewer's version draws what it puts in apart). */
-export function Passage({ passage, titles, marks, looks = CHANGE_LOOKS }) {
+/** One passage of a proposed fix (fixes.fixDrawing): where it stands (not when the card above
+ *  names it already, `where={false}`), then its parts; `looks`: how its changes are drawn (a
+ *  reviewer's version draws what it puts in apart). */
+export function Passage({ passage, titles, marks, looks = CHANGE_LOOKS, where = true }) {
   return (
     <div dir="rtl" lang="he" className="space-y-3 break-words rounded border border-slate-200 p-2">
       {/* Plain inline text, not a flex badge: inside a flex box Chrome does not mirror the
           "›" between the headings, and it would point back against the Hebrew. */}
-      <p className="text-xs leading-6">
-        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600" title="Where on the page">
-          {passage.opening ? <bdi dir="ltr">{passage.where}</bdi> : passage.where}
-        </span>
-      </p>
+      {where && (
+        <p className="text-xs leading-6">
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600" title="Where on the page">
+            {passage.opening ? <bdi dir="ltr">{passage.where}</bdi> : passage.where}
+          </span>
+        </p>
+      )}
       {passage.parts.map((part, index) =>
         part.kind === CONTEXT ? (
           <Markdown key={index} text={part.text} titles={titles} marks={marks} className="text-slate-500" looks={looks} />
@@ -93,48 +100,6 @@ function CodeNote({ code }) {
   );
 }
 
-/** One line of a fix's claim accounting (proposals.accountingLines), in words. */
-export function AccountingLine({ line }) {
-  if (line.kind === "join") {
-    return (
-      <>
-        Claim <Ltr className="font-mono">{line.claim}</Ltr> joins the point of <Ltr className="font-mono">{line.to}</Ltr>
-      </>
-    );
-  }
-  if (line.kind === "point") {
-    return (
-      <>
-        New point ({line.pointKind}): <Bidi className="text-sm text-slate-800">{line.statement}</Bidi> · claims{" "}
-        {line.claims.map((claim) => (
-          <Ltr key={claim} className="me-1 font-mono">
-            {claim}
-          </Ltr>
-        ))}
-      </>
-    );
-  }
-  return (
-    <>
-      Claim <Ltr className="font-mono">{line.claim}</Ltr> is left out: {line.reason}
-    </>
-  );
-}
-
-export function Accounting({ fix }) {
-  const lines = accountingLines(fix);
-  if (!lines.length) return null;
-  return (
-    <ul className="space-y-1 text-xs text-slate-600">
-      {lines.map((line, index) => (
-        <li key={index}>
-          <AccountingLine line={line} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** The numbers an edit keeps but puts in another order: check each still belongs where it is. */
 function NumbersWarning({ warning }) {
   const lines = warningLines(warning);
@@ -157,6 +122,18 @@ function NumbersWarning({ warning }) {
   );
 }
 
+/** A proposal's own heading above its chips (`kind.cardHeading`: {text, english, label}): a
+ *  refined section's `##` heading in Hebrew, or a word in English ("Opening"), under a small
+ *  line that names it as the server's words do ("Section 2"). */
+function CardHeading({ heading }) {
+  return (
+    <div>
+      {heading.label && <p className="text-xs text-slate-500">{heading.label}</p>}
+      {heading.english ? <h3 className="text-base font-semibold">{heading.text}</h3> : <Bidi as="h3" className="text-base font-semibold">{heading.text}</Bidi>}
+    </div>
+  );
+}
+
 // A proposal of the last update's asks (its `update`).
 const FIX_UPDATE_BADGES = { new: "New" };
 
@@ -169,8 +146,9 @@ function FixCard({ fix, page, kind, selected, onSelect, busy, onDecide, send, ti
   const drawing = fixDrawing(fix);
   return (
     <section ref={ref} className={`card space-y-3 ${selected ? "ring-2 ring-blue-500" : ""}`} onClick={() => onSelect(fix.id)} aria-current={selected}>
+      {kind.cardHeading && <CardHeading heading={kind.cardHeading(fix)} />}
       <header className="flex flex-wrap items-center gap-2">
-        <span className="badge badge-sky">{kind.kindLabel(fix.kind)}</span>
+        {!kind.cardHeading && <span className="badge badge-sky">{kind.kindLabel(fix.kind)}</span>}
         <span className={`badge ${STATUS_BADGES[fix.status]}`}>{STATUS_LABELS[fix.status] ?? fix.status}</span>
         <UpdateBadges item={fix} labels={FIX_UPDATE_BADGES} />
         <Ltr className="text-xs text-slate-400">{fix.id}</Ltr>
@@ -196,14 +174,20 @@ function FixCard({ fix, page, kind, selected, onSelect, busy, onDecide, send, ti
         </p>
       )}
       {proposed && fix.warning && <NumbersWarning warning={fix.warning} />}
+      {proposed &&
+        (fix.warnings ?? []).map((warning, index) => (
+          <p key={index} className="note note-warning text-xs" dir="auto">
+            {warning}
+          </p>
+        ))}
       {drawing.passages.map((passage, index) => (
-        <Passage key={index} passage={passage} titles={titles} marks={marks} />
+        <Passage key={index} passage={passage} titles={titles} marks={marks} where={!kind.cardHeading} />
       ))}
       {drawing.edits.map((edit, index) => (
         <ProposedEdit key={index} edit={edit} titles={titles} marks={marks} />
       ))}
       {!fix.edits?.length && <p className="text-xs text-slate-500">This fix changes no text of the page.</p>}
-      <Accounting fix={fix} />
+      <Accounting fix={fix} claims={page.claims ?? null} title={kind.accountingTitle ?? null} />
       {kind.FixExtra && <kind.FixExtra fix={fix} page={page} busy={busy} send={send} titles={titles} marks={marks} />}
     </section>
   );

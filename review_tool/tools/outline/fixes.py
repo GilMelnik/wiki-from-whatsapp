@@ -1,12 +1,13 @@
 """The Fixes list of the Outline tool: what the update call proposed for each page, and whether
 each proposed fix can be accepted NOW on the page as it stands (task 98). The list of pages
-(``fixes_list``) and the last accept (``shown_accept``) also serve the language edits step 10
+(``fixes_list``) and the last accept (``shown_accept``) also serve the language edits step 11
 proposes, in the Proofreading tool (``review_tool.tools.proofreading.edits``, task 107).
 
 Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file and what step
 8 would do per page); the decisions themselves are ``page_engine.runs.fix_store``'s.
 
-- ``fixes_list`` (``kind``: ``FIXES``, or ``LANGUAGE`` for the language edits): ``{file,
+- ``fixes_list`` (``kind``: ``FIXES``, ``LANGUAGE`` for the language edits or ``REFINE`` for
+  the refined sections of step 10, ``review_tool.tools.outline.refine``): ``{file,
   exists, counts: {proposed, accepted, rejected}, pages_waiting, pages: [{page_id, title,
   proposed, accepted, rejected, done, update, update_count}], last_accept, last_update,
   updated}``, the pages in the plan's order (``update``: ``["asked"]`` when the last update asked
@@ -36,11 +37,11 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from page_engine.fixes.fix import PageParts, base_page, checked
+from page_engine.fixes.fix import Checked, PageParts, base_page, checked
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
     FIXES,
@@ -55,7 +56,7 @@ from page_engine.model.names_in_text import link_text
 from page_engine.model.text import current_text
 from page_engine.runs.fix_store import page_digest
 from page_engine.runs.planner import Job
-from review_tool.tools.outline.fix_highlights import fix_passages
+from review_tool.tools.outline.fix_highlights import Visible, fix_passages
 from review_tool.tools.outline.version_highlights import version_passages
 from review_tool.tools.outline.view import OutlineView
 from utils.wiki_links import WikiLink
@@ -63,6 +64,12 @@ from utils.wiki_links import WikiLink
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
 # How many proposals of the listing are of the last update's asks.
 UPDATED = "updated"
+# A proposal checked on the page it is checked on (``fix.checked`` for a fix).
+Check = Callable[[PageParts, Mapping[str, Any]], Checked]
+Edits = Sequence[Mapping[str, str]]
+# A proposal's edits drawn on a body, over the model's edits when it is a reviewer's version
+# (``fix_drawing`` for a fix).
+Draw = Callable[[str, Edits, Edits | None, Visible], dict[str, Any]]
 
 
 def shown_accept(payload: Mapping[str, Any], titles: Mapping[str, str], kind: str = FIXES
@@ -115,25 +122,39 @@ def page_base(view: OutlineView, page_id: str) -> tuple[Job | None, PageParts | 
     return job, base
 
 
+def fix_check(view: OutlineView, job: Job) -> Check:
+    """How a fix of ``job``'s page is checked: as an accept checks it (``fix.checked``)."""
+    return lambda base, fix: checked(base, fix, job.context, view.plan)
+
+
+def fix_drawing(body: str, edits: Edits, over: Edits | None, visible: Visible
+                ) -> dict[str, Any]:
+    """A fix's edits where they stand on ``body`` (``fix_highlights.fix_passages``), or, a
+    reviewer's version, over the model's edits ``over`` (``version_highlights.
+    version_passages``, which adds ``against_model``)."""
+    return (fix_passages(body, edits, visible) if over is None
+            else version_passages(body, over, edits, visible))
+
+
 def checked_here(view: OutlineView, job: Job | None, base: PageParts | None,
-                 fix: Mapping[str, Any], over: Mapping[str, Any] | None = None
-                 ) -> dict[str, Any]:
-    """A proposed fix checked on the page as it is now (``page_base``): ``acceptable``,
-    ``problem`` and its edits where they stand (``passages``, ``undrawn``); ``over``: the
-    model's fix that ``fix``, a reviewer's version of it, is drawn over
-    (``version_highlights.version_passages``, which adds ``against_model``)."""
+                 fix: Mapping[str, Any], over: Mapping[str, Any] | None = None,
+                 check: Callable[[OutlineView, Job], Check] = fix_check,
+                 draw: Draw = fix_drawing) -> dict[str, Any]:
+    """A proposed fix checked on the page as it is now (``page_base``; ``check``: how a
+    proposal of its kind is checked, ``draw``: how it is drawn): ``acceptable``, ``problem``
+    and its edits where they stand (``passages``, ``undrawn``); ``over``: the model's fix
+    that ``fix``, a reviewer's version of it, is drawn over (which adds ``against_model``)."""
     if base is None:
         return {"acceptable": False, "passages": [], "undrawn": [],
                 **({} if over is None else {"against_model": False}),
                 "problem": ("The page has no claims now." if job is None else
                             "Step 8 is to write the page in full: its fixes no longer apply.")}
-    result = checked(base, fix, job.context, view.plan)
+    result = check(view, job)(base, fix)
 
     def visible(link: WikiLink) -> str | None:
         return link_text(link, view.plan)
 
-    drawn = (fix_passages(base.body, fix["edits"], visible) if over is None
-             else version_passages(base.body, over["edits"], fix["edits"], visible))
+    drawn = draw(base.body, fix["edits"], None if over is None else over["edits"], visible)
     return {"acceptable": result.acceptable, "problem": result.problem, **drawn}
 
 

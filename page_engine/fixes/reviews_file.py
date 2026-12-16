@@ -1,8 +1,11 @@
-"""The reviews of the proposed fixes (task 116): what the orchestrator and independent readers
-say of each fix before the owner decides it. ``FIX_REVIEWS_PATH``, 2-space JSON, written by the
-orchestrator's script while the review site runs; the site and this module only read it::
+"""The reviews of the proposed fixes (task 116) and of the refined sections (task 120): what the
+orchestrator and independent readers say of each proposal before the owner decides it.
+``FIX_REVIEWS_PATH`` (fixes) and ``REFINE_REVIEWS_PATH`` (refined sections, step 10), 2-space
+JSON, written by the orchestrator's script while the review site runs; the site and this module
+only read them::
 
     {"version": 1,
+     "kind": "refine",          # only in a file of refined sections (none: fixes)
      "pages": {page_id: {fix_id: {
          "of": sha1 of the fix's edits as the model proposed them (``fix_of``),
          "reviews": [{"by": "orchestrator" | "reader-<n>",
@@ -13,7 +16,9 @@ orchestrator's script while the review site runs; the site and this module only 
 A SUGGESTION is a whole other version of the model's fix: the fields of a stored fix but its
 ``kind`` (``VERSION_FIELDS``); its ``old`` texts are pieces of the page as it stands, exactly as
 in a fix. ``in_version`` puts it in place of the model's fields; it is checked as an accept
-checks a fix (``fix.checked`` on ``fix.base_page``). ``of`` ties the reviews to the fix as the
+checks a fix (``fix.checked`` on ``fix.base_page``; a refined section's by
+``refine.refine_checked``). In a file of refined sections an entry of a suggestion's
+``left_out`` may also hold ``why`` (a few words, as the model's entries do). ``of`` ties the reviews to the fix as the
 model wrote it (``fixes_file.model_version``, so also once the owner accepted a reviewer's
 version): reviews whose ``of`` does not match are for an earlier version of the fix and are
 neither shown nor counted (``reviews_of``: ``stale``). A fix is SOUND for the reviews when at
@@ -35,11 +40,13 @@ from pathlib import Path
 from typing import Any
 
 from page_engine.fixes.fix import FIX_KINDS, fix_from
-from page_engine.fixes.fixes_file import model_version
+from page_engine.fixes.fixes_file import FIXES, REFINE, model_version
 from utils.json_io import read_json_if_present
 from utils.reconcile import fingerprint
 
 VERSION = 1
+# The kinds of proposal a reviews file may be of (a file of fixes names none).
+REVIEWED_KINDS = (FIXES, REFINE)
 SOUND, MINOR, FAULT = "sound", "minor", "fault"
 VERDICTS = (SOUND, MINOR, FAULT)
 # The fields a suggestion puts in place of the model's (the fix's kind stays).
@@ -53,9 +60,15 @@ def fix_of(fix: Mapping[str, Any]) -> str:
     return fingerprint(model_version(fix)["edits"])
 
 
-def read_reviews(path: Path) -> dict[str, Any]:
-    """The reviews file as it is (an empty one when there is none); not checked."""
-    return read_json_if_present(path) or {"version": VERSION, "pages": {}}
+def read_reviews(path: Path, kind: str = FIXES) -> dict[str, Any]:
+    """The reviews file as it is (an empty one of ``kind`` when there is none); not checked."""
+    empty = {"version": VERSION, **({"kind": kind} if kind != FIXES else {}), "pages": {}}
+    return read_json_if_present(path) or empty
+
+
+def reviews_kind(payload: Any) -> str:
+    """The kind of proposal a reviews file is of (``FIXES`` when it names none)."""
+    return payload.get("kind", FIXES) if isinstance(payload, dict) else FIXES
 
 
 def in_version(fix: Mapping[str, Any], suggestion: Mapping[str, Any]) -> dict[str, Any]:
@@ -68,15 +81,22 @@ def same_version(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
     return all(one[key] == other[key] for key in VERSION_FIELDS if key != "why")
 
 
-def _suggestion_problem(suggestion: Any) -> str:
+def _suggestion_problem(suggestion: Any, kind: str) -> str:
     if not isinstance(suggestion, dict) or set(suggestion) != set(VERSION_FIELDS):
         return f"a suggestion has exactly the fields {', '.join(VERSION_FIELDS)}"
-    if fix_from({"kind": FIX_KINDS[0], **suggestion}) != {"kind": FIX_KINDS[0], **suggestion}:
+    left_out = suggestion["left_out"]
+    if kind == REFINE and isinstance(left_out, list) and all(isinstance(e, dict) for e in left_out):
+        if not all(isinstance(entry.get("why", ""), str) for entry in left_out):
+            return "a left-out entry's why is a text"
+        left_out = [{key: value for key, value in entry.items() if key != "why"}
+                    for entry in left_out]
+    shaped = {"kind": FIX_KINDS[0], **suggestion, "left_out": left_out}
+    if fix_from(shaped) != shaped:
         return "a suggestion's fields have the shape of a fix's"
     return ""
 
 
-def _review_problem(review: Any) -> str:
+def _review_problem(review: Any, kind: str = FIXES) -> str:
     if not isinstance(review, dict) or set(review) != {"by", "verdict", "note", "suggestion"}:
         return "a review has exactly the fields by, verdict, note, suggestion"
     if not isinstance(review["by"], str) or not _REVIEWER.fullmatch(review["by"]):
@@ -85,28 +105,35 @@ def _review_problem(review: Any) -> str:
         return f"a review's verdict is one of {', '.join(VERDICTS)}, not {review['verdict']!r}"
     if not isinstance(review["note"], str) or not review["note"].strip():
         return "a review's note is a non-empty text"
-    return "" if review["suggestion"] is None else _suggestion_problem(review["suggestion"])
+    return ("" if review["suggestion"] is None
+            else _suggestion_problem(review["suggestion"], kind))
 
 
-def _entry_problems(fix_id: str, entry: Any) -> list[str]:
+def _entry_problems(fix_id: str, entry: Any, kind: str) -> list[str]:
     if (not isinstance(entry, dict) or set(entry) != {"of", "reviews"}
             or not isinstance(entry["of"], str) or not isinstance(entry["reviews"], list)):
         return [f"{fix_id}: an entry is {{of: text, reviews: [review]}}"]
-    found = [f"{fix_id}: {problem}" for problem in map(_review_problem, entry["reviews"])
-             if problem]
+    found = [f"{fix_id}: {problem}" for problem in
+             (_review_problem(review, kind) for review in entry["reviews"]) if problem]
     names = [review["by"] for review in entry["reviews"] if isinstance(review, dict)]
     if not found and len(set(names)) != len(names):
         found.append(f"{fix_id}: a reviewer reviews a fix once")
     return found
 
 
-def shape_problems(payload: Any) -> list[str]:
-    """What is wrong with the shape of a reviews file (``[]``: nothing)."""
+def shape_problems(payload: Any, kind: str | None = None) -> list[str]:
+    """What is wrong with the shape of a reviews file (``[]``: nothing); ``kind``: the kind of
+    proposal it must be of (``None``: either)."""
     if not isinstance(payload, dict) or payload.get("version") != VERSION:
         return [f"the file is an object with \"version\": {VERSION}"]
+    found_kind = reviews_kind(payload)
+    if found_kind not in REVIEWED_KINDS or "kind" in payload and found_kind == FIXES:
+        return [f"a file's kind is {REFINE!r} or none (fixes), not {payload['kind']!r}"]
+    if kind is not None and found_kind != kind:
+        return [f"the file holds reviews of {found_kind}, not of {kind}"]
     pages = payload.get("pages")
-    if not isinstance(pages, dict) or set(payload) != {"version", "pages"}:
-        return ["the file is {version, pages: {page id: {fix id: entry}}}"]
+    if not isinstance(pages, dict) or set(payload) - {"kind"} != {"version", "pages"}:
+        return ["the file is {version, kind?, pages: {page id: {fix id: entry}}}"]
     found = []
     for page_id, entries in pages.items():
         if not isinstance(entries, dict):
@@ -115,7 +142,7 @@ def shape_problems(payload: Any) -> list[str]:
         for fix_id, entry in entries.items():
             if not fix_id.startswith(f"{page_id}:"):
                 found.append(f"{fix_id}: a fix of another page is under {page_id}")
-            found += _entry_problems(fix_id, entry)
+            found += _entry_problems(fix_id, entry, found_kind)
     return found
 
 

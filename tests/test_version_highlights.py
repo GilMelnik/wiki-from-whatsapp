@@ -20,6 +20,7 @@ from review_tool.tools.outline.version_highlights import (
     version_marked,
     version_passages,
 )
+from review_tool.tools.outline.words import ABSORBED
 
 PAGE = ("פתיח ראשון של הדף על הנושא.\n\n"
         "## סעיף [[costs|עלויות]]\n\n"
@@ -178,6 +179,31 @@ def test_no_confetti_a_mostly_different_stretch_is_replaced_whole() -> None:
     other = NEW.replace("חדשה", "ישנה").replace("המודל", "הקורא")
     assert _regions([(SECOND, f"{SECOND}\n\n{NEW}")], [(SECOND, f"{SECOND}\n\n{other}")]) == [
         f"{SECOND}\n\nA[פסקה ]O[חדשה של המודל]V[ישנה של הקורא]A[ על המרפאה והתור הארוך.]"]
+
+
+def test_a_run_of_absorbed_words_between_two_changes_goes_with_them_and_one_more_stays() -> None:
+    assert ABSORBED == 2
+    model = [(SECOND, f"{SECOND}\n\n{NEW}")]
+    # of the model's words, two between the version's two changes go with them, three stay
+    other = NEW.replace("חדשה", "ישנה").replace("על", "אצל")
+    assert _regions(model, [(SECOND, f"{SECOND}\n\n{other}")]) == [
+        f"{SECOND}\n\nA[פסקה ]O[חדשה של המודל על]V[ישנה של המודל אצל]A[ המרפאה והתור הארוך.]"]
+    other = NEW.replace("חדשה", "ישנה").replace("המרפאה", "הרופא")
+    assert _regions(model, [(SECOND, f"{SECOND}\n\n{other}")]) == [
+        f"{SECOND}\n\nA[פסקה ]O[חדשה]V[ישנה]A[ של המודל על ]O[המרפאה]V[הרופא]A[ והתור הארוך.]"]
+
+
+def test_a_long_run_of_the_page_the_version_keeps_is_kept_however_different_the_rest_is() -> None:
+    # the model takes a paragraph's end out; the version writes it otherwise, mostly different,
+    # keeping three of its words (kept, once) or two (they go with the change)
+    model = [(SECOND, "פסקה שנייה.")]
+    version = [(SECOND, "פסקה שנייה הקורא כתב משהו אחר לגמרי על משפט שלישי בסוף.")]
+    assert _regions(model, version) == [
+        "פסקה שנייהR[ בסעיף. משפט שני כאן.]V[ הקורא כתב משהו אחר לגמרי על]K[ משפט שלישי בסוף]."]
+    version = [(SECOND, "פסקה שנייה הקורא כתב משהו אחר לגמרי על משפט שלישי.")]
+    assert _regions(model, version) == [
+        "פסקה שנייהR[ בסעיף. משפט שני כאן. משפט שלישי בסוף]"
+        "V[ הקורא כתב משהו אחר לגמרי על משפט שלישי]."]
 
 
 # --------------------------------------------------------------------------- the properties

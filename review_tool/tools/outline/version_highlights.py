@@ -26,14 +26,13 @@ are woven in (``_woven``): a line M and R share (the same, or alike: the same ma
 words in common) takes R, and within an alike line R's words are woven in the same way; what M
 has and R does not stays as it is (in M only, or in P and M); what R has and M does not goes
 with the words (lines) the model takes out that read the same (in P and R) or comes in as R's
-own, after what R leaves out. Words are compared as units (``_TOKEN``): a reference mark, a wiki
-link, a markdown link, a bold or an italic pair is one unit, a run of spaces is one, a run of
-letters (a word, with the geresh, gershayim, hyphen or apostrophe inside it) is one, any other
-character is one, so no mark splits them; a line's heading, list or quote markers stay
-outside every mark. No confetti (``_word_pairs``): an unchanged run of at most
-``review.outline.version_absorbed_words`` words between two changes counts as changed, and two
-stretches whose shared words (before that) are fewer than ``review.outline.version_least_shared``
-of the shorter one's are not woven: the one leaves out whole, the other puts in whole.
+own, after what R leaves out. Words are compared as the model's change compares them
+(``words``: the same units, so no mark splits one, and the same rule against confetti: a run of
+more than ``review.outline.absorbed_words`` words two stretches share is always woven, kept in
+its colours, however different the rest is; shorter shared runs between two changes are not, so
+what the one leaves out there goes as one run and what the other puts in comes as one; two
+lines too different to be alike are not woven, the one leaves out whole, the other puts in
+whole); a line's heading, list or quote markers stay outside every mark.
 
 ``version_passages``: ``{passages, undrawn, against_model}``, the passages as
 ``fix_highlights.fix_passages`` gives them (``where`` read on P and R), ``undrawn`` the version's
@@ -47,7 +46,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from typing import Any, TypeVar
 
 from page_engine.model.edits import Located, spliced
@@ -68,11 +66,7 @@ from review_tool.tools.outline.highlights import (
     Edit,
     wrapped,
 )
-from utils.config import section
-
-_OUTLINE = section("review")["outline"]
-ABSORBED = int(_OUTLINE["version_absorbed_words"])
-LEAST_SHARED = float(_OUTLINE["version_least_shared"])
+from review_tool.tools.outline.words import line_pairs, tokens, word_pairs
 
 VERSION_ADDED, MODEL_LEFT_OUT, PAGE_LEFT_OUT, KEPT = "V", "O", "D", "K"
 ALL = "PMR"
@@ -83,9 +77,6 @@ KINDS = {"P": REMOVED, "MR": ADDED, "R": VERSION_ADDED, "M": MODEL_LEFT_OUT,
 READS = {text: "".join(kind for texts, kind in KINDS.items() if text not in texts)
          for text in ALL}
 _MARK = re.compile(f"{OPEN}(.)|{CLOSE}")
-_LETTERS = r"[\w\u0591-\u05C7]+"  # with Hebrew points and the maqaf
-_TOKEN = re.compile(r"\[\^[^\]\s]+\]|\[\[[^\]\n]*\]\]|\[[^\]\n]+\]\([^)\s]+\)|\*\*.+?\*\*"
-                    rf"|\*[^*\n]+\*|\s+|{_LETTERS}(?:['\"\u05F3\u05F4-]{_LETTERS})*|.")
 
 Unit = TypeVar("Unit")
 Pairs = Callable[[Sequence[str], Sequence[str]], list[tuple[int, int]]]
@@ -103,69 +94,6 @@ class _Line:
     def read(self, text: str) -> str:
         """The line as ``text`` has it."""
         return self.lead + "".join(piece for piece, texts in self.pieces if text in texts)
-
-
-def _tokens(text: str) -> list[str]:
-    return _TOKEN.findall(text)
-
-
-def _words(tokens: Sequence[str]) -> int:
-    """How many of the units are words (hold a letter or a digit)."""
-    return sum(1 for token in tokens if any(char.isalnum() for char in token))
-
-
-def _word_pairs(ours: Sequence[str], theirs: Sequence[str]) -> list[tuple[int, int]]:
-    """The units of ``ours`` and ``theirs`` that stay, paired in order (see the module
-    docstring: no confetti)."""
-    blocks = [block for block in SequenceMatcher(None, ours, theirs, autojunk=False)
-              .get_matching_blocks() if block.size]
-    end = (len(ours), len(theirs))
-    kept = [block for block in blocks
-            if (block.a, block.b) == (0, 0) or (block.a + block.size, block.b + block.size) == end
-            or _words(ours[block.a:block.a + block.size]) > ABSORBED]
-    shared = sum(_words(ours[block.a:block.a + block.size]) for block in blocks)
-    if shared < LEAST_SHARED * min(_words(ours), _words(theirs)):
-        return []
-    return [(block.a + step, block.b + step) for block in kept for step in range(block.size)]
-
-
-def _alike(one: str, other: str) -> int:
-    """How many words two lines share when they are alike (the same markers, woven by
-    ``_word_pairs``), else 0."""
-    lead, other_lead = LINE_LEAD.match(one).end(), LINE_LEAD.match(other).end()
-    if one[:lead] != other[:other_lead]:
-        return 0
-    ours, theirs = _tokens(one[lead:]), _tokens(other[other_lead:])
-    return _words([ours[at] for at, _ in _word_pairs(ours, theirs)])
-
-
-def _alike_pairs(ours: Sequence[str], theirs: Sequence[str], mine: range, others: range
-                 ) -> list[tuple[int, int]]:
-    """The lines of ``ours[mine]`` and ``theirs[others]`` paired in order, the most shared
-    words in all."""
-    best = {(len(mine), at): (0, ()) for at in range(len(others) + 1)}
-    best.update({(at, len(others)): (0, ()) for at in range(len(mine) + 1)})
-    for one in reversed(range(len(mine))):
-        for other in reversed(range(len(others))):
-            options = [best[one + 1, other], best[one, other + 1]]
-            shared = _alike(ours[mine[one]], theirs[others[other]])
-            if shared:
-                score, pairs = best[one + 1, other + 1]
-                options.append((score + shared, ((mine[one], others[other]), *pairs)))
-            best[one, other] = max(options, key=lambda option: option[0])
-    return list(best[0, 0][1])
-
-
-def _line_pairs(ours: Sequence[str], theirs: Sequence[str]) -> list[tuple[int, int]]:
-    """The lines of ``ours`` and ``theirs`` that are the same or alike, paired in order."""
-    pairs: list[tuple[int, int]] = []
-    for tag, one, one_end, other, other_end in SequenceMatcher(
-            None, ours, theirs, autojunk=False).get_opcodes():
-        if tag == "equal":
-            pairs += zip(range(one, one_end), range(other, other_end))
-        elif tag == "replace":
-            pairs += _alike_pairs(ours, theirs, range(one, one_end), range(other, other_end))
-    return pairs
 
 
 def _woven(units: Sequence[Unit], texts: Callable[[Unit], str], key: Callable[[Unit], str],
@@ -230,9 +158,9 @@ def _own_piece(token: str) -> Piece:
 
 def _joined_line(line: _Line, theirs: str) -> _Line:
     """A line of P or M with R's line that is the same or alike, its words woven."""
-    pieces = [(token, texts) for text, texts in line.pieces for token in _tokens(text)]
+    pieces = [(token, texts) for text, texts in line.pieces for token in tokens(text)]
     woven = _woven(pieces, lambda piece: piece[1], lambda piece: piece[0],
-                   _tokens(theirs[len(line.lead):]), _word_pairs, _joined_piece, _own_piece)
+                   tokens(theirs[len(line.lead):]), word_pairs, _joined_piece, _own_piece)
     return _Line(line.texts + "R", line.lead, tuple(woven))
 
 
@@ -258,7 +186,7 @@ def _woven_region(old: str, ours: str, theirs: str) -> str:
     lines = _model_lines(marked_edit(old, ours, True))
     woven = _woven(lines, lambda line: line.texts,
                    lambda line: line.read("M" if "M" in line.texts else "P"),
-                   theirs.split("\n"), _line_pairs, _joined_line, _own_line)
+                   theirs.split("\n"), line_pairs, _joined_line, _own_line)
     return "\n".join(_drawn(line) for line in woven)
 
 

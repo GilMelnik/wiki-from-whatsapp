@@ -1,4 +1,4 @@
-"""Step 11 on synthetic inputs: nav, links, label pages, home page, redirects, cleanup, re-runs."""
+"""Step 12 on synthetic inputs: nav, links, label pages, home page, redirects, cleanup, re-runs."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ import pytest
 import yaml
 
 from step_6_plan import operations
-from step_11_site.agent_pages import twin_docs_path, twin_url
-from step_11_site.hebrew_search import prefix_variants
-from step_11_site.run import run, sync_docs
+from step_12_site.agent_pages import twin_docs_path, twin_url
+from step_12_site.hebrew_search import prefix_variants
+from step_12_site.run import run, sync_docs
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.site_fixtures import (
     ANCHORS_FILE,

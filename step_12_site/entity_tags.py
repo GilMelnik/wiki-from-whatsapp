@@ -32,7 +32,7 @@ then only the citing part). The thresholds apply after the text check. The tag's
 id never equals a label id. A tag page
 shows the entity's canonical name and the list of pages; nothing from the claims.
 
-``python -m step_11_site.entity_tags --report`` logs the numbers: entities with at least N
+``python -m step_12_site.entity_tags --report`` logs the numbers: entities with at least N
 claims for every N of ``report_min_claims``, then, for the current thresholds, how many are
 covered, uncertain, on too few pages and tagged. No model is called.
 """
@@ -59,7 +59,7 @@ from utils.logging_setup import setup_step_logging
 from utils.paths import (
     ASSIGNMENTS,
     ENTITY_TAG_DECISIONS_PATH,
-    STEP_11,
+    STEP_12,
     resolve,
     resolve_plan_path,
     resolve_wiki_pages_path,
@@ -391,7 +391,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--report", action="store_true", required=True,
                         help="log the counts for the thresholds of config.json (site.entity_tags)")
     parser.parse_args(argv)
-    setup_step_logging(STEP_11)
+    setup_step_logging(STEP_12)
     data = TagInputs().load()
     for line in report_lines(data.source, data.result()):
         logger.info(line)

@@ -3,6 +3,7 @@ import { Bidi, countText, FIXES_ARTIFACT, formatCount, Layout, Panel, PanelState
 import { api } from "./api.js";
 import { FIXES_KIND } from "./fixes.js";
 import { FixReviews } from "./FixReviews.jsx";
+import { REFINE_KIND } from "./refine.js";
 import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
 import { OutlineList } from "./OutlineList.jsx";
 import { suggestionCounts, TOOL_ID, updatedCount } from "./outline.js";
@@ -16,6 +17,7 @@ import {
   itemKey,
   LIST_SCREEN,
   nextAfterDecision,
+  REFINE_VIEW,
   shownScreen,
   SUGGESTIONS_VIEW,
   suggestionRows,
@@ -27,8 +29,9 @@ import {
 } from "./selection.js";
 import { UndoDialog } from "./UndoDialog.jsx";
 
-// The Fixes view's kind, with the reviews drawn under each fix.
+// The Fixes and Refining views' kinds, with the reviews drawn under each proposal.
 const FIXES = { ...FIXES_KIND, FixExtra: FixReviews };
+const REFINE = { ...REFINE_KIND, FixExtra: FixReviews };
 
 // Outline: the written wiki as every page's headings, and the suggested moves of its sections
 // and paragraphs, built as the Plan tool is: the shared Layout with a list on the left and the
@@ -39,8 +42,10 @@ const FIXES = { ...FIXES_KIND, FixExtra: FixReviews };
 // accepted (as the model wrote it or in a reviewer's version) or rejected one by one, the fixes
 // every reviewer called sound accepted at once, the last accept undone; "Needs a look" keeps
 // the others; after a decision the next fix that waits is chosen, then the next page whose
-// fixes wait). The
-// language edits step 10 proposes have a tool of their own (Proofreading), drawn and decided by
+// fixes wait). Refining: the sections step 10 shortened, by page, drawn and decided by the same
+// code with their own words (refine.js): each section whole as one text with the step's change
+// in it, the claims it leaves out with their texts, and its reviews. The
+// language edits step 11 proposes have a tool of their own (Proofreading), drawn and decided by
 // the same shell code. A suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
 // it, the text where it stands, and the preview of both pages with the changes in colour, then
 // "Move", "Dismiss", "Previous", "Next"); after a move or a dismissal the next waiting one
@@ -130,8 +135,11 @@ function OutlineTool({ tool }) {
   // The fixes file is no read of the tool's (a wiki without it is whole), but a change to it
   // reloads the Fixes list.
   const fixesWatch = useMemo(() => [...tool.reads, FIXES_ARTIFACT], [tool.reads]);
-  const fixes = useProposals(FIXES, { api, toolId: TOOL_ID, watch: fixesWatch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), onDecided: () => outline.reload(), updated });
-  const proposals = { [FIXES_VIEW]: fixes };
+  const proposalOptions = { api, toolId: TOOL_ID, watch: fixesWatch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), onDecided: () => outline.reload() };
+  const fixes = useProposals(FIXES, { ...proposalOptions, updated });
+  // Step 10 keeps no record of an update's asks: "Changed by the last update" does not apply.
+  const refine = useProposals(REFINE, proposalOptions);
+  const proposals = { [FIXES_VIEW]: fixes, [REFINE_VIEW]: refine };
 
   const view = (VIEWS.includes(storedView) ? storedView : null) ?? (data ? initialView(suggestions) : SUGGESTIONS_VIEW);
   // On a desktop the first waiting suggestion shows until the owner chooses one.
@@ -190,7 +198,7 @@ function OutlineTool({ tool }) {
     outline.reload();
   };
 
-  const listNames = { [SUGGESTIONS_VIEW]: "Suggestions", [FIXES_VIEW]: FIXES_KIND.tab };
+  const listNames = { [SUGGESTIONS_VIEW]: "Suggestions", [FIXES_VIEW]: FIXES_KIND.tab, [REFINE_VIEW]: REFINE_KIND.tab };
   const toList = narrow ? (
     <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
       ‹ {listNames[view] ?? "Pages"}
@@ -234,7 +242,7 @@ function OutlineTool({ tool }) {
           onDecided={shownList.decided}
           titles={titles}
           marks={marks}
-          updated={updated}
+          updated={shownList.updated}
         />
       );
     } else {
@@ -309,7 +317,7 @@ function OutlineTool({ tool }) {
   return (
     <>
       {narrow ? (
-        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId, fixes: fixes.list, fixPageId: fixes.pageId }) === DETAIL_SCREEN ? shown : list} />
+        <Layout toolId={tool.id} toolbar={toolbar} main={shownScreen({ screen, view, suggestions, selectedKey, pages, pageId, fixes: proposals[view]?.list, fixPageId: proposals[view]?.pageId }) === DETAIL_SCREEN ? shown : list} />
       ) : (
         <Layout toolId={tool.id} toolbar={toolbar} list={list} main={shown} listWidth={{ initial: 340 }} />
       )}

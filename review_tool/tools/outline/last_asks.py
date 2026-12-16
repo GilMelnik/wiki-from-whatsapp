@@ -2,9 +2,9 @@
 (their filter "Changed by the last update", task 109b).
 
 The last update is ``update_run.last_update``'s (named by the date of the chat's newest message);
-what it asked comes from the records steps 8, 9 and 10 keep of their runs
+what it asked comes from the records steps 8, 9 and 11 keep of their runs
 (``page_engine.runs.ask_record``): the fix asks of steps 8 and 9 together (with step 9's new
-suggested moves), and step 10's language asks. A record that cannot be read never takes a tab
+suggested moves), and step 11's language asks. A record that cannot be read never takes a tab
 down: nothing is marked, and ``problem`` says why (the line under the filter shows it).
 """
 
@@ -38,7 +38,7 @@ class UpdateAsks:
     @classmethod
     def load(cls, state: Path = UPDATE_STATE_PATH, records: tuple[Path, Path, Path] = RECORD_PATHS
              ) -> UpdateAsks:
-        """Read the driver's state and the three records (steps 8, 9 and 10, in this order)."""
+        """Read the driver's state and the three records (steps 8, 9 and 11, in this order)."""
 
         update = latest_update(state)
         page_asks, placement_asks, proofread_asks = records

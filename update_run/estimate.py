@@ -1,7 +1,7 @@
 """What a paid step would process and roughly cost, without calling any paid endpoint.
 
 Each paid step has an estimate mode that plans its run and makes no model call (steps 3, 8,
-9: ``run(estimate=True, count_tokens=...)``; steps 7 and 10: ``run(estimate=True)``). The Anthropic
+9: ``run(estimate=True, count_tokens=...)``; steps 7 and 11: ``run(estimate=True)``). The Anthropic
 token counter needs credits, so the prompts are counted here by characters
 (``update.estimate.chars_per_token``). Output tokens are a typical figure per call
 (``output_tokens_per_call``), except for step 3 (``step_3_extract.price``, calibrated on the API's
@@ -16,7 +16,10 @@ prices itself (``step_9_review.run.placement_usd``): its Hebrew prompts are coun
 ratio measured on Hebrew prompts (``hebrew_chars_per_token``), output at the typical figure of
 ``output_tokens_per_call.placement`` per due request. Step 9 also asks the pages the owner's
 moves touched for fixes: those requests are counted and priced as step 8 counts and prices its
-own (``page_rows_usd``: the update stage's price, by characters). Step 10, the Hebrew language edit (one
+own (``page_rows_usd``: the update stage's price, by characters). Step 10, the refining (one
+request per due page, ``step_10_refine.run``), prices itself as a range (input by characters at
+``refine.estimate.chars_per_token``, output at a low and a high figure per request, the batch
+price on the batch route); the upper end is shown. Step 11, the Hebrew language edit (one
 call per page holding text that was never proofread), reads the page body: its prompt is
 counted at the Hebrew ratio too, output at the typical figure of
 ``output_tokens_per_call.proofread``, at the batch discount when it uses the batch API.
@@ -60,6 +63,7 @@ from utils.paths import (
     STEP_8,
     STEP_9,
     STEP_10,
+    STEP_11,
 )
 from utils.token_counters import CharTokenCounter
 
@@ -116,7 +120,8 @@ class Estimator:
             STEP_5: self._same_complaint,
             STEP_8: self._pages,
             STEP_9: self._placement,
-            STEP_10: self._proofread,
+            STEP_10: self._refine,
+            STEP_11: self._proofread,
         }
 
     def __call__(self, step: Step) -> Estimate | None:
@@ -236,6 +241,21 @@ class Estimator:
                         f"{' and per page asked' if asked else ''}"
                         f"{', batch price' if batch else ''}")
 
+    def _refine(self, run: RunFunction, key: str) -> Estimate:
+        result = run(estimate=True)
+        rows, (low, high) = result["estimate"], result["usd"]
+        held = "; ".join(
+            ([f"{len(result['waiting_for_fixes'])} pages wait for the owner's decisions on "
+              "their fixes"] if result["waiting_for_fixes"] else [])
+            + ([f"{len(result['not_current'])} pages have work of step 8 or 9 first"]
+               if result["not_current"] else []))
+        what = (f"{len(rows)} pages to refine ({len(result['pages_due'])} due; ${low:.2f} to "
+                f"${high:.2f})" if rows else "no call: no page is due for refining")
+        return Estimate(key, len(rows), high, what + (f"; {held}" if held else ""),
+                        f"{result['input_tokens']} input tokens by characters, output at a low "
+                        f"and a high figure per page{', batch price' if result['batch'] else ''}"
+                        "; the upper end of the range is shown")
+
     def _proofread(self, run: RunFunction, key: str) -> Estimate:
         result = run(estimate=True)
         rows = result.get("estimate") or []  # none when proofreading is off
@@ -246,9 +266,12 @@ class Estimator:
                    len(rows) * ESTIMATE_CONFIG["output_tokens_per_call"][stage],
                    batch=bool(result.get("batch")))
         waiting = len(result.get("waiting_for_fixes") or [])
+        refining = len(result.get("waiting_for_refine") or [])
         language = len(result.get("waiting_for_language") or [])
         held = "; ".join(
             ([f"{waiting} pages wait for the owner's decisions on their fixes"] if waiting else [])
+            + ([f"{refining} pages wait for the owner's decisions on their refined sections"]
+               if refining else [])
             + ([f"{language} pages wait for the owner's decisions on their language edits"]
                if language else []))
         what = (f"{len(rows)} pages hold text that was never proofread "

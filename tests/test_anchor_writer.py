@@ -1,4 +1,4 @@
-"""The model call that writes the anchors of new headings (``step_11_site.anchor_writer``): the
+"""The model call that writes the anchors of new headings (``step_12_site.anchor_writer``): the
 prompt as the owner worded it, the request of a page, the checks on every answer, the second
 round and the stop after two failures, the batch and the plain routes."""
 
@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from step_11_site.anchor_writer import NO_ANSWER, SCHEMA, SYSTEM, AnchorWriter, problems, user_message
-from step_11_site.heading_anchors import ANCHORS_CONFIG, AnchorAsk, Heading, MissingAnchor
+from step_12_site.anchor_writer import NO_ANSWER, SCHEMA, SYSTEM, AnchorWriter, problems, user_message
+from step_12_site.heading_anchors import ANCHORS_CONFIG, AnchorAsk, Heading, MissingAnchor
 from tests.site_fixtures import FakeAnchors, asked_headings, auto_anchors
 
 LOGGER = logging.getLogger("test_anchor_writer")

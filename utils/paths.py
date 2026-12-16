@@ -22,8 +22,9 @@ STEP_6 = "step_6_plan"
 STEP_7 = "step_7_assign"
 STEP_8 = "step_8_write_pages"
 STEP_9 = "step_9_review"
-STEP_10 = "step_10_proofread"
-STEP_11 = "step_11_site"
+STEP_10 = "step_10_refine"
+STEP_11 = "step_11_proofread"
+STEP_12 = "step_12_site"
 UPDATE_RUN = "update_run"
 SHARED = "shared"
 
@@ -79,8 +80,14 @@ WIKI_PAGES = Artifact(
 # The placement check's record: the claims it has seen and every finding of every run
 # (``step_9_review.run``; no edited copy: the owner acts on the findings in the Outline tool).
 PLACEMENT_PATH = step_path(STEP_9, "placement.json")
-# What the last proofreading pass did (``step_10_proofread.run``; the text is in the pages).
-PROOFREAD_RECORD = step_path(STEP_10, "proofread.json")
+# What step 10's refining runs read and sent (``step_10_refine.run``; the proposals are in the
+# fixes file, the text in the pages).
+REFINE_RECORD = step_path(STEP_10, "refine.json")
+# What the orchestrator and readers say of each refined section before the owner decides it
+# (``page_engine.fixes.reviews_file``, ``"kind": "refine"``); private.
+REFINE_REVIEWS_PATH = step_path(STEP_10, "refine_reviews.json")
+# What the last proofreading pass did (``step_11_proofread.run``; the text is in the pages).
+PROOFREAD_RECORD = step_path(STEP_11, "proofread.json")
 
 # ponytail: named aliases for call-site readability
 ORIGINAL_THREADS_PATH = THREADS.original
@@ -143,23 +150,23 @@ PAGE_FIXES_PATH = step_path(STEP_8, section("pages")["fixes"]["file"])
 # What the orchestrator and readers say of each proposed fix before the owner decides it, written
 # by the orchestrator's script, read by the Outline (``page_engine.fixes.reviews_file``); private.
 FIX_REVIEWS_PATH = step_path(STEP_8, section("pages")["fixes"]["reviews_file"])
-# What steps 8, 9 and 10 asked in each update (``page_engine.runs.ask_record``): the asks per
+# What steps 8, 9 and 11 asked in each update (``page_engine.runs.ask_record``): the asks per
 # page (step 9 also its new suggestions); the Outline and Proofreading tabs' "Changed by the last
 # update" read them.
 PAGE_ASKS_PATH = step_path(STEP_8, "page_asks.json")
 PLACEMENT_ASKS_PATH = step_path(STEP_9, "placement_asks.json")
-PROOFREAD_ASKS_PATH = step_path(STEP_10, "proofread_asks.json")
+PROOFREAD_ASKS_PATH = step_path(STEP_11, "proofread_asks.json")
 
-# --------------------------------------------------------------- step 11 site
-# The published site lives in the repository, not under data_dir: step 11 owns ``docs/`` and
+# --------------------------------------------------------------- step 12 site
+# The published site lives in the repository, not under data_dir: step 12 owns ``docs/`` and
 # writes ``mkdocs.yml``; ``docs/wiki_index.json`` is the MCP index (contract C11).
 DOCS_DIR = PROJECT_ROOT / section("site")["docs_dir"]
 MKDOCS_PATH = PROJECT_ROOT / section("site")["mkdocs_file"]
 WIKI_INDEX_FILE = section("mcp")["index_file"]
 # The owner's word on the entities whose name only partly matches a page or label of the plan
-# (``step_11_site.entity_tags``; the Plan page writes it, no run deletes it):
+# (``step_12_site.entity_tags``; the Plan page writes it, no run deletes it):
 # ``{"decisions": {entity_id: "covered" | "tag"}, "metadata": {...}}``.
-ENTITY_TAG_DECISIONS_PATH = step_path(STEP_11, "entity_tag_decisions.json")
+ENTITY_TAG_DECISIONS_PATH = step_path(STEP_12, "entity_tag_decisions.json")
 
 # --------------------------------------------------------------- the update run
 # Contract C13. Per update ``<stamp>``, all in ``UPDATES_DIR`` (private, like the export):

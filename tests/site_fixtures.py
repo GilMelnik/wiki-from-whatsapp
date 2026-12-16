@@ -1,11 +1,11 @@
-"""Synthetic step-11 inputs: a small C7 plan and C9 pages built through ``utils.okf``.
+"""Synthetic step-12 inputs: a small C7 plan and C9 pages built through ``utils.okf``.
 
 The plan is ``plan_fixtures.make_plan`` (phases ``before`` / ``during``, categories
 ``choosing`` / ``medical``, pages agencies, costs, clinics, hospital, country labels usa and
 georgia) plus an empty category and a category whose only page is never written. The claim
 records (C6, for the references) are ``claim_fixtures.claim_records(4)`` unless a test passes its
 own; ``IDS[n]`` (``pages_fixtures.IDS``) is the short id of record ``n``. The files only the
-about page's numbers read (the export, step 2, 7, 9 and 10) come from ``write_count_inputs``.
+about page's numbers read (the export, step 2, 7, 9 and 11) come from ``write_count_inputs``.
 The anchors of the section headings come from ``FakeAnchors`` (no model) into a file of the
 test's own folder.
 """
@@ -25,9 +25,9 @@ from typing import Any
 from step_6_plan import operations
 from step_6_plan.model import find_node
 from step_5_same_complaint.claim_records import ClaimSources, Record
-from step_11_site.entity_tags import write_decisions
-from step_11_site.process_numbers import PipelineFiles
-from step_11_site.run import run
+from step_12_site.entity_tags import write_decisions
+from step_12_site.process_numbers import PipelineFiles
+from step_12_site.run import run
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.pages_fixtures import IDS
 from tests.plan_fixtures import make_plan
@@ -46,7 +46,7 @@ _ANCHOR_MARK = re.compile(r" \{#[a-z0-9-]+\}$", re.MULTILINE)
 
 
 def strip_anchors(text: str) -> str:
-    """A docs file without the ``{#anchor}`` marks step 11 puts at the end of its headings."""
+    """A docs file without the ``{#anchor}`` marks step 12 puts at the end of its headings."""
     return _ANCHOR_MARK.sub("", text)
 
 
@@ -153,7 +153,7 @@ def write_count_inputs(root: Path) -> PipelineFiles:
     messages (one without text), two classified conversations (one kept), two assignments (one
     placed), a placement record of three findings (two usable, one with a problem), a move log
     of two moves (one undone), a fixes file (two asks that proposed three fixes, one of them
-    accepted and one dropped when its page was asked again) and a step 10 record; the plan,
+    accepted and one dropped when its page was asked again) and a step 11 record; the plan,
     pages, conversations and claims are the build's own."""
     export = [{"id": f"m{n}", "date": "15/01/2023", "time": "09:30", "sender": "s", "text": text}
               for n, text in enumerate(("שלום", "", "מה נשמע"))]
@@ -229,7 +229,7 @@ def issues_of(result: dict[str, Any], kind: str) -> list[tuple[str, str]]:
 def build_html(
     tmp_path: Path, plan: dict[str, Any], pages: dict[str, dict[str, Any]], claims: list[Record] | None = None
 ) -> None:
-    """Step 11 into ``tmp_path/docs``, then ``mkdocs build --strict`` into ``tmp_path/out``."""
+    """Step 12 into ``tmp_path/docs``, then ``mkdocs build --strict`` into ``tmp_path/out``."""
     shutil.copytree(PROJECT_ROOT / "docs" / "stylesheets", tmp_path / "docs" / "stylesheets")
     run_site(tmp_path, plan, pages, claims)
     built = mkdocs_build(tmp_path / "mkdocs.yml", tmp_path / "out")

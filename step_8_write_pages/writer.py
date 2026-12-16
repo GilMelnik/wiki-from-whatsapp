@@ -3,7 +3,7 @@
 
 ``PageWriter.write(context)`` returns a ``PageText`` (``page_engine.model.text``): the page's
 points and the claims left out (``page_engine.model.points``), the body with its ``[^g-…]``
-marks and no footnote definitions (step 11 renders the references from the claims), the
+marks and no footnote definitions (step 12 renders the references from the claims), the
 questions, ``related`` in the C9 form ``[{slug, relation}]`` and a ``report`` (calls, problems
 found, the second ask, repairs, points by kind, claims left out and why, statements, marks,
 uncited disputed claims). Each answer is checked (``page_engine.model.checks``); a failing

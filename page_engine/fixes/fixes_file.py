@@ -14,12 +14,19 @@ written under its lock::
         "language": {
             "asks": [{ask, at, model, new_sentences, edits: n, dropped: {reason: n}}],
             "edits": [{id, ask, old, new, kind, why, warning, sentences: [fingerprint],
-                       status, problem, decided_at, made?}]}}},
+                       status, problem, decided_at, made?}]},
+        "refine": {
+            "asks": [{ask, at, model, sections, proposals, unchanged, words: {now, target},
+                      dropped_language, odd: [text]}],
+            "proposals": [{id, ask, section, heading, kind: "refine", why, edits, joins,
+                           points, left_out: [{claim, reason, why}], warnings: [text],
+                           status, problem, decided_at, model?, accepted_from?}]}}},
      "accepts": [{id, at, page_id, ask, fixes: [fix id], backups: {name: path | null},
                   written: {name: {path, sha1 | null}}, kind?, undone?}],
      "metadata": {generated_at, git_commit, summary: {asks, proposed, accepted, rejected,
                   waiting_fixes, waiting_pages, language: {asks, proposed, accepted,
-                  rejected, waiting_edits, waiting_pages}}}}
+                  rejected, waiting_edits, waiting_pages}, refine: {asks, proposed,
+                  accepted, rejected, waiting_proposals, waiting_pages}}}}
 
 An ASK is one update request of one page: when, the model, why the page was due
 (``reasons``: ``claims`` and / or ``moves``), its claim delta, the moves it covered, the page
@@ -40,17 +47,30 @@ the asks that covered it are dropped. A fix the owner accepted in a reviewer's v
 own fields in ``model`` (``FIX_FIELDS``; ``model_version``) and who proposed the version in
 ``accepted_from`` (``["reader-2"]``); an undo of that accept gives it back the model's fields.
 
-``language`` holds the LANGUAGE EDITS step 10 proposed for the page (task 106,
+``language`` holds the LANGUAGE EDITS step 11 proposed for the page (task 106,
 ``page_engine.fixes.language``), apart from its asks and fixes so that nothing that reads those
-sees them (the planner, ``summary``, ``proposed``): one ask per step-10 run that read the page
+sees them (the planner, ``summary``, ``proposed``): one ask per step-11 run that read the page
 (how many sentences it had never read, how many edits it proposed and how many it dropped, by
 reason) and one entry per edit: the editor's fields, a stable ``id``
 (``<page_id>:L<ask>.<n>``), ``warning`` (``language.number_warning``, ``null``: none),
 ``sentences`` (the fingerprints of the sentences its ``old`` stood in at the run), ``status``,
 ``problem``, ``decided_at`` and, once accepted, ``made`` (the fingerprints of the sentences its
-new text stands in). A page step 10 reads again, or that step 8 or step 9 asks (``record_ask``)
+new text stands in). A page step 11 reads again, or that step 8 or step 9 asks (``record_ask``)
 or writes in full, drops its still-proposed language edits; the decided ones and every ask stay.
 A file written before task 106 has no ``language`` lists and is read as it is.
+
+``refine`` holds the REFINED SECTIONS step 10 proposed for the page (task 120,
+``page_engine.fixes.refine``), apart in the same way: one ask per step-10 run that sent the page
+(how many sections it changed, how many proposals were stored and how many sections came back
+unchanged, the page's words and the target, how many still-proposed language edits the send
+dropped, what of the answer could not be used) and one PROPOSAL per changed section: a fix's
+fields (``kind`` ``refine``; ``why``: the model's note; ``edits``: one, the section's text as it
+stood → its new text; ``joins`` and ``points`` empty; ``left_out``: the entries of the model's
+page-wide list for the main claims whose marks stood in the section, each with the model's
+``why``), the section's number and heading line, a stable ``id`` (``<page_id>:R<ask>.<n>``),
+``warnings`` (short English lines for the owner) and the fields of a fix's decision. A page step
+10 sends again, or that step 8 or step 9 asks or writes in full, drops its still-proposed
+refined sections; a page step 10 sends drops its still-proposed language edits.
 
 ``accepts`` is the record each accept leaves for its undo (``page_engine.runs.fix_store``), of
 fixes or (``kind``: ``language``) of language edits. Short ids, ids and the model's edits only;
@@ -82,8 +102,11 @@ from utils.timestamps import utc_now_z
 
 PROPOSED, ACCEPTED, REJECTED = "proposed", "accepted", "rejected"
 STATE_KEYS = ("writer", "brief", "claims")
-# The two kinds of proposal (an accept of language edits records its kind; one of fixes none).
-FIXES, LANGUAGE = "fixes", "language"
+# The three kinds of proposal (an accept of language edits or refined sections records its
+# kind; one of fixes none).
+FIXES, LANGUAGE, REFINE = "fixes", "language", "refine"
+# Where a page keeps the proposals of a kind other than the fixes: its own list of them.
+SIDE_LISTS = {LANGUAGE: "edits", REFINE: "proposals"}
 MADE = "made"
 # A fix's model fields; a fix accepted in a reviewer's version keeps the model's in ``MODEL``.
 FIX_FIELDS = ("kind", "why", "edits", "joins", "points", "left_out")
@@ -103,7 +126,8 @@ def write_fixes(path: Path, payload: dict[str, Any]) -> None:
     """Write the fixes file with its metadata; the caller holds its lock."""
     payload["metadata"] = {"generated_at": utc_now_z(), "git_commit": git_commit(),
                            "summary": {**summary(payload),
-                                       LANGUAGE: language_summary(payload)}}
+                                       LANGUAGE: language_summary(payload),
+                                       REFINE: side_summary(payload, REFINE)}}
     write_json_file(payload, path)
 
 
@@ -125,16 +149,24 @@ def summary(payload: Mapping[str, Any]) -> dict[str, int]:
 def language_summary(payload: Mapping[str, Any]) -> dict[str, int]:
     """The counts of the language edits: asks, edits proposed (every edit any ask kept),
     accepted, rejected, and the edits and pages that wait for the owner."""
+    return side_summary(payload, LANGUAGE)
+
+
+def side_summary(payload: Mapping[str, Any], kind: str) -> dict[str, int]:
+    """The counts of the proposals of ``kind`` (``LANGUAGE`` or ``REFINE``): asks, proposals
+    made (every one any ask kept), accepted, rejected, and those and the pages that wait for
+    the owner (``waiting_edits`` / ``waiting_proposals``)."""
     pages = payload.get("pages") or {}
-    lists = [page.get(LANGUAGE) or {} for page in pages.values()]
-    edits = [edit for found in lists for edit in found.get("edits") or ()]
+    items = SIDE_LISTS[kind]
+    lists = [page.get(kind) or {} for page in pages.values()]
+    found = [item for side in lists for item in side.get(items) or ()]
     return {
-        "asks": sum(len(found.get("asks") or ()) for found in lists),
-        "proposed": sum(ask["edits"] for found in lists for ask in found.get("asks") or ()),
-        "accepted": sum(1 for edit in edits if edit["status"] == ACCEPTED),
-        "rejected": sum(1 for edit in edits if edit["status"] == REJECTED),
-        "waiting_edits": sum(1 for edit in edits if edit["status"] == PROPOSED),
-        "waiting_pages": sum(1 for page_id in pages if proposed_language(payload, page_id)),
+        "asks": sum(len(side.get("asks") or ()) for side in lists),
+        "proposed": sum(ask[items] for side in lists for ask in side.get("asks") or ()),
+        "accepted": sum(1 for item in found if item["status"] == ACCEPTED),
+        "rejected": sum(1 for item in found if item["status"] == REJECTED),
+        f"waiting_{items}": sum(1 for item in found if item["status"] == PROPOSED),
+        "waiting_pages": sum(1 for page_id in pages if side_waiting(payload, page_id, kind)),
     }
 
 
@@ -201,56 +233,87 @@ def latest_ask(payload: Mapping[str, Any], page_id: str) -> dict[str, Any] | Non
     return asks[-1] if asks else None
 
 
-def _language(payload: Mapping[str, Any], page_id: str) -> Mapping[str, Any]:
-    return ((payload.get("pages") or {}).get(page_id) or {}).get(LANGUAGE) or {}
+def _side(payload: Mapping[str, Any], page_id: str, kind: str) -> Mapping[str, Any]:
+    return ((payload.get("pages") or {}).get(page_id) or {}).get(kind) or {}
+
+
+def side_proposals(payload: Mapping[str, Any], page_id: str, kind: str) -> list[dict[str, Any]]:
+    """The page's proposals of ``kind`` (``LANGUAGE`` or ``REFINE``), in order."""
+    return list(_side(payload, page_id, kind).get(SIDE_LISTS[kind]) or [])
+
+
+def side_waiting(payload: Mapping[str, Any], page_id: str, kind: str) -> list[dict[str, Any]]:
+    """The page's proposals of ``kind`` (``LANGUAGE`` or ``REFINE``) still waiting for the
+    owner, in order."""
+    return [item for item in side_proposals(payload, page_id, kind) if item["status"] == PROPOSED]
 
 
 def language_edits(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
     """The page's language edits, in order."""
-    return list(_language(payload, page_id).get("edits") or [])
+    return side_proposals(payload, page_id, LANGUAGE)
 
 
 def proposed_language(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
     """The page's language edits still waiting for the owner, in order."""
-    return [edit for edit in language_edits(payload, page_id) if edit["status"] == PROPOSED]
+    return side_waiting(payload, page_id, LANGUAGE)
 
 
 def page_proposals(payload: Mapping[str, Any], page_id: str, kind: str) -> list[dict[str, Any]]:
-    """The page's proposals of ``kind`` (``FIXES`` or ``LANGUAGE``), in order."""
-    return page_fixes(payload, page_id) if kind == FIXES else language_edits(payload, page_id)
+    """The page's proposals of ``kind`` (``FIXES``, ``LANGUAGE`` or ``REFINE``), in order."""
+    return page_fixes(payload, page_id) if kind == FIXES else side_proposals(payload, page_id, kind)
 
 
 def latest_of(payload: Mapping[str, Any], page_id: str, kind: str) -> dict[str, Any] | None:
     """The page's latest ask of ``kind`` (``None``: none)."""
     if kind == FIXES:
         return latest_ask(payload, page_id)
-    asks = _language(payload, page_id).get("asks") or []
+    asks = _side(payload, page_id, kind).get("asks") or []
     return asks[-1] if asks else None
+
+
+def record_side(payload: dict[str, Any], page_id: str, kind: str, ask: Mapping[str, Any],
+                items: Sequence[Mapping[str, Any]]) -> None:
+    """Add one ask of ``page_id`` of ``kind`` (``LANGUAGE``: step 11, its edits each with its
+    ``warning`` and ``sentences``; ``REFINE``: step 10, its refined sections) to ``payload``;
+    the page's still-proposed proposals of that kind are dropped first, and step 10's ask
+    also drops the page's still-proposed language edits (step 11 reads the changed sentences
+    again)."""
+    page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
+    name = SIDE_LISTS[kind]
+    found = page.setdefault(kind, {"asks": [], name: []})
+    drop_side(payload, page_id, kind)
+    if kind == REFINE:
+        drop_side(payload, page_id, LANGUAGE)
+    number = len(found["asks"]) + 1
+    found["asks"].append({"ask": number, **ask, name: len(items)})
+    prefix = "L" if kind == LANGUAGE else "R"
+    found[name] += [{"id": f"{page_id}:{prefix}{number}.{index}", "ask": number, **item,
+                     "status": PROPOSED, "problem": item.get("problem") or "",
+                     "decided_at": None}
+                    for index, item in enumerate(items, start=1)]
 
 
 def record_language(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
                     edits: Sequence[Mapping[str, Any]]) -> None:
-    """Add one step-10 ask of ``page_id`` and the edits it proposes (each with its
-    ``warning`` and ``sentences``) to ``payload``; the page's still-proposed language edits
-    are dropped first."""
-    page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
-    found = page.setdefault(LANGUAGE, {"asks": [], "edits": []})
-    drop_language(payload, page_id)
-    number = len(found["asks"]) + 1
-    found["asks"].append({"ask": number, **ask, "edits": len(edits)})
-    found["edits"] += [{"id": f"{page_id}:L{number}.{index}", "ask": number, **edit,
-                        "status": PROPOSED, "problem": "", "decided_at": None}
-                       for index, edit in enumerate(edits, start=1)]
+    """``record_side`` of a step-11 ask."""
+    record_side(payload, page_id, LANGUAGE, ask, edits)
+
+
+def drop_side(payload: dict[str, Any], page_id: str, kind: str) -> int:
+    """Drop the page's still-proposed proposals of ``kind`` (``LANGUAGE`` or ``REFINE``);
+    returns how many."""
+    found = ((payload.get("pages") or {}).get(page_id) or {}).get(kind)
+    if not found:
+        return 0
+    name = SIDE_LISTS[kind]
+    kept = [item for item in found[name] if item["status"] != PROPOSED]
+    dropped, found[name] = len(found[name]) - len(kept), kept
+    return dropped
 
 
 def drop_language(payload: dict[str, Any], page_id: str) -> int:
     """Drop the page's still-proposed language edits; returns how many."""
-    found = ((payload.get("pages") or {}).get(page_id) or {}).get(LANGUAGE)
-    if not found:
-        return 0
-    kept = [edit for edit in found["edits"] if edit["status"] != PROPOSED]
-    dropped, found["edits"] = len(found["edits"]) - len(kept), kept
-    return dropped
+    return drop_side(payload, page_id, LANGUAGE)
 
 
 def page_fixes(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
@@ -265,14 +328,16 @@ def proposed(payload: Mapping[str, Any], page_id: str) -> list[dict[str, Any]]:
 def record_ask(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
                fixes: Sequence[Fix], problems: Sequence[str]) -> None:
     """Add one ask of ``page_id`` and its fixes (``problems``: why each cannot be accepted,
-    ``""`` when it can) to ``payload``; the page's still-proposed fixes and language edits are
-    dropped (its language edits are proposed again by step 10 once its fixes are decided)."""
+    ``""`` when it can) to ``payload``; the page's still-proposed fixes, language edits and
+    refined sections are dropped (step 10 and step 11 propose again once its fixes are
+    decided)."""
     page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
     number = len(page["asks"]) + 1
     page["asks"].append({"ask": number, **ask, "fixes": len(fixes),
                          "keys": [fix_key(fix) for fix in fixes]})
     drop_proposed(payload, page_id)
     drop_language(payload, page_id)
+    drop_side(payload, page_id, REFINE)
     page["fixes"] += [{"id": f"{page_id}:{number}.{index}", "ask": number, **fix,
                        "status": PROPOSED, "problem": problem, "decided_at": None}
                       for index, (fix, problem) in enumerate(zip(fixes, problems), start=1)]
@@ -398,9 +463,11 @@ def record_run(fixes: dict[str, Any],
                rewritten: Mapping[str, Collection[int]]) -> bool:
     """Put a run's asks (``{page_id: (ask, fixes, problems)}``, ``record_ask``) into the
     fixes file's payload ``fixes``; a page written in full (``rewritten``: the moves made
-    before its new text) drops its waiting fixes and language edits and no longer has to be
-    asked about those moves. Returns whether anything changed (the caller writes the file)."""
+    before its new text) drops its waiting fixes, language edits and refined sections and no
+    longer has to be asked about those moves. Returns whether anything changed (the caller
+    writes the file)."""
     if not asks and not any(moves or proposed(fixes, pid) or proposed_language(fixes, pid)
+                            or side_waiting(fixes, pid, REFINE)
                             for pid, moves in rewritten.items()):
         return False
     for page_id, (ask, found, why) in asks.items():
@@ -408,6 +475,7 @@ def record_run(fixes: dict[str, Any],
     for page_id, moves in rewritten.items():
         drop_proposed(fixes, page_id)
         drop_language(fixes, page_id)
+        drop_side(fixes, page_id, REFINE)
         if moves:
             covered(fixes, page_id, moves)
     return True

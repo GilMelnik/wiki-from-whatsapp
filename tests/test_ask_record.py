@@ -1,4 +1,4 @@
-"""The records of what steps 8, 9 and 10 asked in each update (``page_engine.runs.ask_record``):
+"""The records of what steps 8, 9 and 11 asked in each update (``page_engine.runs.ask_record``):
 the pure comparisons, the record of one update, and the records the steps' runs write (a slice
 and a full run add up, ``--estimate`` writes nothing, no chat date stops a run before any call,
 the steps' own files are what they are without the record). Synthetic pages, no model."""

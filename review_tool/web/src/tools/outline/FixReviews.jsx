@@ -13,7 +13,8 @@ import { ACCEPT_VERSION, namesText, reviewerName, suggestionGroups, VERDICTS, ve
 // this version" (the fix is accepted as the reviewer wrote it; undo gives back the model's);
 // one that does not says why it cannot be accepted (it does not fit the page as it is now, or
 // brings new problems). A decided fix's versions are shown as they were proposed. A fix
-// accepted in a reviewer's version says whose, and shows the model's own edits.
+// accepted in a reviewer's version says whose, and shows the model's own edits. A claim whose
+// text the page gives (`page.claims`, a page of refined sections) shows that text.
 
 function ReviewRow({ review }) {
   const verdict = VERDICTS[review.verdict] ?? { label: review.verdict, badge: "badge-slate" };
@@ -30,15 +31,16 @@ function ReviewRow({ review }) {
   );
 }
 
-/** A version's claim lines against the model's (fixes.versionDifferences). */
-function VersionAccounting({ differences }) {
+/** A version's claim lines against the model's (fixes.versionDifferences); `claims`: the
+ *  claims' texts by short id, when the page gives them. */
+function VersionAccounting({ differences, claims }) {
   return (
     <>
       {differences.lines.length > 0 && (
         <ul className="space-y-1 text-xs text-slate-600">
           {differences.lines.map((line, index) => (
             <li key={index} className={line.differs ? "text-violet-700" : ""}>
-              <AccountingLine line={line} />
+              <AccountingLine line={line} claims={claims} />
               {line.differs && <span className="badge badge-violet ms-1">differs from the model's</span>}
             </li>
           ))}
@@ -50,7 +52,7 @@ function VersionAccounting({ differences }) {
           <ul className="space-y-1">
             {differences.dropped.map((line, index) => (
               <li key={index} className={VERSION_DELETED_CLASS}>
-                <AccountingLine line={line} />
+                <AccountingLine line={line} claims={claims} />
               </li>
             ))}
           </ul>
@@ -103,7 +105,7 @@ function Version({ group, fix, page, busy, send, titles, marks }) {
       {drawing.edits.map((edit, index) => (
         <ProposedEdit key={index} edit={edit} titles={titles} marks={marks} addedClass={VERSION_ADDED_CLASS} />
       ))}
-      {differences ? <VersionAccounting differences={differences} /> : <Accounting fix={suggestion} />}
+      {differences ? <VersionAccounting differences={differences} claims={page.claims ?? null} /> : <Accounting fix={suggestion} claims={page.claims ?? null} />}
     </div>
   );
 }

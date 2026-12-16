@@ -2,13 +2,16 @@
 task 106). The review site calls these (the Outline tool for the fixes, the Proofreading tool
 for the language edits, task 107); no model is called.
 
-There are two kinds of proposal, decided by ONE store (``FixStore``): the FIXES the update
-call proposed (``CONTENT``, this module) and the LANGUAGE EDITS step 10 proposed
-(``page_engine.runs.language_store.LANGUAGE_EDITS``). The store's code is the same for both:
+There are three kinds of proposal, decided by ONE store (``FixStore``): the FIXES the update
+call proposed (``CONTENT``, this module), the LANGUAGE EDITS step 11 proposed
+(``page_engine.runs.language_store.LANGUAGE_EDITS``) and the REFINED SECTIONS step 10 proposed
+(``page_engine.runs.refine_store.REFINED_SECTIONS``). The store's code is the same for all:
 the locks, the check that the owner's screen is current, the choice of the proposals, the
 accept record and its undo. A kind (``Proposals``) says only what differs: where its
 proposals are in the fixes file, how one is checked and applied on the page as it stands
-(``Proposals.open``: a ``Decision``), and what is stored on the page after a decision.
+(``Proposals.open``: a ``Decision``), what is stored on the page after a decision, and
+whether an accept of several tries again, in more passes, those that could not be taken yet
+(``Proposals.passes``: the refined sections, whose claims left out depend on the order).
 
 Every decision works on the files of a ``page_engine.runs.page_files.PageFiles`` (the section
 mover is one): it takes the cross-process locks of the files it may write (the pages, their
@@ -30,7 +33,7 @@ edited copy, the fixes file) and works on the files as they are then. For fixes:
   decided its last fix.
 - When every fix of the page's latest ask is decided, the page is stored with its stored state
   advanced by what that ask covered and still holds (``fixes_file.finished_state``; a move made
-  since keeps what it stored), so step 8 keeps it and the mover and step 10 see a current
+  since keeps what it stored), so step 8 keeps it and the mover and step 11 see a current
   page; a new claim that only rejected fixes accounted for is left out with the editor's reason
   (``fixes_file.finished_parts``). A page that left the plan, has no claims any more or is due
   for a full write stores nothing: its fixes are only marked rejected.
@@ -64,6 +67,7 @@ from page_engine.fixes.fixes_file import (
     MADE,
     MODEL,
     PROPOSED,
+    REFINE,
     REJECTED,
     finished_parts,
     finished_state,
@@ -93,7 +97,7 @@ from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z
 
 # How the messages name the proposals of each kind.
-PLURALS = {FIXES: "fixes", LANGUAGE: "language edits"}
+PLURALS = {FIXES: "fixes", LANGUAGE: "language edits", REFINE: "refined sections"}
 
 
 class FixRefused(Refused):
@@ -130,6 +134,8 @@ class Proposals:
 
     name = FIXES
     one = "fix"
+    # Whether an accept of several takes, in more passes, those a pass could not take yet.
+    passes = False
 
     @property
     def plural(self) -> str:
@@ -199,12 +205,19 @@ class ContentDecision(Decision):
             state = finished_state(state, job.state, ask, parts, job.context)
         record = {"ask": ask["ask"] if ask else None, "finished": finished,
                   "accepted": [fix["id"] for fix in fixes if fix["status"] == ACCEPTED]}
-        item, stored = self.run.fixed(job, parts, state, record)
-        backups, written = write_pages(wiki, self.files.pages, {page_id: item}, {page_id: stored})
-        return {"finished": finished,
-                "record": {"backups": {name: str(path) if path else None
-                                       for name, path in backups.items()},
-                           "written": written}}
+        return {"finished": finished, "record": self.written(parts, state, record)}
+
+    def written(self, parts: PageParts, state: Mapping[str, Any],
+                record: Mapping[str, Any]) -> dict[str, Any]:
+        """Store the page with ``parts`` and the page state ``state`` as a fix stores it
+        (``PageRun.fixed``; ``record``: what its report says); returns the backups and the
+        written files an undo needs."""
+        page_id = self.job.page_id
+        item, stored = self.run.fixed(self.job, parts, state, record)
+        backups, written = write_pages(self.wiki, self.files.pages, {page_id: item},
+                                       {page_id: stored})
+        return {"backups": {name: str(path) if path else None for name, path in backups.items()},
+                "written": written}
 
 
 CONTENT = Proposals()
@@ -307,13 +320,19 @@ class FixStore:
         accept's record (the caller holds the locks); see ``accept``."""
         kind = self.kind
         decision = kind.open(self.files, wiki, payload, page_id)
-        accepted, refused = [], {}
-        for fix in chosen:
-            problem = decision.take(fix)
-            if problem:
-                refused[fix["id"]] = problem
-            else:
-                accepted.append(fix)
+        accepted, refused, left = [], {}, list(chosen)
+        while left:
+            refused = {}
+            for fix in left:
+                problem = decision.take(fix)
+                if problem:
+                    refused[fix["id"]] = problem
+                else:
+                    accepted.append(fix)
+            taken = len(left) - len(refused)
+            left = [fix for fix in left if fix["id"] in refused]
+            if not kind.passes or not taken:
+                break
         if not accepted:
             return {"accepted": [], "refused": refused, "accept": None, "finished": False}
         now = utc_now_z()

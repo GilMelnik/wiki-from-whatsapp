@@ -5,7 +5,7 @@ points first and the article from them, how to write) are the same for every cal
 or updates a page: the full write (``step_8_write_pages.prompts``) and the update call
 (``page_engine.fixes.update_prompt``) each add only what they return. The owner's rules for
 Hebrew text (``HEBREW_WRITING_RULES``, ``HEBREW_FIXED_SPELLINGS``) are also the language
-editor's (``step_10_proofread.proofreader``). The user segments every call starts with: the
+editor's (``step_11_proofread.proofreader``). The user segments every call starts with: the
 link catalogue (``catalogue_segment``, its own cache breakpoint), the page's brief and the
 corpus's "as of" date (``page_block``) and its claims (``claims_block``, ``claim_line`` each).
 ``POINTS_PROPERTIES`` is the schema of the points and the claims left out that every answer of
@@ -25,7 +25,7 @@ from page_engine.model.points import KINDS, POINTS_CONFIG, REASONS
 from utils.llm_client import CacheSegment
 
 # The owner's rules for Hebrew text on the wiki: the writer follows them (rule 9) and the
-# language editor of step 10 corrects what breaks them.
+# language editor of step 11 corrects what breaks them.
 HEBREW_WRITING_RULES = (
     "Hebrew first. A sentence, a heading or a list item that is mostly Hebrew starts with a "
     "Hebrew word, never with a word in Latin letters: text that opens with a Latin word is laid "

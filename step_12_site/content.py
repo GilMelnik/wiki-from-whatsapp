@@ -1,21 +1,21 @@
-"""What step 11 publishes, computed in memory from the plan (C7), the written pages (C9), the
+"""What step 12 publishes, computed in memory from the plan (C7), the written pages (C9), the
 claim records (C6) and the period of the chat messages (``utils.threads_io.messages_period``).
 
 ``Site(plan, pages, claims, period)`` decides which planned pages are published (those that have a written
 page), builds the navigation from the plan's tree, renders every generated markdown file
 (pages with their OKF front matter, label pages, the home page, the info pages, redirect stubs
 for merged ids) and collects the problems found on the way in ``issues``. Nothing here writes to
-the disk. The about page's numbers (``numbers``, ``step_11_site.process_numbers``) are counted
+the disk. The about page's numbers (``numbers``, ``step_12_site.process_numbers``) are counted
 from the pipeline's files, plus the entity tag pages counted here.
 
 A page's ``entities`` (front matter, and so the MCP index) are published as true for the body
 that is published: a listed name stays only when the page's text holds it or one of its
-entity's aliases (``page_engine.model.names_in_text``, the rule step 8 and step 10 list them
-by). Steps 8 and 10 store the list by that rule already; filtering here again covers a body
+entity's aliases (``page_engine.model.names_in_text``, the rule step 8 and step 11 list them
+by). Steps 8 and 11 store the list by that rule already; filtering here again covers a body
 that reached the site without passing through either (a hand edit of the pages file, a page
 stored before the rule). Filtering never adds a name: step 8's next run does.
 
-Entity tags (``step_11_site.entity_tags``, the owner's rule over the claims each page cites and
+Entity tags (``step_12_site.entity_tags``, the owner's rule over the claims each page cites and
 names in its text) are labels of kind ``site.entity_tags.kind`` that only the site has: ``catalog`` holds the plan's
 labels and the tags alike, so a tag gets a page next to the label pages (its title, then the
 pages, nothing else), a place in the labels' navigation and its id in ``page_labels``.
@@ -24,7 +24,7 @@ Entities the owner still has to decide on (``waiting``) get no tag.
 Wiki links in page bodies are resolved here: ``[[page_id|text]]`` becomes a relative markdown
 link to that page, ``[[label:label_id|text]]`` a link to the label's page; a link to a merged
 id goes to the survivor; a link to anything not published becomes its plain text. The
-references under a page are rendered from the claim records (``step_11_site.references``).
+references under a page are rendered from the claim records (``step_12_site.references``).
 
 A page that cites a withheld claim (``withheld``: a negative statement about a named entity
 that fewer than two members reported, ``step_5_same_complaint.withhold``) is an issue of kind
@@ -43,10 +43,10 @@ from page_engine.model.checks import cited_ids
 from page_engine.model.inputs import hebrew_month
 from page_engine.model.names_in_text import TextNames
 from step_6_plan.model import check_plan, iter_nodes
-from step_11_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_tags, page_texts
-from step_11_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
-from step_11_site.process_numbers import ProcessNumbers
-from step_11_site.references import References
+from step_12_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_tags, page_texts
+from step_12_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
+from step_12_site.process_numbers import ProcessNumbers
+from step_12_site.references import References
 from utils.config import section
 from utils.okf import render_page, validate_front_matter
 from utils.wiki_links import WikiLink, replace_wiki_links

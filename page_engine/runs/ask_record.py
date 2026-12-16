@@ -1,4 +1,4 @@
-"""What steps 8, 9 and 10 asked in each update: the record the Outline and Proofreading tabs'
+"""What steps 8, 9 and 11 asked in each update: the record the Outline and Proofreading tabs'
 "Changed by the last update" read (task 109b).
 
 Each step keeps its own file (``PAGE_ASKS_PATH``, ``PLACEMENT_ASKS_PATH``,
@@ -12,7 +12,7 @@ is written into the fixes file, the suggestions file or the moves log. Shape (2-
 
 ``asks`` are the numbers of the asks a run added to the fixes file (``fixes_file``: an ask of a
 page is numbered from 1 and never removed, so a number names it for good): step 8's and step
-9's fix asks (``kind`` ``FIXES``), step 10's language asks (``LANGUAGE``). ``suggestions`` are
+9's fix asks (``kind`` ``FIXES``), step 11's language asks (``LANGUAGE``). ``suggestions`` are
 the keys (``suggestions_file.item_key``) of the suggested moves step 9's run added to the
 suggestions file. A run that added nothing is not recorded. The runs of the last update (every
 run whose ``chat_until`` is the last update's, ``update_run.last_update``) together say what

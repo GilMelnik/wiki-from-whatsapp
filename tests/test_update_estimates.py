@@ -24,7 +24,7 @@ from utils.embedder import embed_texts
 from utils.llm_client import Classifier, LLMClient, Question
 from utils.llm_client.ask import batch_route
 from utils.model_prices import ESTIMATE_CONFIG, batch_price, usd
-from utils.paths import STEP_3, STEP_4, STEP_7, STEP_8, STEP_9, STEP_10
+from utils.paths import STEP_3, STEP_4, STEP_7, STEP_8, STEP_9, STEP_11
 from utils.token_counters import CharTokenCounter
 
 STEPS = {step.key: step for step in SERVED_STEPS.steps}
@@ -92,7 +92,7 @@ def _results() -> dict[str, dict[str, Any]]:
                  "moves": {"estimate": [{"page": "c", "mode": "update", "reasons": ["moves"],
                                          "input_tokens": 100_000}],
                            "input_tokens": 100_000, "batch": True, "waiting": 0}},
-        STEP_10: {"calls": 2, "batch": True, "estimate": [
+        STEP_11: {"calls": 2, "batch": True, "estimate": [
             {"page": "a", "chars": 15_600, "new_sentences": 3},
             {"page": "b", "chars": 15_601, "new_sentences": 1}]},
     }
@@ -111,7 +111,7 @@ def _results() -> dict[str, dict[str, Any]]:
     (STEP_9, 3, (200_000 * 8 + 6000 * 2 * 40) / 1e6 * 0.5 + (100_000 * 8 + 6000 * 40) / 1e6 * 0.5),
     # two proofreading calls (Fable, batch): 10,000 and 10,001 input tokens at the Hebrew
     # 1.56 characters per token, 23,000 output tokens each
-    (STEP_10, 2, ((10_000 + 10_001) * 8 + 2 * 23000 * 40) / 1e6 * 0.5),
+    (STEP_11, 2, ((10_000 + 10_001) * 8 + 2 * 23000 * 40) / 1e6 * 0.5),
 ])
 def test_estimates_are_priced_from_config(key: str, calls: int, usd: float) -> None:
     seen: dict[str, Any] = {}
@@ -123,7 +123,7 @@ def test_estimates_are_priced_from_config(key: str, calls: int, usd: float) -> N
     estimate = Estimator(lambda step: fake_run)(STEPS[key])
     assert estimate.paid_calls == calls and estimate.usd == pytest.approx(usd)
     assert seen["estimate"] is True and estimate.line().startswith(estimate.what)
-    if key not in (STEP_7, STEP_10):
+    if key not in (STEP_7, STEP_11):
         assert isinstance(seen["count_tokens"], CharTokenCounter)
     if key == STEP_3:
         assert seen["count_tokens"].chars_per_token == 1.39

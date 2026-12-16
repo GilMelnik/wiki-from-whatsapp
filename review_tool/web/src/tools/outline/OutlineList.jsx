@@ -1,13 +1,14 @@
 import { Bidi, changedByUpdate, formatCount, ItemList, ProposalsList, UpdateBadges } from "@shell";
-import { pageMarkCount, pageSizeText, PAGES_VIEW, SUGGESTIONS_VIEW, FIXES_VIEW, foldText, itemKind } from "./selection.js";
+import { pageMarkCount, pageSizeText, PAGES_VIEW, SUGGESTIONS_VIEW, FIXES_VIEW, foldText, itemKind, REFINE_VIEW } from "./selection.js";
 import { shownPages } from "./outline.js";
 import { FIXES_KIND } from "./fixes.js";
+import { REFINE_KIND } from "./refine.js";
 
-// The list column of the Outline tool: a switch between the suggested moves, the pages and the
-// proposed fixes at its top (remembered in the browser), then the rows of the chosen view in
-// the shared ItemList. Fixes (the shell's list of proposals, with the fixes' words): the pages
-// whose fixes wait for a decision, each with how many, the decided pages folded under one row;
-// one line when there is nothing to decide. (The language edits step 10 proposes have a tab of
+// The list column of the Outline tool: a switch between the suggested moves, the pages, the
+// proposed fixes and the refined sections at its top (remembered in the browser), then the rows
+// of the chosen view in the shared ItemList. Fixes and Refining (the shell's list of proposals,
+// each with its kind's words): the pages whose proposals wait for a decision, each with how
+// many, the decided pages folded under one row; one line when there is nothing to decide. (The language edits step 11 proposes have a tab of
 // their own, Proofreading.) Suggestions: by group in file order (the group's title and how many wait as the
 // heading), the waiting ones first, the others folded under one row per group (opened with a
 // click; j / k pass over it). Pages: the
@@ -19,6 +20,7 @@ const VIEWS = [
   { id: SUGGESTIONS_VIEW, label: "Suggestions" },
   { id: PAGES_VIEW, label: "Pages" },
   { id: FIXES_VIEW, label: FIXES_KIND.tab, kind: FIXES_KIND },
+  { id: REFINE_VIEW, label: REFINE_KIND.tab, kind: REFINE_KIND },
 ];
 
 const STATE_BADGES = { moved: "badge-emerald", dismissed: "badge-slate", unusable: "badge-rose" };
@@ -27,7 +29,7 @@ const SUGGESTION_UPDATE_BADGES = { new: "New" };
 const PAGE_UPDATE_BADGES = { asked: "Asked by the last update" };
 const STATE_LABELS = { moved: "Moved", dismissed: "Dismissed", unusable: "Cannot be used" };
 
-/** The view switch (tabs); `proposals`: the Fixes view by id (useProposals). */
+/** The view switch (tabs); `proposals`: the lists of proposals by view id (useProposals). */
 function ViewSwitch({ view, waiting, proposals, onView }) {
   return (
     <div className="flex w-full rounded border border-slate-300" role="tablist">
@@ -106,8 +108,8 @@ function PageRow({ page }) {
 }
 
 /** The list column: `view` and its rows; `onSelect(key)` for a suggestion row (or a fold
- *  row), `onPage(id)` for a page; `proposals`: the Fixes view by id (useProposals: its list,
- *  rows and choices); `busy`: a move or a decision is on its way,
+ *  row), `onPage(id)` for a page; `proposals`: the Fixes and Refining views by id
+ *  (useProposals: their lists, rows and choices); `busy`: a move or a decision is on its way,
  *  nothing in the list can be chosen meanwhile. */
 export function OutlineList({ view, onView, suggestions, rows, selectedKey, onSelect, pages, pageId, onPage, query, onQuery, busy, proposals, updated = false }) {
   const found = view === PAGES_VIEW ? shownPages(pages, { query }) : [];

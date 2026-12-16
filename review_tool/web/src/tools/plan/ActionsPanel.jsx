@@ -129,7 +129,7 @@ export function ActionsPanel({ overview, selectedId, proposal, labelsView, savin
         {tagsRow && (
           <p className="text-slate-500">
             Decide on each entity in the main column. A decision is saved at once; the site uses it at its next build
-            (step 11).
+            (step 12).
           </p>
         )}
         {setsRow && (

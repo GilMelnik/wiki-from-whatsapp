@@ -16,9 +16,9 @@ again and again (one second ask that names the problems and takes only the chang
 written in code (``front_matter``). A negative statement about a named entity that fewer
 than two members reported never reaches the writer (``withhold`` in ``config.json``): code adds
 it to its page's ``left_out`` with reason ``withheld`` and lists it in ``metadata.withheld``. The body keeps
-its ``[^g-…]`` marks (short ids) only: step 11 renders
+its ``[^g-…]`` marks (short ids) only: step 12 renders
 the references from the claims (a body stored with definitions keeps them until its text
-changes; step 11 ignores them). The points and the claims left out are stored with the page:
+changes; step 12 ignores them). The points and the claims left out are stored with the page:
 an update starts from them.
 
 Re-runs (C14) work per page. ``metadata.pages[page_id]`` keeps a fingerprint of the writer
@@ -52,7 +52,7 @@ changed is no change for the page (task 115, ``inputs.names_only``):
   no call: code's changes are stored as for a waiting page (``code_only``);
 - a page that left the plan, or has no claims any more, is dropped.
 The step does not proofread: the Hebrew language edit runs after the placement check and the
-owner's moves (``step_10_proofread.run``: it proposes edits the owner accepts into the EDITED
+owner's moves (``step_11_proofread.run``: it proposes edits the owner accepts into the EDITED
 file). A page stored after
 fixes carries its ``language_edits`` record over, so only the sentences that changed are
 proofread on the next pass; a page written in full drops it (all its text is new).
@@ -98,7 +98,7 @@ Output: ``wiki_pages.json`` (C9) ``{pages: {page_id: {front_matter, body_md, poi
 left_out, language_edits?, input_fingerprint}}, metadata: {sources, inputs, pages, as_of,
 models, batch, config, git_commit, generated_at, run, summary, withheld}}``; ``points`` = ``[{kind,
 statement, claims}]``, ``left_out`` = ``[{claim, reason}]`` (short ids); ``language_edits`` =
-the last proofreading of the text (``step_10_proofread.proofreader``), carried over by an update;
+the last proofreading of the text (``step_11_proofread.proofreader``), carried over by an update;
 ``withheld`` = ``[{claim, page_id, entity_ids, supporter_count}]`` (ids and numbers only);
 ``batch`` = whether this run's calls went through the batch API;
 ``sources`` = the files read, by role (``claims``, ``entities``, ``audit``, ``plan``,

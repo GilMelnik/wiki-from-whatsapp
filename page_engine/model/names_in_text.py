@@ -1,6 +1,6 @@
 """Whether a page's text names an entity: the one rule behind a page's ``entities`` list (step
-8's front matter, step 10 after a language edit, step 11 when it publishes) and the pages of an
-entity tag (``step_11_site.entity_tags``). The owner's rule: a page lists a name, and counts for
+8's front matter, step 11 after a language edit, step 12 when it publishes) and the pages of an
+entity tag (``step_12_site.entity_tags``). The owner's rule: a page lists a name, and counts for
 an entity's tag, only when its final text holds that name or one of the entity's aliases.
 
 The text is what a reader sees: the body without stored reference definitions and without

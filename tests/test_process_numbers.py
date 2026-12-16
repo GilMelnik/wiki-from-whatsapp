@@ -1,4 +1,4 @@
-"""The process in numbers on the about page (``step_11_site.process_numbers``): every placeholder
+"""The process in numbers on the about page (``step_12_site.process_numbers``): every placeholder
 counted from synthetic files, the thousands separator, the ratios and their formats, the unknown
 placeholder, the strict build that stops on a missing file (or a ratio that cannot be made) and
 the lenient preview that leaves the sentence out."""
@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from step_11_site.info_pages import about_body
-from step_11_site.process_numbers import (
+from step_12_site.info_pages import about_body
+from step_12_site.process_numbers import (
     BUILD_COUNTS,
     RATIOS,
     MissingNumber,
@@ -23,7 +23,7 @@ from step_11_site.process_numbers import (
     ProcessNumbers,
     placeholders,
 )
-from step_11_site.run import run
+from step_12_site.run import run
 from tests.claim_fixtures import claim_record, claim_records, write_claim_inputs
 from tests.site_fixtures import (
     ANCHORS_FILE,
@@ -123,7 +123,7 @@ def test_ratios_are_averages_with_one_decimal_and_percents_with_one_below_ten() 
 @pytest.mark.parametrize("strict", [True, False])
 def test_a_ratio_over_zero_is_missing_and_named(strict: bool, caplog: pytest.LogCaptureFixture) -> None:
     numbers = ProcessNumbers(PipelineFiles(), strict=strict).with_counts(plan_claims=0, plan_prompt_claims=0)
-    with caplog.at_level(logging.WARNING, logger="step_11_site.process_numbers"):
+    with caplog.at_level(logging.WARNING, logger="step_12_site.process_numbers"):
         if strict:
             with pytest.raises(MissingNumber, match=r"\{plan_prompt_percent\}.*divides by \{plan_claims\}, which is 0"):
                 numbers.sentence("{plan_prompt_percent}%")
@@ -158,14 +158,14 @@ def test_strict_numbers_name_the_placeholder_and_the_missing_file(tmp_path: Path
     files = PipelineFiles(placement=tmp_path / "nowhere" / "placement.json")
     with pytest.raises(MissingNumber, match=r"\{placement_findings\}.*step 9.*nowhere/placement\.json"):
         ProcessNumbers(files, strict=True).sentence("{placement_findings} ממצאים.")
-    with pytest.raises(MissingNumber, match=r"\{entity_tags\}.*while step 11 builds"):
+    with pytest.raises(MissingNumber, match=r"\{entity_tags\}.*while step 12 builds"):
         ProcessNumbers(files, strict=True).sentence("{entity_tags} תגיות.")
 
 
 def test_proofreading_that_never_ran_is_missing_not_zero(tmp_path: Path) -> None:
     files, _ = _files(tmp_path)
     files.proofread.unlink()
-    with pytest.raises(MissingNumber, match=r"\{proofread_changes\}.*step 10"):
+    with pytest.raises(MissingNumber, match=r"\{proofread_changes\}.*step 11"):
         ProcessNumbers(files, strict=True).sentence("{proofread_changes} החלפות.")
 
 
@@ -184,7 +184,7 @@ def test_lenient_numbers_leave_the_sentence_out_and_log_why(tmp_path: Path, capl
                                 assignments=tmp_path / "no-assignments.json",
                                 placement=tmp_path / "no-placement.json")
     numbers = ProcessNumbers(files, strict=False)
-    with caplog.at_level(logging.WARNING, logger="step_11_site.process_numbers"):
+    with caplog.at_level(logging.WARNING, logger="step_12_site.process_numbers"):
         body = about_body(numbers)
         assert numbers.sentence("{messages} ו-{plan_pages}") is None
     filled = {"messages": "2", "conversations": "2", "messages_per_conversation": "1.0", "kept_conversations": "1",

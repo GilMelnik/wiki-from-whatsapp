@@ -3,7 +3,7 @@ import { FIXES_ARTIFACT, Layout, ProposalsList, ProposalsOverview, ProposalsPane
 import { api } from "./api.js";
 import { DETAIL_SCREEN, LANGUAGE_KIND, LIST_SCREEN, phoneScreen, TOOL_ID } from "./proofreading.js";
 
-// Proofreading: the language edits step 10 proposes, built as the Outline's Fixes list is (the
+// Proofreading: the language edits step 11 proposes, built as the Outline's Fixes list is (the
 // shell's list of proposals): the pages whose edits wait on the left, the chosen page alone in
 // the main panel. A page shows its edits in two groups, the mistakes first, each edit in its
 // paragraph with its kind and the editor's reason, accepted or rejected one by one;
@@ -11,11 +11,11 @@ import { DETAIL_SCREEN, LANGUAGE_KIND, LIST_SCREEN, phoneScreen, TOOL_ID } from 
 // numbers), "Reject all rewordings" its waiting rewordings; "Undo the last accept" puts the page
 // back. After a decision the next edit that waits is chosen, then the next page whose edits
 // wait. The choice is remembered in the browser. On a phone the list and the chosen page are
-// two screens, with a way back. "Changed by the last update" keeps the pages step 10 asked in the
+// two screens, with a way back. "Changed by the last update" keeps the pages step 11 asked in the
 // last update and their edits of those asks, proposed and decided (each marked in every view).
 
-// The proofreading record says when step 10 last read the pages: every accept changes a page,
-// so its "out of date, run step 10" notice would follow each decision; this tool keeps quiet
+// The proofreading record says when step 11 last read the pages: every accept changes a page,
+// so its "out of date, run step 11" notice would follow each decision; this tool keeps quiet
 // about it (the Status tab still shows it).
 const QUIET_STALE = ["proofread"];
 const NO_TITLES = {};

@@ -6,6 +6,7 @@ export."""
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -33,11 +34,12 @@ from utils.paths import (
     STEP_9,
     STEP_10,
     STEP_11,
+    STEP_12,
 )
 from utils.step_lease import StepLease
 
 UPDATE_ORDER = [STEP_1, STEP_2, STEP_3, STEP_4, STEP_5, STEP_7, STEP_8,
-                STEP_9, STEP_10, STEP_11]
+                STEP_9, STEP_10, STEP_11, STEP_12]
 
 
 @pytest.fixture
@@ -239,7 +241,7 @@ def test_the_lease_names_the_running_step(world: World) -> None:
 def test_the_stop_after_step_9_names_the_outline_tool(world: World) -> None:
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_8)
     outcome = world.run(pay=PAID_STEPS)
-    assert outcome.status == STOPPED and world.calls == UPDATE_ORDER[:-2]
+    assert outcome.status == STOPPED and world.calls == UPDATE_ORDER[:-3]
     assert world.state()["update"]["stopped"]["step"] == STEP_9
     assert "python -m review_tool --tool outline" in outcome.message
     assert UPDATE_CONFIG["review_hints"]["section_suggestions"] in outcome.message
@@ -305,29 +307,57 @@ def test_after_moves_at_the_outline_step_9_runs_again_not_step_8(world: World) -
     world.write_json(world.node("page_fixes").original, {"items": ["accepted"], "metadata": {}})
     world.review_waiting[STEP_9] = 0
     assert run_to_the_end(world, pay=PAID_STEPS) == []
-    assert world.calls == [STEP_9, STEP_9, STEP_10, STEP_11]  # never step 8
+    assert world.calls == [STEP_9, STEP_9, STEP_10, STEP_11, STEP_12]  # never step 8
 
 
-def test_the_update_stops_after_step_10_while_its_language_edits_wait(world: World) -> None:
-    """Task 106: step 10 proposes language edits; the update stops at the Proofreading tool
+def test_the_update_stops_after_step_11_while_its_language_edits_wait(world: World) -> None:
+    """Task 106: step 11 proposes language edits; the update stops at the Proofreading tool
     (task 107) while they wait (not because its record changed), and running it again goes
     on."""
-    world.review_waiting[STEP_10] = 3
-    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
+    world.review_waiting[STEP_11] = 3
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_10)
     world.calls.clear()
     outcome = world.run(pay=PAID_STEPS)
-    assert outcome.status == STOPPED and world.calls == [STEP_10]
+    assert outcome.status == STOPPED and world.calls == [STEP_11]
     stopped = world.state()["update"]["stopped"]
-    assert (stopped["step"], stopped["kind"]) == (STEP_10, "review")
+    assert (stopped["step"], stopped["kind"]) == (STEP_11, "review")
     assert UPDATE_CONFIG["review_hints"]["proofread"] in outcome.message
     assert "python -m review_tool --tool proofreading" in outcome.message
     assert "Proofreading tab" in outcome.message
     assert world.run(pay=PAID_STEPS).status == COMPLETED
-    assert world.calls == [STEP_10, STEP_11]
+    assert world.calls == [STEP_11, STEP_12]
 
 
-def test_a_step_10_run_whose_edits_were_all_decided_does_not_stop(world: World) -> None:
-    world.review_waiting[STEP_10] = 0  # its record changed, no edit waits
+def test_the_update_stops_after_step_10_while_its_refined_sections_wait(
+        world: World, caplog: pytest.LogCaptureFixture) -> None:
+    """Task 120: step 10 proposes refined sections; the update stops after it (at the Outline
+    tool) while they wait, not because its record changed, and running it again goes on to
+    proofreading. Its estimate stands in the plan of the update."""
+    world.review_waiting[STEP_10] = 2
+    world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
+    world.calls.clear()
+    with caplog.at_level(logging.INFO, logger="test_update"):
+        assert world.driver().plan(None, Options()).status == NOTHING
+    planned = [record.getMessage() for record in caplog.records]
+    assert any("to run: Step 10 · Refine the text (step_10_refine)" in line for line in planned)
+    assert any("estimate: 2 calls" in line for line in planned)
+    outcome = world.run(pay=PAID_STEPS - {STEP_10})
+    assert outcome.status == STOPPED and world.calls == []
+    assert "Stopped before Step 10 · Refine the text" in outcome.message
+    assert "--pay step_10_refine" in outcome.message
+    outcome = world.run(pay=PAID_STEPS)
+    assert outcome.status == STOPPED and world.calls == [STEP_10]
+    stopped = world.state()["update"]["stopped"]
+    assert (stopped["step"], stopped["kind"]) == (STEP_10, "review")
+    assert UPDATE_CONFIG["review_hints"]["refine"] in outcome.message
+    assert "python -m review_tool --tool outline" in outcome.message
+    world.review_waiting[STEP_10] = 0
+    assert world.run(pay=PAID_STEPS).status == COMPLETED
+    assert world.calls == [STEP_10, STEP_11, STEP_12]
+
+
+def test_a_step_11_run_whose_edits_were_all_decided_does_not_stop(world: World) -> None:
+    world.review_waiting[STEP_11] = 0  # its record changed, no edit waits
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
     assert world.run(pay=PAID_STEPS).status == COMPLETED
 
@@ -341,17 +371,17 @@ def test_without_moves_the_pages_changing_runs_step_9_again_with_no_stop(world: 
     world.calls.clear()
     world.shows_nothing_new = {STEP_9}
     assert run_to_the_end(world, pay=PAID_STEPS) == []
-    assert world.calls == [STEP_9, STEP_10, STEP_11]
+    assert world.calls == [STEP_9, STEP_10, STEP_11, STEP_12]
 
 
 def test_after_a_plan_edit_7_and_8_run_again_before_the_site(world: World) -> None:
     world.run(world.export(newer_chat()), pay=PAID_STEPS, through=STEP_9)
-    assert world.calls == UPDATE_ORDER[:-2]
+    assert world.calls == UPDATE_ORDER[:-3]
     world.write_json(world.node("plan").edited, {"pages": {"new": {}}, "tree": [], "labels": {}})
     world.calls.clear()
     stops = run_to_the_end(world, pay=PAID_STEPS)
     # step 9 checks the pages step 8 rewrote; proofreading reads them after it
-    assert world.calls == [STEP_7, STEP_8, STEP_9, STEP_10, STEP_11]
+    assert world.calls == [STEP_7, STEP_8, STEP_9, STEP_10, STEP_11, STEP_12]
     assert stops == [STEP_7, STEP_8, STEP_9]  # proposals, then fixes, then suggested moves
 
 

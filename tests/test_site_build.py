@@ -1,4 +1,4 @@
-"""``mkdocs build --strict`` on step 11's output: clean, footer kept, metadata hidden, search fix."""
+"""``mkdocs build --strict`` on step 12's output: clean, footer kept, metadata hidden, search fix."""
 
 from __future__ import annotations
 

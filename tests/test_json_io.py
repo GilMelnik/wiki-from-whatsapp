@@ -67,9 +67,9 @@ def test_read_input_says_which_step_needs_a_missing_file_and_names_a_bad_one(tmp
         read_input(target, "step 8", "plan (step 6)")
     target.write_text("{oops", encoding="utf-8")
     with pytest.raises(ValueError, match="plan.json is not valid JSON"):
-        read_input(target, "step 11", "plan (step 6)")
+        read_input(target, "step 12", "plan (step 6)")
     write_json_file({"pages": {}}, target)
-    assert read_input(target, "step 11", "plan (step 6)") == {"pages": {}}
+    assert read_input(target, "step 12", "plan (step 6)") == {"pages": {}}
 
 
 def test_read_export_reads_any_json_and_names_a_missing_export(tmp_path: Path) -> None:

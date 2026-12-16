@@ -11,9 +11,10 @@
 // are remembered under (`stored`); and `emptyText(list)`, `summary(list)`, `rowBadges(page)`,
 // `kindLabel(kind)`, `sections(page)` (the page's proposals under their headings, each with its
 // bulk actions), `pageActions(page)` (the bulk actions of the whole page) and
-// `decisionText(route, result)`. A bulk action: {id, route: "accept" | "reject", group (null:
-// no group), label, count (what it takes; 0: disabled), primary, confirm: {title, text,
-// claims}}.
+// `decisionText(route, result)`; optionally `filters`, `pageNotes(page)`, `FixExtra`,
+// `cardHeading(fix)` and `accountingTitle` (ProposalsPanel.jsx). A bulk action: {id, route:
+// "accept" | "reject", group (null: no group), label, count (what it takes; 0: disabled),
+// primary, confirm: {title, text, claims}}.
 
 import { formatCount } from "./format.js";
 import { countText } from "./planText.js";
@@ -130,13 +131,13 @@ export function shownOrder(page, sections) {
 /**
  * A fix's claim accounting as lines, short ids kept apart from the Hebrew statement:
  * {kind: "join", claim, to} | {kind: "point", pointKind, statement, claims} | {kind:
- * "left_out", claim, reason}.
+ * "left_out", claim, reason, why?} (`why`: the model's reason in words, a refined section's).
  */
 export function accountingLines(fix) {
   return [
     ...(fix.joins ?? []).map((join) => ({ kind: "join", claim: join.claim, to: join.to })),
     ...(fix.points ?? []).map((point) => ({ kind: "point", pointKind: point.kind, statement: point.statement, claims: point.claims })),
-    ...(fix.left_out ?? []).map((entry) => ({ kind: "left_out", claim: entry.claim, reason: entry.reason })),
+    ...(fix.left_out ?? []).map((entry) => ({ kind: "left_out", claim: entry.claim, reason: entry.reason, ...(entry.why ? { why: entry.why } : {}) })),
   ];
 }
 

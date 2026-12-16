@@ -1,5 +1,5 @@
 """A page lists a name only when its text holds it (``page_engine.model.names_in_text``): the
-matcher, the front matter of step 8 (a written page, a kept page with no model call), step 10's
+matcher, the front matter of step 8 (a written page, a kept page with no model call), step 11's
 language edit and a section moved in the Outline tool. Synthetic names only."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from page_engine.model.inputs import PAGES_CONFIG, Corpus
 from page_engine.model.names_in_text import TextNames
 from page_engine.model.sections import LAST, Place
 from page_engine.runs.language_store import LANGUAGE_EDITS
-from step_10_proofread.run import run as proofread_run
+from step_11_proofread.run import run as proofread_run
 from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace
 from tests.plan_fixtures import make_plan
 from tests.section_fixtures import SectionWorkspace, answer, request
@@ -135,7 +135,7 @@ def test_a_language_edit_that_changes_the_names_changes_the_list(tmp_path: Path)
     lead = "פתיח קצר על הדף costs"
     edits = {"costs": [{"old": lead, "new": f"{lead} ועל Clinica Sol", "kind": "grammar",
                         "why": "reads better"}]}
-    proofread_run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=tmp_path / "proofread.json",
+    proofread_run(**ws.step_record(11), pages_artifact=ws.artifact, record_path=tmp_path / "proofread.json",
                   sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                   assignments_path=ws.assignments_path,
                   llm=FakeProofreader(lambda page_id, body: edits.get(page_id, [])))

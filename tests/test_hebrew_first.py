@@ -11,8 +11,8 @@ import pytest
 from step_6_plan import operations as ops
 from step_6_plan.hebrew_first import HEADING, LIST_ITEM, SENTENCE, fails, latin_first
 from step_6_plan.model import PlanError, sync_pages, validation_errors
-from step_11_site.content import HOME_CONFIG
-from step_11_site.run import latin_first_texts
+from step_12_site.content import HOME_CONFIG
+from step_12_site.run import latin_first_texts
 from tests.pages_fixtures import IDS
 from tests.plan_fixtures import make_plan
 from tests.site_fixtures import make_page, make_site_plan, run_site

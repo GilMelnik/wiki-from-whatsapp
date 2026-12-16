@@ -1,15 +1,15 @@
-"""Step 10: proofread the wiki's Hebrew after the placement check, once the owner's moves are made.
+"""Step 11: proofread the wiki's Hebrew after the placement check, once the owner's moves are made.
 
 The order is the owner's (2026-11-13, with step 9's placement check of 2026-12-08): step 8
 writes, step 9 checks which sections and paragraphs sit on the wrong page, the owner moves them
 in the Outline tool (code moves the text, no model rewrites it); only then does the language
-editor read the text, and step 11 publishes it. How it works, in plain words:
+editor read the text, and step 12 publishes it. How it works, in plain words:
 
 - Every planned page with text is read from the EFFECTIVE pages (the edited file when it
   exists, else step 8's file: ``step_9_review.inputs.effective_pages``). Its ``language_edits``
   record holds the fingerprints of the sentences that have been through the editor; every other
   sentence
-  was never proofread (``step_10_proofread.proofreader.sentence_split``): text step 8 wrote or
+  was never proofread (``step_11_proofread.proofreader.sentence_split``): text step 8 wrote or
   an update added, a sentence the owner typed by hand. A page with no such sentence is not
   sent.
 - A sentence a still-proposed language edit stands in (the fixes file's ``language`` lists,
@@ -18,7 +18,7 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
   in the Proofreading tab (``waiting_for_language``).
 - Every other page that has never-proofread text is sent, all in ONE batch (half price;
   ``--sync``: one call per page), to the editor (stage ``proofread``,
-  ``step_10_proofread.proofreader``) with its proofread sentences frozen: an edit that touches
+  ``step_11_proofread.proofreader``) with its proofread sentences frozen: an edit that touches
   one is dropped. So an update that added three sentences to a page pays for one call that may
   change only those three.
 - The run APPLIES NOTHING (task 106, the owner, 2026-12-12: "I want to decide as well on
@@ -35,7 +35,11 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
   against, and the owner could no longer accept them. It is logged and counted
   (``waiting_for_fixes``) and proofread on a pass after its fixes are decided. The other way
   round, when step 8 or step 9 asks a page about its claims or a move, its still-proposed
-  language edits are dropped (``fixes_file.record_ask``) and this step proposes again.
+  language edits are dropped (``fixes_file.record_ask``) and this step proposes again. A page
+  whose refined sections (step 10) wait for the owner is not sent either, for the same reason
+  (``waiting_for_refine``); when step 10 sends a page, its still-proposed language edits are
+  dropped (``fixes_file.record_side``), and the sentences an accepted refined section wrote
+  were never proofread.
 - A failed call loses only its page: nothing is stored for it, and the next pass sends it
   again.
 - The results go into the fixes file and the pages' EDITED file (created from step 8's file
@@ -45,7 +49,7 @@ editor read the text, and step 11 publishes it. How it works, in plain words:
   either; an update starts from the proofread text and keeps the record.
 - ``proofread.enabled: false``: the command does nothing.
 
-    python -m step_10_proofread.run [--estimate] [--only PAGE_ID ...] [--sync]
+    python -m step_11_proofread.run [--estimate] [--only PAGE_ID ...] [--sync]
 
 ``--estimate``: the pages that would be sent and the characters of their prompts, and the pages
 whose fixes or language edits wait; no call.
@@ -76,10 +80,12 @@ from typing import Any
 
 from page_engine.fixes.fixes_file import (
     LANGUAGE,
+    REFINE,
     proposed,
     proposed_language,
     read_fixes,
     record_language,
+    side_waiting,
     write_fixes,
 )
 from page_engine.fixes.language import PROOFREAD_CONFIG, pending
@@ -90,7 +96,7 @@ from page_engine.runs.language_store import stored_page
 from step_4_entities.changes import chat_until_of
 from step_5_same_complaint.claim_records import ClaimSources
 from step_9_review.inputs import effective_pages
-from step_10_proofread.proofreader import (
+from step_11_proofread.proofreader import (
     Proofread,
     Proofreader,
     ProofreadJob,
@@ -108,7 +114,7 @@ from utils.paths import (
     PAGE_FIXES_PATH,
     PROOFREAD_ASKS_PATH,
     PROOFREAD_RECORD,
-    STEP_10,
+    STEP_11,
     WIKI_PAGES,
     Artifact,
     resolve_threads_path,
@@ -166,6 +172,7 @@ class ProofreadPass:
         self.unproofread: list[str] = []  # every page holding text the editor never read
         self.due: list[DuePage] = []      # those this pass sends
         self.waiting: list[str] = []      # those left alone while their fixes wait
+        self.refining: list[str] = []     # those left alone while their refined sections wait
         for page_id in self.written:
             if not unread(pages[page_id], fixes, page_id):
                 continue
@@ -176,6 +183,11 @@ class ProofreadPass:
                 logger.info(f"{page_id}: its fixes wait for the owner's decision; not proofread "
                             "until they are decided")
                 self.waiting.append(page_id)
+                continue
+            if side_waiting(fixes, page_id, REFINE):
+                logger.info(f"{page_id}: its refined sections (step 10) wait for the owner's "
+                            "decision; not proofread until they are decided")
+                self.refining.append(page_id)
                 continue
             context = corpus.context(page_id, catalogue)
             if context is None:
@@ -273,18 +285,19 @@ def run(
     claim records are joined from (default: the effective claims and entities and the audit).
     ``estimate``: no call, nothing written; returns ``estimate`` (``page``, ``chars`` of the
     prompt, ``new_sentences``) and ``calls``. ``fixes_path``: the fixes file (a page with
-    fixes PROPOSED there is left alone; the proposals go there). ``only``: page ids (an unknown
-    one raises ``ValueError``). ``use_batch=False`` (``--sync``): one call per page. ``llm``
+    fixes or refined sections PROPOSED there is left alone; the proposals go there).
+    ``only``: page ids (an unknown one raises ``ValueError``). ``use_batch=False`` (``--sync``): one call per page. ``llm``
     defaults to the ``proofread`` stage client. Returns ``pages_due`` (pages holding text the
     editor never read), ``waiting_for_fixes`` (those of them left alone while their fixes
-    wait), ``waiting_for_language`` (the pages whose language edits wait for the owner) and
+    wait), ``waiting_for_refine`` (those left alone while their refined sections wait),
+    ``waiting_for_language`` (the pages whose language edits wait for the owner) and
     ``review_waiting`` (how many: the update stops for them), ``calls``, ``batch``,
     ``proofread`` (pages saved), ``failed``, ``language_edits`` (edits proposed), ``left``,
     ``written`` and ``backup``. ``threads_path`` (default: the effective conversations) dates
     a pass's update before any call; ``asks_path``: the record of its asks of each update
     (``page_engine.runs.ask_record``).
     """
-    logger = setup_step_logging(STEP_10)
+    logger = setup_step_logging(STEP_11)
     if not PROOFREAD_CONFIG["enabled"]:
         logger.info("Proofreading is off (proofread.enabled: false); nothing to do")
         return {"enabled": False, "calls": 0, "written": False}
@@ -293,12 +306,15 @@ def run(
     stage = PROOFREAD_CONFIG["stage"]
     batch = batch_route(use_batch, llm, stage)
     result: dict[str, Any] = {"enabled": True, "pages_due": len(job.unproofread),
-                              "waiting_for_fixes": job.waiting, "calls": len(job.due),
+                              "waiting_for_fixes": job.waiting,
+                              "waiting_for_refine": job.refining, "calls": len(job.due),
                               "batch": batch}
     logger.info(f"{len(job.unproofread)} pages hold text that was never proofread: "
                 f"{job.unproofread}; this pass sends {len(job.due)}"
                 + (f"; {len(job.waiting)} wait for the owner's decisions on their fixes: "
-                   f"{job.waiting}" if job.waiting else ""))
+                   f"{job.waiting}" if job.waiting else "")
+                + (f"; {len(job.refining)} wait for the owner's decisions on their refined "
+                   f"sections: {job.refining}" if job.refining else ""))
     if estimate:
         rows = job.estimate()
         logger.info(f"Proofreading estimate: {len(rows)} calls, {sum(r['chars'] for r in rows)} "
@@ -309,7 +325,7 @@ def run(
         return {**result, **_waiting(job, fixes_path), "proofread": 0, "failed": [],
                 "language_edits": 0, "left": job.unproofread, "written": False, "backup": None}
     # Which update this pass belongs to, known before anything is asked.
-    chat_until = chat_until_of(threads_path or resolve_threads_path(), "step 10")
+    chat_until = chat_until_of(threads_path or resolve_threads_path(), "step 11")
     with recorded_asks(AskRecord(asks_path), chat_until, fixes_path, LANGUAGE):
         outcomes: dict[str, Proofread] = {}
         if job.due:
@@ -352,7 +368,7 @@ def _waiting(job: ProofreadPass, fixes_path: Path) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Step 10: proofread the text that was never proofread (after the moves).")
+        description="Step 11: proofread the text that was never proofread (after the moves).")
     parser.add_argument("--estimate", action="store_true",
                         help="list the pages that would be sent; no call, nothing written")
     parser.add_argument("--only", nargs="+", metavar="PAGE_ID", help="proofread these pages only")

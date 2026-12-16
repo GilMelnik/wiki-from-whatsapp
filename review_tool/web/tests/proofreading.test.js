@@ -58,7 +58,7 @@ test("the list is the shell's list of proposals with the Proofreading words and 
   assert.deepEqual(languageRowBadges(LIST.pages[2]).map((badge) => badge.text), ["1 mistake"]); // a group with none has no badge
   assert.deepEqual(languageRowBadges(LIST.pages[1]), []);
   assert.equal(languageEmptyText(null), null);
-  assert.equal(languageEmptyText({ exists: false, pages: [], pages_waiting: 0 }), "No language edits: step 10 has proposed none yet.");
+  assert.equal(languageEmptyText({ exists: false, pages: [], pages_waiting: 0 }), "No language edits: step 11 has proposed none yet.");
   assert.equal(languageEmptyText({ exists: true, pages: [page("b", 0, {}, 1)], pages_waiting: 0 }), "No language edit waits: every proposed edit is accepted or rejected.");
   assert.equal(languageEmptyText(LIST), null);
   assert.deepEqual(pageCounts(PAGE), { proposed: 4, accepted: 1, rejected: 0 });

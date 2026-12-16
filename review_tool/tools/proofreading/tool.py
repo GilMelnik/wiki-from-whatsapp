@@ -1,5 +1,5 @@
 """The Proofreading page of the review server: ``python -m review_tool --tool proofreading``
-(task 107). The language edits step 10 proposes (``step_10_proofread``: an edit ``{old, new,
+(task 107). The language edits step 11 proposes (``step_11_proofread``: an edit ``{old, new,
 kind, why}``, kept by code's rules, nothing applied) wait here for the owner, by page, in two
 groups by their kind (``page_engine.fixes.language.edit_group``, ``proofread.mistake_kinds``):
 the MISTAKES, accepted in bulk after a skim, and the REWORDINGS, decided one by one or

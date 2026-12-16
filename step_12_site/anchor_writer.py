@@ -1,4 +1,4 @@
-"""The model that writes the English anchors of new section headings (``step_11_site.heading_anchors``).
+"""The model that writes the English anchors of new section headings (``step_12_site.heading_anchors``).
 
 The stage ``site.heading_links.anchors.stage`` (``llm_client.stages``) gets one request per page
 that has new headings (``AnchorAsk``): the page's id and Hebrew title, the anchors already
@@ -26,7 +26,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from step_4_entities.match_judge import CALL_ERRORS
-from step_11_site.heading_anchors import ANCHOR, ANCHORS_CONFIG, AnchorAsk, MissingAnchor
+from step_12_site.heading_anchors import ANCHOR, ANCHORS_CONFIG, AnchorAsk, MissingAnchor
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 

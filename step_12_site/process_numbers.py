@@ -27,10 +27,10 @@ The counts:
 - ``fixes_proposed`` / ``fixes_accepted``: the fixes the update call proposed for written
   pages (every fix any ask returned, also those dropped when the page was asked again) and the
   ones the owner accepted (the fixes file, ``PAGE_FIXES_PATH``; no file: none);
-- ``proofread_changes``: the language edits the owner accepted (step 10 proposes them, task
-  106), summed over the pages, each since its last step-10 pass (``language_edits.applied``);
+- ``proofread_changes``: the language edits the owner accepted (step 11 proposes them, task
+  106), summed over the pages, each since its last step-11 pass (``language_edits.applied``);
   the pass's record must exist, else proofreading never ran;
-- ``entity_tags``: the tag pages of named things; not in a file: step 11 counts them while it
+- ``entity_tags``: the tag pages of named things; not in a file: step 12 counts them while it
   builds (``ProcessNumbers.with_counts``).
 
 The ratios (``RATIOS``), made from two of the counts above:
@@ -49,9 +49,9 @@ The formats are in ``site.about``: ``number_format`` for a count, ``average_form
 average, and for a percent ``percent_format``, or ``small_percent_format`` below
 ``small_percent_below``.
 
-``ProcessNumbers(strict=True)`` (step 11's build) raises ``MissingNumber`` naming the
+``ProcessNumbers(strict=True)`` (step 12's build) raises ``MissingNumber`` naming the
 placeholder and the file it could not read, so a real build never publishes a sentence with a
-hole. ``strict=False`` (the preview, ``python -m step_11_site.info_pages --out FILE``) leaves such
+hole. ``strict=False`` (the preview, ``python -m step_12_site.info_pages --out FILE``) leaves such
 a sentence out and logs why. An unknown placeholder is an error in both.
 """
 
@@ -89,7 +89,7 @@ from utils.paths import (
 
 logger = logging.getLogger(__name__)
 ABOUT_CONFIG = section("site")["about"]
-# Counted by step 11 while it builds the site, never read from a file.
+# Counted by step 12 while it builds the site, never read from a file.
 BUILD_COUNTS = ("entity_tags",)
 
 
@@ -236,8 +236,8 @@ class PipelineCounts:
 
     def proofread_changes(self) -> int:
         if not self.files.proofread.is_file():
-            raise FileNotFoundError(f"the record of step 10 is missing: {self.files.proofread} "
-                                    "(python -m step_10_proofread.run has not run)")
+            raise FileNotFoundError(f"the record of step 11 is missing: {self.files.proofread} "
+                                    "(python -m step_11_proofread.run has not run)")
         return sum(len((page.get("language_edits") or {}).get("applied") or [])
                    for page in self._pages().values())
 
@@ -283,7 +283,7 @@ class ProcessNumbers:
         return {*self._counters, *BUILD_COUNTS, *RATIOS}
 
     def with_counts(self, **known: int) -> ProcessNumbers:
-        """These numbers plus counts step 11 made itself (``entity_tags``); the counts made so
+        """These numbers plus counts step 12 made itself (``entity_tags``); the counts made so
         far are shared, ``self`` is left as it is."""
         numbers = copy.copy(self)
         numbers._values = {**self._values, **known}
@@ -293,7 +293,7 @@ class ProcessNumbers:
     def _make(self, name: str) -> float:
         """The value of ``name``; ``FileNotFoundError`` or ``NotCounted`` when it cannot be made."""
         if name in BUILD_COUNTS:
-            raise NotCounted("it is counted only while step 11 builds the site")
+            raise NotCounted("it is counted only while step 12 builds the site")
         if name not in RATIOS:
             return self._counters[name]()
         ratio = RATIOS[name]

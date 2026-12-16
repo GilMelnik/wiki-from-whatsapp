@@ -1,6 +1,6 @@
 """The image of the wiki's link previews (``site.share_banner``): render it again from its source.
 
-``python -m step_11_site.share_banner`` turns ``share_banner.source`` (the picture as the owner
+``python -m step_12_site.share_banner`` turns ``share_banner.source`` (the picture as the owner
 chose it, any size) into ``<site.custom_dir>/<share_banner.file>``: cropped from the centre to
 ``width`` x ``height``, without metadata, as a progressive JPEG of ``quality``. The file must
 weigh at most ``max_bytes`` (WhatsApp drops a preview image that is too heavy), else the run
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from utils.config import PROJECT_ROOT, section
 from utils.logging_setup import setup_step_logging
-from utils.paths import STEP_11
+from utils.paths import STEP_12
 
 SITE_CONFIG = section("site")
 BANNER = SITE_CONFIG["share_banner"]
@@ -87,7 +87,7 @@ def render(source: Path, target: Path) -> int:
 
 
 def main() -> None:
-    setup_step_logging(STEP_11)
+    setup_step_logging(STEP_12)
     source, target = PROJECT_ROOT / BANNER["source"], banner_path()
     weight = render(source, target)
     logger.info(f"share banner {source} -> {target}: {BANNER['width']}x{BANNER['height']}, {weight} bytes")
