@@ -208,14 +208,15 @@ def test_about_step_names_a_model_once_when_two_of_its_stages_share_it() -> None
 
 def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(built_site: Path) -> None:
     """Each step: its bold title alone (no period), then the text (with its bullets), the
-    numbers and the models as paragraphs of the same item; eleven items, one list."""
+    numbers and the models as paragraphs of the same item; twelve items, one list."""
     steps = SITE["about"]["steps"]
     article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
     assert article.count("<ol") == 1  # a list broken by a step's text would restart at 1
     numbered = article.split("<ol>", 1)[1].split("</ol>", 1)[0]
     items = re.split(r"<li>\s*<p><strong>", numbered)[1:]
+    assert len(items) == len(steps) == 12
     assert [item.split("</strong></p>", 1)[0] for item in items] == [step["title"] for step in steps]
-    assert [number for number, item in enumerate(items, 1) if "<ul>" in item] == [1, 7, 8, 11]
+    assert [number for number, item in enumerate(items, 1) if "<ul>" in item] == [1, 7, 8, 12]
     for item, step in zip(items, steps):
         paragraphs = re.findall(r"<p>(.*?)</p>", item, re.S)
         named = list(dict.fromkeys(f"<code>{config_value(path)}</code>" for path in step["models"]))
@@ -230,13 +231,30 @@ def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(bu
 
 def test_about_page_percents_are_plain_numbers_before_the_sign(built_site: Path) -> None:
     """The sign stands right of the number on the right-to-left page only when nothing wraps
-    the number: no tag between them, no isolation around it."""
+    the number: no tag between them, no isolation around it. Step 10's percent carries its sign
+    (its sentence has none)."""
     article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
     signs = [match.start() for match in re.finditer("%", article)]
-    assert len(signs) == sum(step["numbers"].count("%") for step in SITE["about"]["steps"]) == 4
+    assert len(signs) == sum(step["numbers"].count("%") for step in SITE["about"]["steps"]) + 1 == 5
     assert all(article[sign - 1].isdigit() for sign in signs)
     assert "(81%)" in article  # 1,000 of 1,234 claims, no decimal from 10 up
     assert "<bdi" not in article and " dir=" not in article
+
+
+def test_about_step_10_is_the_owner_s_item_and_proofreading_opens_with_the_approved_words() -> None:
+    """The owner's wording (2026-12-16), byte for byte, between the placement check and
+    proofreading."""
+    steps = SITE["about"]["steps"]
+    assert steps[9] == {
+        "title": "קיצור הדפים וחידוד הניסוח",
+        "text": "בשלב הזה ה-LLM מקבל דף שלם עם כל הטענות שמאחוריו, ועורך אותו סעיף אחר סעיף. הוא מוחק חזרות, מאחד דיווחים שאומרים כמעט אותו דבר למשפט אחד, ומשאיר מכל טענה את עיקרה. כשיש כמה מחירים לאותו דבר, נשאר רק העדכני, עם התאריך שלו. הקוד בודק שלא נוספו מספר, שם, קישור או הפניה שלא היו בדף, ושכל טענה שהושמטה נרשמה.",
+        "numbers": "נערכו {refined_sections} סעיפים, והדפים התקצרו ב-{refined_percent}.",
+        "models": ["llm_client.stages.refine.model"],
+    }
+    assert steps[8]["models"] == ["llm_client.stages.review.model", "llm_client.stages.update.model"]
+    assert steps[10]["models"] == ["llm_client.stages.proofread.model"]
+    assert steps[10]["text"].startswith("אחרי שההעברות, התיקונים והעריכה הושלמו, ")
+    assert "אחרי שההעברות והתיקונים הושלמו" not in json.dumps(SITE, ensure_ascii=False)
 
 
 def test_about_page_follows_a_model_change_in_config(
