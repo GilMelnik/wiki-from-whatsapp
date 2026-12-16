@@ -17,16 +17,19 @@ row also says:
   (step 9 produces its record; the Outline tool shows the suggested moves the step writes
   there; step 8 writes the pages, and the Outline tool shows the fixes it proposed): the
   update driver stops only when that artifact changed. The stop's hint
-  (``update.review_hints``) is keyed by it, else by the tool (step 11 names its own record,
-  so that its hint, about its language edits in the Proofreading tool, is its own).
+  (``update.review_hints``) is keyed by it, else by the tool (steps 10 and 11 name their own
+  records, so that their hints, about the refined sections in the Outline tool and the language
+  edits in the Proofreading tool, are their own).
 - ``stop_on_change`` (default true): the update driver stops at the review tool when the
   step changed what the tool shows. A step's result may also say that its review waits
   (``review_waiting`` > 0: fixes it asked for wait for the owner), which stops it too. Step 8
   stops only for that (its fixes; a page it wrote is not reviewed there); step 9 for either
-  (its suggested moves changed, or fixes it asked about the owner's moves wait); step 11 only
-  while the language edits it proposed wait.
+  (its suggested moves changed, or fixes it asked about the owner's moves wait); step 10 only
+  while the refined sections it proposed wait; step 11 only while the language edits it
+  proposed wait.
 - ``also_writes``: what else a run rewrites besides what it produces (step 9 embeds the
-  owner's moves: it rewrites the pages and the fixes file; step 11 writes its proposals into
+  owner's moves: it rewrites the pages and the fixes file; step 10 writes its proposals into
+  the fixes file; step 11 writes its proposals into
   the fixes file and its records into the pages' edited file). The review server treats a running
   step as rewriting all of them: no tool save to them, and no step that rewrites one of them
   starts, until it finishes (``Step.writes``).
@@ -96,6 +99,11 @@ STEP_SPECS: tuple[StepSpec, ...] = (
         "placement", "Step 9 · Find and move misplaced sections", "step_9_review.run",
         paid=True, review_tool="outline", review_artifact="section_suggestions",
         also_writes=("pages", "page_fixes"),
+    ),
+    StepSpec(
+        "refine", "Step 10 · Refine the text", "step_10_refine.run",
+        paid=True, review_tool="outline", review_artifact="refine", stop_on_change=False,
+        also_writes=("page_fixes",),
     ),
     StepSpec(
         "proofread", "Step 11 · Proofread the Hebrew", "step_11_proofread.run",

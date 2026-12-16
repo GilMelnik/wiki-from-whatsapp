@@ -12,10 +12,11 @@ on from there (``update_run.driver`` explains the whole flow).
 - ``--plan``: say what the update would do and estimate the next step; change nothing.
 - ``--pay STEP ...``: allow these paid steps (``step_3_extract``, ``step_4_entities``,
   ``step_5_same_complaint``, ``step_7_assign``, ``step_8_write_pages``, ``step_9_review``,
-  ``step_11_proofread``) to make their model calls.
+  ``step_10_refine``, ``step_11_proofread``) to make their model calls.
   Without it a paid step stops the update with its estimate (unless it would make no paid
-  call). Proofreading comes after the placement check's stop at the Outline tool: it reads the
-  text once the owner has moved what belongs on another page. After moving, running the
+  call). The refining (step 10) comes after the placement check's stop at the Outline tool: it
+  reads the text once the owner has moved what belongs on another page, and the update stops
+  after it while its refined sections wait for the owner; proofreading comes after that. After moving, running the
   command again runs step 9 again (not step 8): it asks the pages the moves touched for fixes
   (paid: ``--pay step_9_review``) and stops while they wait in the Outline tool.
 - ``--through STEP``: run up to STEP without stopping for reviews, then stop.

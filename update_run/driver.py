@@ -20,10 +20,11 @@ One update, start to end:
 4. After a step with a review tool whose output changed (for step 9: the suggested moves the
    Outline tool shows, ``StepSpec.review_artifact``; not for step 8: ``stop_on_change``), or
    whose result says its review waits (``review_waiting`` > 0: step 8 while proposed fixes
-   wait, step 9 while the fixes it asked about the owner's moves wait), the update stops
+   wait, step 9 while the fixes it asked about the owner's moves wait, step 10 while its
+   refined sections wait), the update stops
    (unless ``--no-stops`` or ``--through``); running the command again means "reviewed, go
    on". A finished step is never redone, except as in 2: after the owner's moves at step 9's
-   stop, step 9 is stale (the moves log is one of its inputs) and runs again before step 11,
+   stop, step 9 is stale (the moves log is one of its inputs) and runs again before step 10,
    asking the pages the moves touched for fixes, and stops while they wait; after the accepts
    it runs once more (no call) and the update goes on.
 5. Before a step whose review comes first (``review_before``: step 3's Tagged members), the log

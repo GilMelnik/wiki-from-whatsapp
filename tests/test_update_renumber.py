@@ -13,7 +13,7 @@ import pytest
 from tests.update_support import PAID_STEPS, World, newer_chat
 from update_run.driver import COMPLETED, STOPPED
 from update_run.renumber import DONE, REFUSED, Renumbering
-from utils.paths import STEP_8, STEP_9, STEP_11, STEP_12
+from utils.paths import STEP_8, STEP_9, STEP_10, STEP_11, STEP_12
 from utils.step_lease import StepLease
 
 OLD_PROOFREAD, OLD_SITE = "step_10_proofread", "step_11_site"
@@ -153,7 +153,7 @@ def test_an_update_stopped_after_step_8_goes_on_after_the_move(world: World) -> 
     outcome = world.run(pay=PAID_STEPS)  # stops at step 9's review of its findings
     assert outcome.status == STOPPED and world.calls == [STEP_9]
     assert world.run(pay=PAID_STEPS).status == COMPLETED
-    assert world.calls == [STEP_9, STEP_11, STEP_12]
+    assert world.calls == [STEP_9, STEP_10, STEP_11, STEP_12]  # the new step 10 runs too
 
 
 def test_an_update_stopped_after_proofreading_goes_on_with_the_site_only(world: World) -> None:

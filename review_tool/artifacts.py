@@ -32,6 +32,7 @@ from utils.paths import (
     PLACEMENT_PATH,
     PLAN,
     PROOFREAD_RECORD,
+    REFINE_RECORD,
     SAME_COMPLAINT_PATH,
     SAME_COMPLAINT_VETOES_PATH,
     SECTION_MOVES_PATH,
@@ -45,6 +46,7 @@ from utils.paths import (
     STEP_7,
     STEP_8,
     STEP_9,
+    STEP_10,
     STEP_11,
     STEP_12,
     TAGGED_MEMBERS_PATH,
@@ -249,14 +251,23 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
         # the file alone; the update stops at the Outline tool while step 8's or step 9's fixes
         # wait: ``review_tool.steps.StepSpec``).
         ArtifactNode("page_fixes", "Proposed page fixes", PAGE_FIXES_PATH),
-        # The Hebrew language edit after the owner's moves: it proposes edits (the fixes
+        # The refining of the text after the owner's moves: it proposes refined sections (the
+        # fixes file, in ``review_tool.steps.StepSpec.also_writes``) and records what it read;
+        # its record stands for the run (stale when a page changed since, or when step 9 ran
+        # again).
+        ArtifactNode(
+            "refine", "Refined sections", REFINE_RECORD, step=STEP_10,
+            upstream=("claims", "entities", "plan", "assignments", "pages", "placement"),
+        ),
+        # The Hebrew language edit after the refining: it proposes edits (the fixes
         # file) and records what it read (the pages' edited file; both in
         # ``review_tool.steps.StepSpec.also_writes``); its record stands for the pass (stale
-        # when a page changed since, or when step 9 ran again: after the owner's moves the
-        # update runs step 9 again before it).
+        # when a page changed since, or when step 9 or 10 ran again: after the owner's moves
+        # the update runs step 9 again before it).
         ArtifactNode(
             "proofread", "Proofreading", PROOFREAD_RECORD, step=STEP_11,
-            upstream=("claims", "entities", "plan", "assignments", "pages", "placement"),
+            upstream=("claims", "entities", "plan", "assignments", "pages", "placement",
+                      "refine"),
         ),
         # The owner's covered / make-a-tag decisions on the Plan page (hand-made, no step).
         ArtifactNode("entity_tag_decisions", "Entity tag decisions", ENTITY_TAG_DECISIONS_PATH),
