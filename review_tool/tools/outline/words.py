@@ -10,16 +10,21 @@ Hebrew prefix letters a word gains or loses (``prefixed``: ``review.outline.word
 letters that stand for a word of their own, as "and", "the" or "in"), so a word that only gains
 one shows only that letter as put in.
 
-NO CONFETTI (``word_pairs``): of two stretches of units, the runs they share are kept apart only
-when they hold more than ``review.outline.absorbed_words`` words (a shared run at either end of
-both is always kept); a shorter shared run between two changes counts as changed. Two stretches
-whose shared words (counted before that) are fewer than ``review.outline.least_shared`` of the
-shorter one's are not compared word by word at all: one goes whole, the other comes whole.
+NO CONFETTI (``word_pairs``): of two stretches of units, a run they share that holds more than
+``review.outline.absorbed_words`` words is ALWAYS kept apart, shown once, however different the
+rest of the stretches is; a shorter shared run between two changes (one or two words that recur,
+spaces, punctuation) counts as changed, so everything taken out between two kept runs is one
+run and everything put in is one. Two stretches are MOSTLY DIFFERENT when the words of all their
+shared runs (counted before the absorbing) are fewer than ``review.outline.least_shared`` of the
+shorter one's. That decides two things only: whether two lines are alike (below), and whether a
+shorter shared run at the very start or end of both stretches is kept (not when mostly
+different, so a version's woven stretch shows no lone shared space or full stop; the model's
+change compares a line only after the start and end it shares, so this never touches it).
 
 LINES (``line_pairs``): of two lists of lines, the lines that are the same, or ALIKE (the same
-heading, list or quote markers, ``highlights.LINE_LEAD``, and some words paired by
-``word_pairs``), paired in order, the most shared words in all; only the lines between two same
-ones are compared with each other.
+heading, list or quote markers, ``highlights.LINE_LEAD``, and not mostly different), paired in
+order, the most shared words in all; only the lines between two same ones are compared with each
+other.
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
-from difflib import SequenceMatcher
+from difflib import Match, SequenceMatcher
 
 from review_tool.tools.outline.highlights import LINE_LEAD
 from utils.config import section
@@ -64,32 +69,51 @@ def _words(units: Sequence[str]) -> int:
     return sum(map(_is_word, units))
 
 
+def _shared_runs(ours: Sequence[str], theirs: Sequence[str]) -> list[Match]:
+    """The runs of units ``ours`` and ``theirs`` share, in order."""
+    return [block for block in SequenceMatcher(None, ours, theirs, autojunk=False)
+            .get_matching_blocks() if block.size]
+
+
+def _least(ours: Sequence[str], theirs: Sequence[str]) -> float:
+    """How many words two stretches must share not to be mostly different."""
+    return LEAST_SHARED * min(_words(ours), _words(theirs))
+
+
+def _kept(ours: Sequence[str], theirs: Sequence[str], runs: Sequence[Match]
+          ) -> list[tuple[int, int]]:
+    """The units of the shared ``runs`` that stay apart from the change (see the module
+    docstring: no confetti), paired in order."""
+    end = (len(ours), len(theirs))
+    alike = sum(_words(ours[run.a:run.a + run.size]) for run in runs) >= _least(ours, theirs)
+    return [(run.a + step, run.b + step) for run in runs
+            if _words(ours[run.a:run.a + run.size]) > ABSORBED or alike and (
+                (run.a, run.b) == (0, 0) or (run.a + run.size, run.b + run.size) == end)
+            for step in range(run.size)]
+
+
 def word_pairs(ours: Sequence[str], theirs: Sequence[str]) -> list[tuple[int, int]]:
     """The units of ``ours`` and ``theirs`` that stay, paired in order (see the module
-    docstring: no confetti)."""
-    blocks = [block for block in SequenceMatcher(None, ours, theirs, autojunk=False)
-              .get_matching_blocks() if block.size]
-    end = (len(ours), len(theirs))
-    kept = [block for block in blocks
-            if (block.a, block.b) == (0, 0) or (block.a + block.size, block.b + block.size) == end
-            or _words(ours[block.a:block.a + block.size]) > ABSORBED]
-    shared = sum(_words(ours[block.a:block.a + block.size]) for block in blocks)
-    if shared < LEAST_SHARED * min(_words(ours), _words(theirs)):
-        return []
-    return [(block.a + step, block.b + step) for block in kept for step in range(block.size)]
+    docstring: no confetti; a long shared run stays however different the rest is)."""
+    return _kept(ours, theirs, _shared_runs(ours, theirs))
 
 
 def _alike(one: str, other: str) -> int:
-    """How many words two lines share when they are alike (the same markers, woven by
-    ``word_pairs``), else 0."""
+    """How many words two lines share when they are alike (the same markers, and not mostly
+    different: ``review.outline.least_shared``), counted in the runs ``word_pairs`` keeps;
+    else 0."""
     lead, other_lead = LINE_LEAD.match(one).end(), LINE_LEAD.match(other).end()
     if one[:lead] != other[:other_lead]:
         return 0
     ours, theirs = tokens(one[lead:]), tokens(other[other_lead:])
+    least = _least(ours, theirs)
     common = Counter(filter(_is_word, ours)) & Counter(theirs)
-    if sum(common.values()) < LEAST_SHARED * min(_words(ours), _words(theirs)):
-        return 0  # word_pairs would keep none: they cannot share more words than these
-    return _words([ours[at] for at, _ in word_pairs(ours, theirs)])
+    if sum(common.values()) < least:
+        return 0  # they cannot share more words in runs than these
+    runs = _shared_runs(ours, theirs)
+    if sum(_words(ours[run.a:run.a + run.size]) for run in runs) < least:
+        return 0
+    return _words([ours[at] for at, _ in _kept(ours, theirs, runs)])
 
 
 def _alike_pairs(ours: Sequence[str], theirs: Sequence[str], mine: range, others: range

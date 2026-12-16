@@ -141,7 +141,7 @@ def test_a_paragraph_deleted_and_one_added_go_and_come_whole() -> None:
 
 def test_a_heading_reworded_and_a_heading_whose_level_changes() -> None:
     assert _drawn([("## סעיף שני", "## סעיף שני ואחרון")]) == "## סעיף שני+[ ואחרון]"
-    # every word of it changed (each gains a prefix): mostly different units, so it goes whole
+    # every word of it changed (each gains a prefix): no shared word stays, so it goes whole
     assert _drawn([("## סעיף שני", "## הסעיף השני")]) == "## -[סעיף שני]+[הסעיף השני]"
     assert _drawn([("### תת סעיף", "## תת סעיף")]) == "### -[תת סעיף]\n## +[תת סעיף]"
     # a line that becomes a list item is drawn as whole lines, its markers outside
@@ -165,12 +165,47 @@ def test_a_reference_mark_moved_and_a_word_that_gains_a_prefix() -> None:
     assert _drawn([("על התורים", "על תורים")]) == "> ציטוט קצר מהקבוצה על -[ה]תורים."
 
 
-def test_a_mostly_different_stretch_goes_whole_then_comes_whole() -> None:
+def test_a_stretch_with_no_long_shared_run_goes_whole_then_comes_whole() -> None:
+    # no run of more than ABSORBED words in common: what goes is one run, what comes is one
     assert _drawn([("היא מסכמת את הכול.", "זה הסוף של העמוד הזה.")]) == (
         "פסקה אחרונה של הדף. -[היא מסכמת את הכול]+[זה הסוף של העמוד הזה]. ועוד משפט אחד בסוף.")
     # two changes one word apart are one change
     assert _drawn([("פריט שלישי ואחרון", "פריט רביעי ואחרון מאוד")]) == (
         "- פריט -[שלישי ואחרון]+[רביעי ואחרון מאוד]")
+
+
+OPENING = "A claim is minor when the page would lose nothing without what it says ("
+
+
+def test_a_long_run_that_stays_is_plain_once_however_different_the_rest_is() -> None:
+    """The owner's sentence (2026-12-16): all that goes between two runs that stay is one struck
+    run, all that comes one green run; "an" and "figure" recur alone and go with the change; the
+    run of more than ABSORBED words that stays is plain, once."""
+    old = (f"{OPENING}a passing detail, an in-between figure, a question nobody answered, a story "
+           "without a lesson, a small thing a reader would manage without).")
+    new = (f"{OPENING}an older figure, who said what to whom, a question nobody answered, a story "
+           "without a lesson), `local` when all it gives is a detail tied to one spot in one town.")
+    assert _drawn([(old, new)], f"{old}\n") == (
+        f"{OPENING}-[a passing detail, an in-between figure]+[an older figure, who said what to "
+        "whom], a question nobody answered, a story without a lesson-[, a small thing a reader "
+        "would manage without)]+[), `local` when all it gives is a detail tied to one spot in "
+        "one town].")
+
+
+def test_a_word_that_recurs_alone_goes_with_the_change() -> None:
+    old, new = "and then one figure, in a few words", "and then one number, in few words"
+    assert _drawn([(old, new)], f"{old}\n") == "and then one -[figure, in a]+[number, in] few words"
+
+
+def test_a_run_of_absorbed_words_between_two_changes_goes_with_them_and_one_more_stays() -> None:
+    assert ABSORBED == 2
+    old, new = "start alpha beta keep this gamma delta end", "start one two keep this three four end"
+    assert _drawn([(old, new)], f"{old}\n") == (
+        "start -[alpha beta keep this gamma delta]+[one two keep this three four] end")
+    old, new = ("start alpha beta keep this here gamma delta end",
+                "start one two keep this here three four end")
+    assert _drawn([(old, new)], f"{old}\n") == (
+        "start -[alpha beta]+[one two] keep this here -[gamma delta]+[three four] end")
 
 
 def test_a_sentence_deleted_inside_a_line_keeps_the_line_whole() -> None:

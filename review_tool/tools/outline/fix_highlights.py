@@ -9,36 +9,38 @@ taken as whole lines of the page. The lines are lined up (``words.line_pairs``: 
 then lines alike); a line that stays is plain, a pair of lines, or one line between two pairs
 replaced by one with the same markers, is compared word by word, and other lines go whole, then
 come whole (a paragraph the fix deletes or adds is marked whole). Inside a pair of lines, the
-units both start and end with are plain, and between them only runs of shared words that
-``words.word_pairs`` keeps (no confetti) stay plain: a stretch whose words are mostly different
-goes whole, then comes whole, as two different texts. Words are ``words.tokens`` units, so no
-mark splits a word, a reference mark, a link or a bold or italic pair (but a word that only
-gains or loses Hebrew prefix letters shows only them: ``words.prefixed``), and a line's
-markers stay outside every mark. A sentence that only moves shows as taken out in one place
-and put in in the other. ``plain`` of a passage reads, block by block, as the page before and
-after the fix. The page so marked is cut into blocks (``paragraphs.blocks_in``: text between
-blank lines, a list one block); a block with a mark in it is CHANGED (a paragraph the fix adds
-is a block of its own). Each changed block takes its CONTEXT: before it, the unchanged headings
-up to the nearest block that is not a heading, and that block; after it, the same; at the page's
-start or end, only the headings. Changed blocks whose blocks so taken overlap or touch make ONE
-passage, so no block is shown twice. A passage is ``{where, parts}``: ``parts`` its blocks in
-page order, each run of blocks of one kind one part ``{kind: "changed" | "context", text}``
-(the marked page's text from the run's first block to its last); ``where`` the headings its
-first changed block stands under on the page as it is, as plain text (``[]``: the opening,
-before the first heading; a heading the fix rewords or deletes stands under itself; a heading
-it adds under those above its level, or, a new top section, the section it follows). Which
-edits are on the page and which touch the text of an earlier one is the very answer the fix is
-applied by (``page_engine.model.edits``: ``locate``, ``touching``, as ``fix.edited_body``), so
-the drawing and the applying never disagree: edits the fix applies whose whole lines overlap
-(one changes a line break on a line another edit changes) are drawn together, as one edit of
-those lines (``drawable``). A LANGUAGE EDIT (``page_engine.fixes.language``) is drawn by the
-same code as a fix of one edit, with the start of what follows only (``around=False``): under
-its headings, the changed block, then the context a fix takes after it with its last block,
-when that is no heading, cut after its first sentence (``CUT`` says more follows). A language
-edit changes a few words: the block before it adds nothing, and the start of the next one shows
-how the paragraph is followed. An edit whose ``old`` is not on the page exactly once, that
-touches the text of an earlier edit, or that changes nothing, or every edit of a page that
-holds the characters of the marks, is not drawn (``undrawn``: ``{old, new, found}``).
+units both start and end with are plain, and between them every shared run of more than
+``review.outline.absorbed_words`` words stays plain, once, however different the rest is
+(``words.word_pairs``, no confetti): a shorter shared run between two changes goes with them, so
+between two plain runs all that goes is one struck run, then all that comes is one green run.
+Words are ``words.tokens`` units, so no mark splits a word, a reference mark, a link or a bold
+or italic pair (but a word that only gains or loses Hebrew prefix letters shows only them:
+``words.prefixed``), and a line's markers stay outside every mark. A sentence that only moves
+shows as taken out in one place and put in in the other. ``plain`` of a passage reads, block by
+block, as the page before and after the fix. The page so marked is cut into blocks
+(``paragraphs.blocks_in``: text between blank lines, a list one block); a block with a mark in
+it is CHANGED (a paragraph the fix adds is a block of its own). Each changed block takes its
+CONTEXT: before it, the unchanged headings up to the nearest block that is not a heading, and
+that block; after it, the same; at the page's start or end, only the headings. Changed blocks
+whose blocks so taken overlap or touch make ONE passage, so no block is shown twice. A passage
+is ``{where, parts}``: ``parts`` its blocks in page order, each run of blocks of one kind one
+part ``{kind: "changed" | "context", text}`` (the marked page's text from the run's first block
+to its last); ``where`` the headings its first changed block stands under on the page as it is,
+as plain text (``[]``: the opening, before the first heading; a heading the fix rewords or
+deletes stands under itself; a heading it adds under those above its level, or, a new top
+section, the section it follows). Which edits are on the page and which touch the text of an
+earlier one is the very answer the fix is applied by (``page_engine.model.edits``: ``locate``,
+``touching``, as ``fix.edited_body``), so the drawing and the applying never disagree: edits the
+fix applies whose whole lines overlap (one changes a line break on a line another edit changes)
+are drawn together, as one edit of those lines (``drawable``). A LANGUAGE EDIT
+(``page_engine.fixes.language``) is drawn by the same code as a fix of one edit, with the start
+of what follows only (``around=False``): under its headings, the changed block, then the context
+a fix takes after it with its last block, when that is no heading, cut after its first sentence
+(``CUT`` says more follows). A language edit changes a few words: the block before it adds
+nothing, and the start of the next one shows how the paragraph is followed. An edit whose
+``old`` is not on the page exactly once, that touches the text of an earlier edit, or that
+changes nothing, or every edit of a page that holds the characters of the marks, is not drawn
+(``undrawn``: ``{old, new, found}``).
 
 The passages are built from the marked page by ``marked_passages``, which a reviewer's version
 of a fix (``version_highlights``) is drawn by too.
@@ -152,8 +154,8 @@ def _swapped(gone: Sequence[str], put: Sequence[str]) -> str:
 def _line_words(old: str, new: str, starts: bool) -> str:
     """One line turned into another with the same markers, word by word: the units both start
     and end with plain, and between them the runs ``words.word_pairs`` keeps plain once, what
-    goes marked ``REMOVED`` where it stood, what comes ``ADDED`` where it goes (no runs kept:
-    what goes goes whole, what comes comes whole)."""
+    goes between two of them marked ``REMOVED`` as one run, then what comes ``ADDED`` as one
+    run (no runs kept: what goes goes whole, what comes comes whole)."""
     lead = _lead(old, starts)
     ours, theirs = tokens(old[lead:]), tokens(new[lead:])
     head = 0

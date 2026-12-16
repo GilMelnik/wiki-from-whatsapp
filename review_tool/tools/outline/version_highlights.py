@@ -27,9 +27,12 @@ words in common) takes R, and within an alike line R's words are woven in the sa
 has and R does not stays as it is (in M only, or in P and M); what R has and M does not goes
 with the words (lines) the model takes out that read the same (in P and R) or comes in as R's
 own, after what R leaves out. Words are compared as the model's change compares them
-(``words``: the same units, so no mark splits one, and the same rule against confetti: two
-stretches with too few words in common are not woven, the one leaves out whole, the other puts
-in whole); a line's heading, list or quote markers stay outside every mark.
+(``words``: the same units, so no mark splits one, and the same rule against confetti: a run of
+more than ``review.outline.absorbed_words`` words two stretches share is always woven, kept in
+its colours, however different the rest is; shorter shared runs between two changes are not, so
+what the one leaves out there goes as one run and what the other puts in comes as one; two
+lines too different to be alike are not woven, the one leaves out whole, the other puts in
+whole); a line's heading, list or quote markers stay outside every mark.
 
 ``version_passages``: ``{passages, undrawn, against_model}``, the passages as
 ``fix_highlights.fix_passages`` gives them (``where`` read on P and R), ``undrawn`` the version's
