@@ -4,7 +4,7 @@
 // (src/shell/index.js) re-exports everything here.
 
 export * from "./planText.js";
-export { ADDED_CLASS, DELETED_CLASS, VERSION_ADDED_CLASS } from "./changeClasses.js";
+export { ADDED_CLASS, DELETED_CLASS, VERSION_ADDED_CLASS, VERSION_DELETED_CLASS } from "./changeClasses.js";
 export { plainText, textDirection } from "./direction.js";
 export { FAILED, RUNNING } from "./jobState.js";
 export { formatBytes, formatCount, formatDate, formatDateTime, formatDay, formatMoment, formatMonth, formatRelative, formatSpan, formatTime } from "./format.js";

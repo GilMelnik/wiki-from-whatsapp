@@ -58,7 +58,7 @@ export { ClaimChange, ClaimFacts, ConversationPart, CorrectedBadge, CorrectionBe
 // of a list; their pure helpers come with pure.js (markdown.js, changes.js, proposals.js).
 export { Markdown, VERSION_LOOKS } from "./Markdown.jsx";
 export { ChangeLegend } from "./ChangeLegend.jsx";
-export { Accounting, Passage, ProposalsPanel, ProposedEdit } from "./ProposalsPanel.jsx";
+export { Accounting, AccountingLine, Passage, ProposalsPanel, ProposedEdit } from "./ProposalsPanel.jsx";
 export { ProposalsList, ProposalsOverview } from "./ProposalsList.jsx";
 export { useProposals } from "./useProposals.js";
 export { useNarrow } from "./useNarrow.js";

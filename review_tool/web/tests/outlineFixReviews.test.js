@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHANGE_CLOSE, CHANGE_OPEN } from "../src/shell/markdown.js";
+import { CHANGE_CLOSE, CHANGE_OPEN, inline } from "../src/shell/markdown.js";
 import { filteredSections, fixLegendCounts } from "../src/shell/proposals.js";
 import {
   FIX_FILTERS,
@@ -16,6 +16,7 @@ import {
   soundConfirm,
   soundIds,
   suggestionGroups,
+  versionDifferences,
 } from "../src/tools/outline/fixes.js";
 
 // Synthetic answers of GET /fixes/page with the reviews of each fix (task 116).
@@ -104,4 +105,63 @@ test("the legend counts what the reviewers' versions put in apart from the model
   assert.equal(counts.added, 2);
   assert.equal(counts.versionAdded, 2);
   assert.equal(fixLegendCounts({ fixes: [] }).versionAdded, 0);
+});
+
+// A reviewer's version drawn over the model's fix (task 117).
+const mark = (letter, text) => `${CHANGE_OPEN}${letter}${text}${CHANGE_CLOSE}`;
+
+test("the kinds of a version over the model's fix are read from their letters", () => {
+  const text = `${mark("A", "פסקה ")}${mark("O", "חדשה")}${mark("V", "ישנה")} ${mark("D", "מילה")} ${mark("K", "נשארת")}${mark("V", "[^g-00000001]")}`;
+  assert.deepEqual(
+    inline(text).map((piece) => [piece.type, piece.text ?? piece.id, piece.changes]),
+    [
+      ["text", "פסקה ", ["added"]],
+      ["text", "חדשה", ["modelLeftOut"]],
+      ["text", "ישנה", ["versionAdded"]],
+      ["text", " ", undefined],
+      ["text", "מילה", ["pageLeftOut"]],
+      ["text", " ", undefined],
+      ["text", "נשארת", ["kept"]],
+      ["mark", "g-00000001", ["versionAdded"]],
+    ]
+  );
+});
+
+test("the legend counts what a version over the model's fix changes in it, apart from the model's", () => {
+  const changed = `${mark("A", "פסקה ")}${mark("O", "חדשה")}${mark("V", "ישנה")} ${mark("D", "מילה")} ${mark("K", "נשארת")}`;
+  const passages = [{ where: [], parts: [{ kind: "changed", text: changed }] }];
+  const over = { ...version("ישנה"), passages, against_model: true };
+  const alone = { ...version("אחרת"), passages: [{ where: [], parts: [{ kind: "changed", text: mark("A", "אחרת") }] }], against_model: false };
+  const page = { fixes: [fix("p:3.1", { reviews: reviewed([review("reader-1", "minor", over), review("reader-2", "minor", alone)]) })] };
+  const counts = fixLegendCounts(page);
+  assert.equal(counts.added, 0); // the model's own drawing has no passage here
+  assert.deepEqual([counts.versionAdded, counts.versionLeftOut, counts.versionKept, counts.versionsOverModel], [2, 2, 1, 1]);
+  const decided = { fixes: [{ ...page.fixes[0], status: "accepted" }] };
+  assert.deepEqual([fixLegendCounts(decided).versionLeftOut, fixLegendCounts(decided).versionsOverModel], [0, 0]);
+});
+
+test("a version's claim lines are compared with the model's by their whole content", () => {
+  const model = {
+    edits: [{ old: "ישן", new: "חדש" }],
+    joins: [{ claim: "g-1", to: "g-2" }],
+    points: [{ kind: "repeat", statement: "טענה", claims: ["g-3"] }],
+    left_out: [{ claim: "g-4", reason: "Off topic." }],
+  };
+  const same = versionDifferences(model, { ...model, why: "other" });
+  assert.deepEqual([same.sameText, same.claimsDiffer, same.dropped], [true, false, []]);
+  const other = versionDifferences(model, { ...model, points: [{ kind: "repeat", statement: "טענה אחרת", claims: ["g-3"] }], left_out: [] });
+  assert.equal(other.sameText, true);
+  assert.equal(other.claimsDiffer, true);
+  assert.deepEqual(
+    other.lines.map((line) => [line.kind, line.differs]),
+    [
+      ["join", false],
+      ["point", true],
+    ]
+  );
+  assert.deepEqual(
+    other.dropped.map((line) => line.kind),
+    ["point", "left_out"]
+  );
+  assert.equal(versionDifferences(model, { ...model, edits: [{ old: "ישן", new: "אחר" }] }).sameText, false);
 });

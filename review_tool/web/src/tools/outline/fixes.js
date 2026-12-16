@@ -6,7 +6,7 @@
 // (proposals.js, ProposalsPanel.jsx, ProposalsList.jsx, useProposals.js); the Proofreading tool
 // draws the language edits with the same code and its own words.
 
-import { countText, formatCount, listSummary, pageCounts, PROPOSED, REJECT } from "@shell";
+import { accountingLines, countText, formatCount, listSummary, pageCounts, PROPOSED, REJECT } from "@shell";
 
 const KIND_LABELS = {
   repeat: "Repeat",
@@ -75,6 +75,26 @@ export function suggestionGroups(fix) {
     else groups.set(key, { key, by: [review.by], suggestion });
   }
   return [...groups.values()];
+}
+
+/** How a reviewer's version (`suggestion`) differs from the model's fix (`model`; both with a
+ *  fix's fields): `sameText` when its edits are the model's; its claim lines
+ *  (proposals.accountingLines), each with `differs` when the model's fix has no line of the
+ *  same whole content; the model's lines it does not have (`dropped`); and whether any of
+ *  its claim lines differs (`claimsDiffer`). */
+export function versionDifferences(model, suggestion) {
+  const modelLines = accountingLines(model);
+  const versionLines = accountingLines(suggestion);
+  const ours = new Set(modelLines.map(canonical));
+  const theirs = new Set(versionLines.map(canonical));
+  const lines = versionLines.map((line) => ({ ...line, differs: !ours.has(canonical(line)) }));
+  const dropped = modelLines.filter((line) => !theirs.has(canonical(line)));
+  return {
+    sameText: canonical(model.edits ?? []) === canonical(suggestion.edits ?? []),
+    claimsDiffer: dropped.length > 0 || lines.some((line) => line.differs),
+    lines,
+    dropped,
+  };
 }
 
 /** A proposed fix that every reviewer called sound (enough of them) and that fits the page now. */

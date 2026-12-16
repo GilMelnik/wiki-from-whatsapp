@@ -1,14 +1,19 @@
-import { Accounting, fixDrawing, formatCount, Passage, ProposedEdit, PROPOSED, VERSION_ADDED_CLASS, VERSION_LOOKS } from "@shell";
-import { ACCEPT_VERSION, namesText, reviewerName, suggestionGroups, VERDICTS } from "./fixes.js";
+import { Accounting, AccountingLine, fixDrawing, formatCount, Passage, ProposedEdit, PROPOSED, VERSION_ADDED_CLASS, VERSION_DELETED_CLASS, VERSION_LOOKS } from "@shell";
+import { ACCEPT_VERSION, namesText, reviewerName, suggestionGroups, VERDICTS, versionDifferences } from "./fixes.js";
 
 // The reviews of one fix, under the model's change (GET /fixes/page `reviews`): a row per
 // review (who, a verdict chip, the note), then each version a reviewer proposed, once with
-// every reviewer who proposed it, drawn in the fix's own paragraph view with what it puts in
-// in violet (the model's is green), so the page now, the model's version and the reviewer's
-// read side by side. A version that fits the page now has "Accept this version" (the fix is
-// accepted as the reviewer wrote it; undo gives back the model's); one that does not says why
-// it cannot be accepted (it does not fit the page as it is now, or brings new problems).
-// A fix accepted in a reviewer's version says whose, and shows the model's own edits.
+// every reviewer who proposed it, drawn in the fix's own paragraph view OVER THE MODEL'S FIX
+// (`against_model`): the model's change in its own green and red, what the version changes in
+// it in violet, a line at the box's top saying so. When the model's own fix cannot be drawn
+// on the page, the version is drawn against the page alone (all it puts in violet) and a line
+// says so. A version whose text is the model's says that its difference is in the claim lines;
+// a claim line the model's fix does not have is violet with a badge, and the model's lines the
+// version drops follow, struck through in violet. A version that fits the page now has "Accept
+// this version" (the fix is accepted as the reviewer wrote it; undo gives back the model's);
+// one that does not says why it cannot be accepted (it does not fit the page as it is now, or
+// brings new problems). A decided fix's versions are shown as they were proposed. A fix
+// accepted in a reviewer's version says whose, and shows the model's own edits.
 
 function ReviewRow({ review }) {
   const verdict = VERDICTS[review.verdict] ?? { label: review.verdict, badge: "badge-slate" };
@@ -25,10 +30,43 @@ function ReviewRow({ review }) {
   );
 }
 
+/** A version's claim lines against the model's (fixes.versionDifferences). */
+function VersionAccounting({ differences }) {
+  return (
+    <>
+      {differences.lines.length > 0 && (
+        <ul className="space-y-1 text-xs text-slate-600">
+          {differences.lines.map((line, index) => (
+            <li key={index} className={line.differs ? "text-violet-700" : ""}>
+              <AccountingLine line={line} />
+              {line.differs && <span className="badge badge-violet ms-1">differs from the model's</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {differences.dropped.length > 0 && (
+        <div className="space-y-1 text-xs">
+          <p className="font-medium text-slate-600">The model's lines this version drops:</p>
+          <ul className="space-y-1">
+            {differences.dropped.map((line, index) => (
+              <li key={index} className={VERSION_DELETED_CLASS}>
+                <AccountingLine line={line} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Version({ group, fix, page, busy, send, titles, marks }) {
   const { suggestion } = group;
   const proposed = fix.status === PROPOSED;
   const drawing = fixDrawing({ ...suggestion, status: fix.status });
+  const drawn = drawing.passages.length + drawing.edits.length > 0;
+  const differences = proposed ? versionDifferences(fix, suggestion) : null;
+  const overModel = proposed && suggestion.against_model === true;
   const accept = () => send(ACCEPT_VERSION, { page_id: page.page_id, fix_id: fix.id, by: group.by[0], digest: page.digest }, fix.id);
   return (
     <div className="space-y-2 rounded border-s-4 border-violet-400 bg-violet-50 p-2">
@@ -40,6 +78,15 @@ function Version({ group, fix, page, busy, send, titles, marks }) {
           </button>
         )}
       </p>
+      {differences?.sameText && (
+        <p className="text-xs text-slate-600">
+          {differences.claimsDiffer ? "Same text as the model's fix. The difference is in the claim lines below." : "Same text and claim lines as the model's fix."}
+        </p>
+      )}
+      {overModel && !differences.sameText && drawing.passages.length > 0 && <p className="text-xs text-slate-600">Green and red: as the model's fix. Violet: what this version changes in it.</p>}
+      {proposed && suggestion.against_model === false && drawn && (
+        <p className="text-xs text-slate-600">The model's own fix cannot be drawn on the page as it stands, so this version is compared with the page only.</p>
+      )}
       {suggestion.why && (
         <p dir="ltr" className="text-slate-700">
           {suggestion.why}
@@ -51,12 +98,12 @@ function Version({ group, fix, page, busy, send, titles, marks }) {
         </p>
       )}
       {drawing.passages.map((passage, index) => (
-        <Passage key={index} passage={passage} titles={titles} marks={marks} looks={VERSION_LOOKS} />
+        <Passage key={index} passage={passage} titles={titles} marks={marks} looks={overModel ? undefined : VERSION_LOOKS} />
       ))}
       {drawing.edits.map((edit, index) => (
         <ProposedEdit key={index} edit={edit} titles={titles} marks={marks} addedClass={VERSION_ADDED_CLASS} />
       ))}
-      <Accounting fix={suggestion} />
+      {differences ? <VersionAccounting differences={differences} /> : <Accounting fix={suggestion} />}
     </div>
   );
 }

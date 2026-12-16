@@ -35,6 +35,7 @@ const PAIRS = [
   ["sky-900", "sky-50", 4.5], ["amber-900", "amber-50", 4.5], ["rose-900", "rose-50", 4.5], ["emerald-900", "emerald-50", 4.5],
   ["rose-700", "white", 4.5], ["emerald-700", "white", 4.5], ["amber-800", "white", 4.5], ["sky-800", "white", 4.5],
   ["slate-900", "amber-200", 4.5], ["blue-500", "white", 3], ["blue-600", "white", 3],
+  ["violet-700", "white", 4.5], ["violet-700", "violet-50", 4.5], ["violet-800", "violet-100", 4.5],
 ];
 
 for (const theme of ["light", "dark"]) {
