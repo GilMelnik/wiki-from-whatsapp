@@ -23,6 +23,7 @@ from page_engine.fixes.fixes_file import (
 from page_engine.fixes.refine import units
 from page_engine.model.rules import SYSTEM_RULES
 from review_tool.steps import SERVED_STEPS
+from step_10_refine.proposals import new_unmarked, unmarked
 from step_10_refine.refiner import SYSTEM
 from step_10_refine.run import run
 from tests.pages_fixtures import IDS
@@ -240,6 +241,22 @@ def test_the_warning_names_each_new_sentence_without_a_mark(ws: RefineWorkspace)
     named = [warning for warning in proposal["warnings"] if "no reference mark" in warning]
     assert named == ["These sentences are new and carry no reference mark: "
                      f"«הטענה {A} מספרת על הניסיון.»."]
+
+
+def test_a_link_inside_a_sentence_and_an_address_are_no_way_out_of_the_warning() -> None:
+    """A statement with a link in its middle is named; a pointer that ends with its link is
+    not; a dot or question mark inside an e-mail or web address ends no sentence, so sentences
+    whose marks stand at their end are not named, in the text now or in the new text."""
+    mail = f"הטפסים נשלחו אליה ל-name@office.gov.il עם ההגעה.[^{A}]"
+    web = f"הפרטים באתר https://www.example.gov.il/info/page.aspx.[^{B}]"
+    old = f"{mail} {web}"
+    assert unmarked(old) == []
+    statement = "המרפאה ([[costs|דף אחר]]) נותנת שירות טוב."
+    new = (f"{mail.replace('ההגעה', 'הנחיתה')} "
+           f"הטופס באתר https://www.example.gov.il/form.aspx?id=5 זמין.[^{B}] {statement} "
+           "עוד על כך בדף [[costs|דף אחר]]. ראו גם ([[label:usa|ארה\"ב]]).")
+    assert new_unmarked(old, new) == [statement]
+    assert new_unmarked(new, old) == []
 
 
 def test_a_lost_link_is_a_warning(ws: RefineWorkspace) -> None:
