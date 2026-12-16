@@ -25,6 +25,7 @@ ones are compared with each other.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from difflib import SequenceMatcher
 
@@ -36,9 +37,9 @@ ABSORBED = int(_OUTLINE["absorbed_words"])
 LEAST_SHARED = float(_OUTLINE["least_shared"])
 PREFIXES = frozenset(_OUTLINE["word_prefixes"])
 
-_LETTERS = r"[\w֑-ׇ]+"  # with Hebrew points and the maqaf
+_LETTERS = r"[\w\u0591-\u05C7]+"  # with Hebrew points and the maqaf
 _TOKEN = re.compile(r"\[\^[^\]\s]+\]|\[\[[^\]\n]*\]\]|\[[^\]\n]+\]\([^)\s]+\)|\*\*.+?\*\*"
-                    rf"|\*[^*\n]+\*|\s+|{_LETTERS}(?:['\"׳״-]{_LETTERS})*|.")
+                    rf"|\*[^*\n]+\*|\s+|{_LETTERS}(?:['\"\u05F3\u05F4-]{_LETTERS})*|.")
 
 
 def tokens(text: str) -> list[str]:
@@ -53,9 +54,14 @@ def prefixed(word: str, longer: str) -> bool:
             and all(letter in PREFIXES for letter in gained))
 
 
+def _is_word(unit: str) -> bool:
+    """Whether a unit is a word (holds a letter or a digit)."""
+    return any(char.isalnum() for char in unit)
+
+
 def _words(units: Sequence[str]) -> int:
-    """How many of the units are words (hold a letter or a digit)."""
-    return sum(1 for unit in units if any(char.isalnum() for char in unit))
+    """How many of the units are words."""
+    return sum(map(_is_word, units))
 
 
 def word_pairs(ours: Sequence[str], theirs: Sequence[str]) -> list[tuple[int, int]]:
@@ -80,6 +86,9 @@ def _alike(one: str, other: str) -> int:
     if one[:lead] != other[:other_lead]:
         return 0
     ours, theirs = tokens(one[lead:]), tokens(other[other_lead:])
+    common = Counter(filter(_is_word, ours)) & Counter(theirs)
+    if sum(common.values()) < LEAST_SHARED * min(_words(ours), _words(theirs)):
+        return 0  # word_pairs would keep none: they cannot share more words than these
     return _words([ours[at] for at, _ in word_pairs(ours, theirs)])
 
 

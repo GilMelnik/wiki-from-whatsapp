@@ -235,7 +235,7 @@ def _where(blocks: Sequence[Block], first: int, visible: Visible, reads: tuple[s
     ``reads``: the kinds to drop to read the page before and after the change (``plain``)."""
     before, after = reads
     stack: list[tuple[int, str]] = []
-    for block in blocks[:first + 1]:
+    for block in (block for block in blocks[:first + 1] if "#" in block.text):  # a heading's
         for level, _, heading, _ in heading_lines(plain(block.text, before)):
             stack = [*(entry for entry in stack if entry[0] < level), (level, heading)]
     text = blocks[first].text

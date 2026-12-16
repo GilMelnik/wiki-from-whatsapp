@@ -44,7 +44,7 @@ PAGE = ("פתיח של הדף על הדרך הארוכה. משפט שני בפת
 WORDS = ["חדש", "אחר", "של", "על", "המרפאה", "התור", "הליווי", "**מודגש**", "[^g-00000006]"]
 _SENTENCE = re.compile(r"\S.*?\.(?:\[\^[^\]\s]+\])?(?=\s|$)")
 _UNIT = re.compile(r"\[\^[^\]\s]+\]|\[\[[^\]\n]*\]\]|\[[^\]\n]+\]\([^)\s]+\)|\*\*.+?\*\*"
-                   r"|\*[^*\n]+\*|[\w֑-ׇ]+(?:['\"׳״-][\w֑-ׇ]+)*")
+                   r"|\*[^*\n]+\*|[\w\u0591-\u05C7]+(?:['\"\u05F3\u05F4-][\w\u0591-\u05C7]+)*")
 
 
 def _edits(pairs: list[tuple[str, str]]) -> list[dict[str, str]]:
@@ -306,7 +306,7 @@ def test_a_version_equal_to_the_model_s_is_drawn_as_the_model_s_own(seed: int) -
 def test_words_changed_far_apart_in_a_long_paragraph_are_marked_alone(seed: int) -> None:
     rng = random.Random(seed)
     words = LONG.split(" ")
-    plain_words = [at for at, word in enumerate(words) if re.fullmatch(r"[א-ת]+", word)]
+    plain_words = [at for at, word in enumerate(words) if re.fullmatch(r"[\u05D0-\u05EA]+", word)]
     chosen: list[int] = []
     for at in rng.sample(plain_words, len(plain_words)):
         if len(chosen) < 3 and all(abs(at - other) > ABSORBED + 1 for other in chosen):
