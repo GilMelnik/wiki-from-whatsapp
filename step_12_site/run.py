@@ -19,7 +19,8 @@ of the latest one), then writes:
   page's one-line description;
 - ``docs/about.md`` ("how this wiki was made", linked only from the home page; its numbers are
   counted from the pipeline's files, ``process_numbers``: a number whose file is missing stops
-  the build with ``MissingNumber`` naming it and the file),
+  the build with ``MissingNumber`` naming it and the file; step 10's sentence is left out when
+  no refined section was accepted),
   ``docs/terms.md`` (the terms, linked from the banner and the footer) and
   ``docs/accessibility.md`` (the accessibility statement, linked from the header, its menu and
   the footer); none is in the nav;

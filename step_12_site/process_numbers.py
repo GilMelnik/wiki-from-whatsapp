@@ -30,6 +30,12 @@ The counts:
 - ``proofread_changes``: the language edits the owner accepted (step 11 proposes them, task
   106), summed over the pages, each since its last step-11 pass (``language_edits.applied``);
   the pass's record must exist, else proofreading never ran;
+- ``refined_sections``: the refined sections the owner accepted (step 10's proposals of kind
+  ``refine`` in the fixes file with status ``accepted``; no file: none); ``refined_words``: the
+  words those sections took out, net (per section: the words of its text before, less those of
+  its new text, as ``prose_words`` counts them); ``refined_from_words``: the words all pages had
+  before, i.e. the words of every page now plus ``refined_words``. With no accepted section
+  there is nothing to show (``NothingToShow``);
 - ``entity_tags``: the tag pages of named things; not in a file: step 12 counts them while it
   builds (``ProcessNumbers.with_counts``).
 
@@ -41,9 +47,16 @@ The ratios (``RATIOS``), made from two of the counts above:
   / claims), ``plan_prompt_percent`` (plan_prompt_claims / plan_claims), ``placed_percent``
   (placed_claims / claims): percents. The sentence carries the percent sign after the placeholder (``{kept_percent}%``);
   only the number is filled, as plain text, so the sign stands to its right on the
-  right-to-left page.
+  right-to-left page;
+- ``refined_percent`` (refined_words / refined_from_words): by how much the pages became
+  shorter through the refined sections; a percent whose filled text carries the sign itself
+  (``Ratio.sign``), because step 10's sentence has none.
 
 A ratio whose part cannot be counted, or whose denominator is 0, is a missing number.
+
+A number with nothing to show (``NothingToShow``: no refined section was accepted), or a ratio
+made from one, leaves its sentence out, in the build and in the preview alike: it is not
+missing, so the build goes on (logged at INFO). A count of 0 elsewhere is shown as 0.
 
 The formats are in ``site.about``: ``number_format`` for a count, ``average_format`` for an
 average, and for a percent ``percent_format``, or ``small_percent_format`` below
@@ -65,7 +78,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from page_engine.fixes.fixes_file import read_fixes, summary
+from page_engine.fixes.fixes_file import ACCEPTED, REFINE, read_fixes, side_proposals, summary
+from page_engine.model.checks import prose_words
 from step_1_threads_split.run import load_export_messages
 from step_3_extract.run import knowledge_thread_ids
 from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
@@ -102,13 +116,20 @@ class NotCounted(LookupError):
     """A count that its file does not hold, or a ratio that cannot be made; the message says why."""
 
 
+class NothingToShow(LookupError):
+    """A count with nothing to show (no refined section was accepted): its sentence is left
+    out, also in a strict build; the message says why."""
+
+
 @dataclass(frozen=True)
 class Ratio:
-    """``numerator / denominator`` of two counts, times 100 when ``percent``."""
+    """``numerator / denominator`` of two counts, times 100 when ``percent``; ``sign`` follows
+    the formatted number (for a sentence that does not carry the sign itself)."""
 
     numerator: str
     denominator: str
     percent: bool
+    sign: str = ""
 
     def value(self, numerator: float, denominator: float) -> float:
         if not denominator:
@@ -120,7 +141,7 @@ class Ratio:
         if not self.percent:
             return ABOUT_CONFIG["average_format"].format(value)
         small = value < ABOUT_CONFIG["small_percent_below"]
-        return ABOUT_CONFIG["small_percent_format" if small else "percent_format"].format(value)
+        return ABOUT_CONFIG["small_percent_format" if small else "percent_format"].format(value) + self.sign
 
 
 RATIOS = {
@@ -130,6 +151,7 @@ RATIOS = {
     "withheld_percent": Ratio("withheld_claims", "claims", percent=True),
     "plan_prompt_percent": Ratio("plan_prompt_claims", "plan_claims", percent=True),
     "placed_percent": Ratio("placed_claims", "claims", percent=True),
+    "refined_percent": Ratio("refined_words", "refined_from_words", percent=True, sign="%"),
 }
 
 
@@ -234,6 +256,25 @@ class PipelineCounts:
     def fixes_accepted(self) -> int:
         return summary(read_fixes(self.files.fixes))["accepted"]
 
+    def _refined(self) -> list[dict[str, Any]]:
+        """The refined sections the owner accepted; ``NothingToShow`` when there is none."""
+        fixes = read_fixes(self.files.fixes)
+        accepted = [proposal for page_id in fixes["pages"] for proposal in side_proposals(fixes, page_id, REFINE)
+                    if proposal["status"] == ACCEPTED]
+        if not accepted:
+            raise NothingToShow(f"no refined section of step 10 was accepted ({self.files.fixes})")
+        return accepted
+
+    def refined_sections(self) -> int:
+        return len(self._refined())
+
+    def refined_words(self) -> int:
+        return sum(prose_words(edit["old"]) - prose_words(edit["new"])
+                   for proposal in self._refined() for edit in proposal["edits"])
+
+    def refined_from_words(self) -> int:
+        return sum(prose_words(page["body_md"]) for page in self._pages().values()) + self.refined_words()
+
     def proofread_changes(self) -> int:
         if not self.files.proofread.is_file():
             raise FileNotFoundError(f"the record of step 11 is missing: {self.files.proofread} "
@@ -261,6 +302,9 @@ class PipelineCounts:
             "fixes_proposed": self.fixes_proposed,
             "fixes_accepted": self.fixes_accepted,
             "proofread_changes": self.proofread_changes,
+            "refined_sections": self.refined_sections,
+            "refined_words": self.refined_words,
+            "refined_from_words": self.refined_from_words,
         }
 
 
@@ -275,7 +319,7 @@ class ProcessNumbers:
     def __init__(self, files: PipelineFiles, *, strict: bool) -> None:
         self.strict = strict
         self._counters = PipelineCounts(files).counters()
-        self._values: dict[str, float] = {}
+        self._values: dict[str, float | None] = {}  # None: nothing to show
         self._missing: dict[str, str] = {}
 
     def known(self) -> set[str]:
@@ -291,7 +335,8 @@ class ProcessNumbers:
         return numbers
 
     def _make(self, name: str) -> float:
-        """The value of ``name``; ``FileNotFoundError`` or ``NotCounted`` when it cannot be made."""
+        """The value of ``name``; ``FileNotFoundError`` or ``NotCounted`` when it cannot be made,
+        ``NothingToShow`` when it (or a ratio's part) has nothing to show."""
         if name in BUILD_COUNTS:
             raise NotCounted("it is counted only while step 12 builds the site")
         if name not in RATIOS:
@@ -303,14 +348,19 @@ class ProcessNumbers:
                 self._count(part)
             if part in self._missing:
                 raise NotCounted(f"it needs {{{part}}}, which cannot be counted: {self._missing[part]}")
+            if self._values[part] is None:
+                raise NothingToShow(f"it needs {{{part}}}, which has nothing to show")
             parts.append(self._values[part])
         return ratio.value(*parts)
 
     def _count(self, name: str) -> None:
-        """Count ``name`` into ``_values``, or note in ``_missing`` why it cannot be counted (and
-        log it, once, when the numbers are lenient)."""
+        """Count ``name`` into ``_values`` (``None`` when it has nothing to show, logged), or note
+        in ``_missing`` why it cannot be counted (and log it, once, when the numbers are lenient)."""
         try:
             self._values[name] = self._make(name)
+        except NothingToShow as error:
+            self._values[name] = None
+            logger.info(f"the about page's number {{{name}}} is left out: {error}")
         except (FileNotFoundError, NotCounted) as error:
             self._missing[name] = str(error)
             if not self.strict:
@@ -320,7 +370,8 @@ class ProcessNumbers:
         return f"the about page's number {{{name}}} cannot be counted: {self._missing[name]}"
 
     def _value(self, name: str) -> float | None:
-        """The value of ``name``; when it cannot be made, ``MissingNumber`` (strict) or ``None``."""
+        """The value of ``name``; ``None`` when it has nothing to show; when it cannot be made,
+        ``MissingNumber`` (strict) or ``None``."""
         if name not in self._values and name not in self.known():
             known = sorted(self.known())
             raise ValueError(f"the about page uses the unknown number {{{name}}}; the known ones are {known}")
@@ -332,7 +383,8 @@ class ProcessNumbers:
 
     def sentence(self, template: str) -> str | None:
         """``template`` with every placeholder filled (see the module docstring for the
-        formats), or ``None`` when a number is missing and the numbers are lenient."""
+        formats), or ``None`` when a number has nothing to show, or is missing and the numbers
+        are lenient."""
         values = {name: self._value(name) for name in placeholders(template)}
         if any(value is None for value in values.values()):
             return None

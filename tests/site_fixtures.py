@@ -148,13 +148,23 @@ def make_threads(*moments: str) -> dict[str, Any]:
                         {"thread_id": "t2", "messages": messages[:0:-1]}], "metadata": {}}
 
 
+def refined_section(status: str, old: str = "one two three four", new: str = "one") -> dict[str, Any]:
+    """A refined section of step 10 (C15) with ``status``; by default it takes out three words."""
+    return {"id": f"agencies:R1.{status}", "kind": "refine", "status": status, "edits": [{"old": old, "new": new}]}
+
+
+# The refined sections of the fixes file of ``write_count_inputs``: only the accepted one counts.
+REFINED = [refined_section("accepted"), refined_section("rejected"), refined_section("proposed")]
+
+
 def write_count_inputs(root: Path) -> PipelineFiles:
     """Small synthetic files for the about page's numbers under ``root``: an export of three
     messages (one without text), two classified conversations (one kept), two assignments (one
     placed), a placement record of three findings (two usable, one with a problem), a move log
     of two moves (one undone), a fixes file (two asks that proposed three fixes, one of them
-    accepted and one dropped when its page was asked again) and a step 11 record; the plan,
-    pages, conversations and claims are the build's own."""
+    accepted and one dropped when its page was asked again; three refined sections, one
+    accepted, ``REFINED``) and a step 11 record; the plan, pages, conversations and claims are
+    the build's own."""
     export = [{"id": f"m{n}", "date": "15/01/2023", "time": "09:30", "sender": "s", "text": text}
               for n, text in enumerate(("שלום", "", "מה נשמע"))]
     classified = {"threads": [{"thread_id": "t1", "is_knowledge_bearing": True},
@@ -167,7 +177,8 @@ def write_count_inputs(root: Path) -> PipelineFiles:
     moves = {"moves": [{"id": 1, "undone": "2026-01-01T00:00:00Z"}, {"id": 2}]}
     fixes = {"pages": {"agencies": {"asks": [{"ask": 1, "fixes": 2}, {"ask": 2, "fixes": 1}],
                                     "fixes": [{"id": "agencies:1.1", "status": "accepted"},
-                                              {"id": "agencies:2.1", "status": "proposed"}]}},
+                                              {"id": "agencies:2.1", "status": "proposed"}],
+                                    "refine": {"asks": [], "proposals": REFINED}}},
              "accepts": []}
     files = PipelineFiles(export=root / "chat_export.json", classified=root / "classified.json",
                           assignments=root / "assignments.json", placement=root / "placement.json",

@@ -264,7 +264,9 @@ def test_changed_page_rewrites_only_what_depends_on_it(tmp_path: Path) -> None:
     pages = _pages(plan)
     pages["clinics"]["body_md"] = "## מרפאות\n\nטקסט חדש.\n"
     written = run_site(tmp_path, plan, pages)["written"]
-    assert written == sorted([twin_docs_path("clinics.md"), "clinics.md", "wiki_index.json"])
+    # the about page too: step 10's percent counts the words of every page
+    assert written == sorted([twin_docs_path("clinics.md"), "clinics.md", "wiki_index.json",
+                              twin_docs_path("about.md"), "about.md"])
 
 
 def test_files_the_step_did_not_write_are_removed_except_the_keep_list(tmp_path: Path) -> None:
