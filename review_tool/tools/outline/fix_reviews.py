@@ -3,8 +3,9 @@ orchestrator and the readers said of each fix (``page_engine.fixes.reviews_file`
 versions of a fix checked on the page as it stands, and the two accepts they allow. Every change
 is still the owner's own press. The refined sections of step 10 (task 120) have the same
 screens and routes on their own reviews file (``kind``: ``REFINE``; ``REFINE_REVIEWS_PATH``):
-a page is ``refine.refine_page`` and every check is a refined section's
-(``refine.refine_check``), each word below said of a fix holds for a refined section.
+a page is ``refine.refine_page``, every check is a refined section's
+(``refine.refine_check``) and every drawing shows the whole section (``refine.
+section_drawing``); each word below said of a fix holds for a refined section.
 
 The reviews file is read fresh for every answer (the orchestrator's script writes it while the
 site runs); a file that is missing holds no review, and one that is not JSON or not of the
@@ -67,25 +68,27 @@ from page_engine.runs.refine_store import REFINED_SECTIONS
 from review_tool.stores import StoreHandle
 from review_tool.tools.outline.fixes import (
     Check,
+    Draw,
     checked_here,
     fix_check,
+    fix_drawing,
     fixes_list,
     fixes_page,
     page_base,
 )
 from review_tool.tools.outline.proposals import ProposalDesk, Shown, as_http_errors
-from review_tool.tools.outline.refine import refine_check, refine_page
+from review_tool.tools.outline.refine import refine_check, refine_page, section_drawing
 from review_tool.tools.outline.view import OutlineView
 from utils.config import section
 
 SOUND_NEEDS = int(section("review")["outline"]["sound_needs_reviews"])
 UNCHECKED = {"acceptable": False, "problem": "", "passages": [], "undrawn": [],
              "against_model": False}
-# By kind of proposal: the kind the store decides, a page of its proposals and how one is
-# checked.
-KINDS: dict[str, tuple[Proposals, Shown, Callable[[OutlineView, Job], Check]]] = {
-    FIXES: (CONTENT, fixes_page, fix_check),
-    REFINE: (REFINED_SECTIONS, refine_page, refine_check),
+# By kind of proposal: the kind the store decides, a page of its proposals, how one is
+# checked and how it is drawn.
+KINDS: dict[str, tuple[Proposals, Shown, Callable[[OutlineView, Job], Check], Draw]] = {
+    FIXES: (CONTENT, fixes_page, fix_check, fix_drawing),
+    REFINE: (REFINED_SECTIONS, refine_page, refine_check, section_drawing),
 }
 
 
@@ -111,7 +114,7 @@ class FixReviewScreens:
         self.path = path
         self.needs = needs
         self.kind = kind
-        self.proposals, self.page_of, self.check = KINDS[kind]
+        self.proposals, self.page_of, self.check, self.draw = KINDS[kind]
 
     def read(self) -> tuple[dict[str, Any], str | None]:
         """The reviews file as it is now and why it cannot be used (``None``: it can)."""
@@ -150,7 +153,7 @@ class FixReviewScreens:
             suggestion = review["suggestion"]
             if suggestion is not None:
                 here = (checked_here(view, job, base, in_version(fix, suggestion), fix,
-                                     self.check) if proposed else UNCHECKED)
+                                     self.check, self.draw) if proposed else UNCHECKED)
                 suggestion = {**suggestion, **here}
             reviews.append({**review, "suggestion": suggestion})
         return {"shown": reviews, "stale": found.stale, "sound": found.sound(self.needs)}
