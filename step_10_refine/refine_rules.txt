@@ -11,14 +11,14 @@ How to distil:
 - Merge what is almost the same. Sentences that report the same thing from different members, from different years or in different words become ONE statement that carries all their marks. A point many claims repeat is one sentence that says so in words ("חברים רבים", "ההמלצה הנפוצה"), never a walk through the claims.
 - An experience that only illustrates a point is not retold: its mark joins the sentence that states the point, with a few added words when it brings a detail worth keeping. Tell an experience on its own only when it is the point itself: an exception, a warning, or the only report on something a reader needs.
 - Tell the main idea of a claim, not everything in it. Drop the story around an outcome, who said what to whom, the aside, the hedge, the filler opening ("חשוב לציין", "כדאי לדעת") and the second example.
-- A practical detail a reader can use stays, however small: what a thing costs, what to bring, how long it takes, where to apply. Only a detail tied to one spot in one town (which counter, which floor, which clerk) goes.
-- Figures over time (a price, a fee, an amount, how long something takes): give only the newest figure, with its date. Older figures are not needed and go. This narrows writing rule 5 for figures: the article does not present an older figure as "earlier".
+- A practical detail a reader can use stays, however small: what a thing costs, what to bring, how long it takes, where to go and where to apply. Do not drop a detail because it is about one place: most parents pass through the same few offices, hospitals and labs.
+- Figures over time (a price, a fee, an amount, how long something takes): when two figures are for the SAME thing (the same provider, service and place), give only the newest, with its date; the older one goes (writing rule 5). Figures vary, so figures that may be for different things are not older and newer: one lawyer's fee in one state in 2024 and another lawyer's fee in another state in 2026 both stay, each with what it is for. When you cannot tell that two figures are for the same thing, keep both.
 - Disagreements: each side once, with its content, next to each other, in a sentence or two. Say which side is wider or newer when the claims show it. Do not retell each speaker.
 - Dates and attributions only where writing rules 3 and 5 ask for them. A month or a year that only says when something was told goes. One member's report stays one member's, in few words ("חבר סיפר ש..."), and not sentence after sentence.
 - Be precise. Prefer the concrete statement (what, who, how much, in which case) to a vague one. Where the article says a thing vaguely and then exactly, keep the exact telling.
 - Short sentences, one statement in each. Two short sentences are better than one joined with a semicolon. A list where the content is a list (documents, steps, options side by side). Do not chain reports into one sentence with commas.
 
-Leaving a claim out. You do not have to keep every claim. A claim whose content no sentence tells any more has no mark and is listed in `left_out`: `repeats` when the article still says the same through other claims and this claim adds nothing of its own, `trivial` when the article is better without what it says (an older figure, who said what to whom, a question nobody answered, a story without a lesson), `local` when all it gives is a detail tied to one spot in one town. Moving a mark to a sentence that says what the claim says is better than leaving the claim out. Never leave out the only claim on one side of a disagreement, a warning that no other claim gives, or the only claim that names a provider, gives a current price or tells a step of a procedure.
+Leaving a claim out. You do not have to keep every claim. A claim whose content no sentence tells any more has no mark and is listed in `left_out`: `repeats` when the article still says the same through other claims and this claim adds nothing of its own, `trivial` when the article is better without what it says (an older figure of the same thing, who said what to whom, a question nobody answered, a story without a lesson). Moving a mark to a sentence that says what the claim says is better than leaving the claim out. Never leave out the only claim on one side of a disagreement, a warning that no other claim gives, or the only claim that names a provider, gives a current price or tells a step of a procedure.
 
 What must not change:
 - Loyalty. State nothing that the article does not state now: no new fact, name, number, price, date, link or advice, no outside knowledge and no conclusion of your own. Every number, date, name, address and link in your text stands in the article now, written the same way.
@@ -36,7 +36,7 @@ How much. <length> gives the article's size now and a target, about two thirds o
 1. delete what is said twice;
 2. merge reports that say almost the same;
 3. fold an experience that supports a statement into that statement (its mark, and a few words at most);
-4. drop what a reader would manage without: who said what to whom, one member's guess or aside, how a discussion went, an older figure, a story that confirms what is already said, a remark that states the obvious (a practical detail stays, as said above);
+4. drop what a reader would manage without: who said what to whom, one member's guess or aside, how a discussion went, an older figure of the same thing, a story that confirms what is already said, a remark that states the obvious (a practical detail stays, as said above);
 5. shorten what stays.
 A claim that only held something dropped in step 4 is left out as `trivial`. Stop cutting when what remains is what a reader needs in order to decide and to act. If reaching the target would cost such a point, end above the target and say so in the section's note; do not pad to keep a claim either.
 
@@ -44,7 +44,7 @@ Example (ids shortened). Now:
 "חברים רבים המליצו להזמין דירה עם מכונת כביסה ומייבש, כי בשבועות הראשונים מכבסים הרבה.[^g-1][^g-2] חבר אחד סיפר במרץ 2024 שהזמין דירה בלי מכונת כביסה ונאלץ לנסוע פעמיים בשבוע למכבסה, ושזה היה מתיש.[^g-3] חבר אחר סיפר שגם אצלו לא הייתה מכונה, ושבעל הדירה הסכים להביא אחת אחרי שבוע.[^g-4] ב-2022 עלתה דירה כזו כ-2,500 דולר לחודש, ב-2023 דווח על כ-2,800 דולר, ונכון לינואר 2025 המחיר הוא כ-3,200 דולר לחודש.[^g-5][^g-6][^g-7] חשוב לציין שכדאי להזמין מראש, ורצוי כמה חודשים לפני, כי לדברי חבר אחד הדירות הטובות נתפסות מהר.[^g-8] גם חבר נוסף כתב ביוני 2024 שכדאי להזמין מוקדם.[^g-9]"
 Refined:
 "ההמלצה הנפוצה היא להזמין דירה עם מכונת כביסה ומייבש, כי בשבועות הראשונים מכבסים הרבה.[^g-1][^g-2] מי שנשאר בלי מכונה תיאר נסיעות מתישות למכבסה.[^g-3] נכון לינואר 2025 דירה כזו עולה כ-3,200 דולר לחודש.[^g-7] כדאי להזמין כמה חודשים מראש, כי הדירות הטובות נתפסות מהר.[^g-8][^g-9]"
-left_out: g-4 `trivial` (a landlord who brought a machine after a week teaches a reader nothing), g-5 and g-6 `trivial` (older prices).
+left_out: g-4 `trivial` (a landlord who brought a machine after a week teaches a reader nothing), g-5 and g-6 `trivial` (older prices of the same thing).
 
 ## What you return
 A JSON object:
