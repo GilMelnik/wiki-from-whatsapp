@@ -1,5 +1,5 @@
 // Pure helpers of the Outline tool's list (no React): the views of the list (the suggested
-// moves, the pages, the proposed fixes: fixes.js), the rows of each, which suggestion comes before and after the one shown,
+// moves, the pages, the proposed fixes: fixes.js, the refined sections: refine.js), the rows of each, which suggestion comes before and after the one shown,
 // and what to show after a move or a dismissal. The server says what each suggestion is now
 // (waiting, moved, dismissed, cannot be used); these only order and fold.
 
@@ -8,9 +8,12 @@ import { countText, formatCount } from "@shell";
 export const SUGGESTIONS_VIEW = "suggestions";
 export const PAGES_VIEW = "pages";
 export const FIXES_VIEW = "fixes";
+export const REFINE_VIEW = "refine";
+// The views that are lists of proposals (the shell's useProposals).
+export const PROPOSAL_VIEWS = [FIXES_VIEW, REFINE_VIEW];
 // A view remembered in the browser that the list no longer has (the Language view, moved to the
 // Proofreading tool) falls back to the view the list opens with.
-export const VIEWS = [SUGGESTIONS_VIEW, PAGES_VIEW, FIXES_VIEW];
+export const VIEWS = [SUGGESTIONS_VIEW, PAGES_VIEW, ...PROPOSAL_VIEWS];
 export const WAITING = "waiting";
 // The two screens of a phone: the list, or the one item chosen.
 export const LIST_SCREEN = "list";
@@ -142,12 +145,12 @@ export function listedScreen(list, pageId) {
 /**
  * The screen a phone shows: the chosen item only while it still exists. A remembered
  * suggestion gone from the file, a page gone from the plan (merged, deleted, renamed), or a
- * page with fixes gone from its list falls back to the list; so does a page view before the
- * pages are read.
+ * page of a list of proposals gone from that list (`fixes`: the list of the view shown,
+ * `fixPageId`: its page) falls back to the list; so does a page view before the pages are read.
  */
 export function shownScreen({ screen, view, suggestions, selectedKey, pages, pageId, fixes = null, fixPageId = null }) {
   if (screen !== DETAIL_SCREEN) return LIST_SCREEN;
-  if (view === FIXES_VIEW) return listedScreen(fixes, fixPageId);
+  if (PROPOSAL_VIEWS.includes(view)) return listedScreen(fixes, fixPageId);
   if (view === SUGGESTIONS_VIEW) return selectedKey && !findItem(suggestions, selectedKey) ? LIST_SCREEN : DETAIL_SCREEN;
   return pages.some((page) => page.id === pageId) ? DETAIL_SCREEN : LIST_SCREEN;
 }
