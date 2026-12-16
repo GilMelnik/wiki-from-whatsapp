@@ -22,7 +22,9 @@ list is for the whole page, ``{claim, reason, why}``).
   section unacceptable for now, and the problem names it and, when another still-proposed
   refined section of the page carries its mark in its new text, says to accept that section
   first. A claim that keeps a mark elsewhere is not left out, whatever the list says;
-- step 8's own checks before and after (``fix.checked``).
+- step 8's own checks before and after (``fix.checked``), all but the cap on how many
+  statements may tell one point (``points.told_cap``): the instructions ask for short
+  sentences, so a long sentence rightly split in two tells its point twice.
 """
 
 from __future__ import annotations
@@ -158,4 +160,5 @@ def refine_checked(page: PageParts, proposal: Mapping[str, Any],
     resolution = resolved(page.body, after, proposal, context.main_ids)
     if resolution.missing:
         return Checked(None, _missing_problem(resolution.missing, others))
-    return checked(page, {**proposal, "left_out": resolution.left_out}, context, plan)
+    return checked(page, {**proposal, "left_out": resolution.left_out}, context, plan,
+                   cap_told=False)

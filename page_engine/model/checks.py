@@ -17,7 +17,9 @@ writer sends them back in its one second ask, ``step_8_write_pages.second_ask``)
   that cites one of its claims (a statement may carry any number of marks);
   a point told in at most ``pages.max_statements_per_point`` statements after the lead (that
   cap is per point kind: a dispute and a change may take more than the default; the items of
-  one markdown list count as one statement for each point they tell).
+  one markdown list count as one statement for each point they tell). The rules of a refined
+  section of step 10 (``page_engine.fixes.refine``) hold no such cap (``cap_told`` false): its
+  instructions ask for short sentences, so a long sentence split in two is told twice.
 The second ask is for what code cannot fix. ``repair`` fixes what code can fix: a sentence that
 cites a withheld claim is deleted whole (its statement is never kept without its mark), an
 unknown citation is removed, an unknown or malformed link becomes its plain text (``utils.wiki_links``), a front-matter block, a ``#`` heading and
@@ -178,6 +180,7 @@ class AnswerRules:
     label_targets: frozenset[str]
     frozen: frozenset[str] = frozenset()
     withheld: frozenset[str] = frozenset()
+    cap_told: bool = True
 
     def valid_link(self, link: WikiLink) -> bool:
         if link.kind == "label":
@@ -276,7 +279,7 @@ def _point_problems(answer: Mapping[str, Any], rules: AnswerRules) -> list[str]:
         found.append("these points are carried by no statement; say each in the article, citing "
                      "one or more of its claims (or fold it into the point it belongs to): "
                      + "; ".join(uncarried))
-    told = retold(points, stated, rules.frozen)
+    told = retold(points, stated, rules.frozen) if rules.cap_told else []
     for cap in dict.fromkeys(told_cap(p["kind"]) for p, _ in told):
         found.append(f"these points are told in more than {cap} statements after the lead; "
                      "say each point once, and after it only what adds something: "
@@ -425,10 +428,11 @@ def repair(answer: Mapping[str, Any], rules: AnswerRules) -> tuple[dict[str, Any
 
 def rules_for(page_id: str, records: Sequence[Record], plan: Mapping[str, Any], *,
               required: Collection[str], frozen: Collection[str] = (),
-              withheld: Collection[str] = ()) -> AnswerRules:
+              withheld: Collection[str] = (), cap_told: bool = True) -> AnswerRules:
     """The rules of one answer about ``records`` (the page's claims now); ``frozen``: the
     sentences of the current body when updating; ``withheld``: the claims no page may rest
-    on."""
+    on; ``cap_told``: whether a point may be told in at most ``points.told_cap`` statements
+    after the lead."""
     return AnswerRules(
         page_id=page_id,
         allowed_ids=frozenset(record["id"] for record in records),
@@ -438,4 +442,5 @@ def rules_for(page_id: str, records: Sequence[Record], plan: Mapping[str, Any], 
         label_targets=frozenset(plan["labels"]),
         frozen=frozenset(frozen),
         withheld=frozenset(withheld),
+        cap_told=cap_told,
     )

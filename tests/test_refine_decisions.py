@@ -1,7 +1,8 @@
 """The owner's decisions on refined sections (task 120), by the one store (``FixStore`` with
 ``REFINED_SECTIONS``) on the synthetic wiki: the claims left out resolved in both orders of
 accepting two sections, "accept section N first", an accept of several in an order that works,
-the undo, a reviewer's version, a reject, and how the other steps live with them (step 8 and 9
+the undo, a reviewer's version, a reject, a sentence split in two that step 8's cap on
+statements per point would refuse (task 123), and how the other steps live with them (step 8 and 9
 drop them, step 11 waits for them and reads what they wrote)."""
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from page_engine.fixes.fix import base_page, checked
 from page_engine.fixes.fixes_file import (
     MODEL,
     REFINE,
@@ -21,6 +23,8 @@ from page_engine.fixes.fixes_file import (
 )
 from page_engine.fixes.refine import units
 from page_engine.fixes.reviews_file import fix_of
+from page_engine.model.inputs import Corpus
+from page_engine.model.text import current_text
 from page_engine.runs.fix_store import FixRefused, page_digest
 from step_11_proofread.proofreader import sentence_split
 from step_11_proofread.run import run as proofread
@@ -145,6 +149,31 @@ def test_a_reviewers_version_is_accepted_with_its_own_left_out(ws: RefineWorkspa
     store.undo(answer["accept"])
     undone = next(p for p in ws.proposals() if p["id"] == first["id"])
     assert undone["left_out"] == [] and "accepted_from" not in undone
+
+
+def test_a_sentence_split_in_two_is_no_new_telling_of_its_point(ws: RefineWorkspace) -> None:
+    """Claim 0 is told after the lead in section 1 twice and in section 2 once: a split of one
+    of its sentences tells it a fourth time, over step 8's cap of 3 for a fact. Step 8's fix
+    check still refuses that edit; a refined section and a reader's version of one are
+    accepted."""
+    s1, _ = texts(ws)
+    whole = f"הטענה {A} מספרת על הניסיון הראשון.[^{A}]"
+    split = s1.replace(whole, f"הטענה {A} מספרת על הניסיון.[^{A}] הוא היה הראשון.[^{A}]")
+    other = s1.replace(whole, f"הטענה {A} מספרת על ניסיון.[^{A}] זה היה הראשון.[^{A}]")
+    ws.refine(lambda page_id, given: {
+        "sections": [section(1, split)] if page_id == "agencies" else [], "left_out": []})
+    [proposal] = ws.proposals()
+    assert proposal["problem"] == ""
+    corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
+    context = corpus.context("agencies", corpus.catalogue())
+    base = base_page(current_text(ws.page()), context).page
+    as_a_fix = checked(base, proposal, context, corpus.plan)
+    assert "these points are told in more than 3 statements after the lead" in as_a_fix.problem
+    version = {"why": "the reader's", "edits": [{"old": s1, "new": other}], "joins": [],
+               "points": [], "left_out": []}
+    answer = ws.store().accept_as("agencies", proposal["id"], version, fix_of(proposal),
+                                  ["reader-1"])
+    assert answer["accepted"] == [proposal["id"]] and other in ws.page()["body_md"]
 
 
 def test_a_reject_stores_nothing_on_the_page(ws: RefineWorkspace) -> None:
