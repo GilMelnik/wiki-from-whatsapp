@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from page_engine.fixes.fixes_file import read_fixes
-from review_tool.tools.outline.highlights import ADDED, CHANGED, CLOSE, CONTEXT, OPEN, REMOVED
+from review_tool.tools.outline.highlights import ADDED, CHANGED, CLOSE, CONTEXT, OPEN
 from tests.pages_fixtures import IDS
 from tests.test_outline_tool import Setup
 from tests.fixes_support import MOVE, SHORTER, TOR, edit_fix, step_9_moves
@@ -64,7 +64,9 @@ def test_the_list_and_a_page_show_each_fix_checked_where_it_stands(setup: Setup)
         {"kind": CONTEXT, "text": f"משפט על בדיקות.[^{IDS[6]}]\n\n## תורים"},
         {"kind": CHANGED, "text": f"משפט {OPEN}{ADDED}קצר {CLOSE}על תורים.[^{IDS[10]}]"},
         {"kind": CONTEXT, "text": f"## תשלומים\n\nמשפט על תשלומים.[^{IDS[9]}]"}]}
-    assert second["passages"][0]["parts"][1]["text"].count(f"{OPEN}{REMOVED}") == 1
+    # words put in only: nothing is taken out
+    assert second["passages"][0]["parts"][1]["text"] == (
+        f"משפט על תורים{OPEN}{ADDED}, מאוחר יותר{CLOSE}.[^{IDS[10]}]")
     # a move to the page does not make it "due" in the outline: it can still take a move
     pages = {p["id"]: p for p in setup.get("/outline")["pages"]}
     assert pages["clinics"]["due"] is False
