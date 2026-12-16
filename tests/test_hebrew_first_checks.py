@@ -1,5 +1,5 @@
 """The rule "Hebrew first" in step 8's checks: the problem line, kept text, ``repair``'s questions,
-the fix check, the second ask and step 10's proofreader. Every page here is synthetic."""
+the fix check, the second ask and step 11's proofreader. Every page here is synthetic."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from page_engine.model.checks import AnswerRules, problems, repair, sentences
 from page_engine.model.inputs import Corpus, PageContext
 from step_8_write_pages.second_ask import EDITS_SCHEMA
 from step_8_write_pages.writer import PageWriter
-from step_10_proofread.proofreader import Proofreader, ProofreadJob
+from step_11_proofread.proofreader import Proofreader, ProofreadJob
 from tests.pages_fixtures import (
     IDS,
     FakeProofreader,
@@ -128,7 +128,7 @@ def test_the_second_ask_names_a_failing_heading(agencies: Any) -> None:
     assert text.body == good.strip() + "\n" and text.report["final_problems"] == []
 
 
-# ------------------------------------------------------------------ step 10's proofreader
+# ------------------------------------------------------------------ step 11's proofreader
 
 
 PROOFREAD = (f"פתיח.[^{A}]\n\n## Wise ראשון\n\n## Revolut שני\n\nמשפט על העמלה.[^{B}]\n")

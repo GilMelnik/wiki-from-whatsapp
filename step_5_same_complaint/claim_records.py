@@ -1,11 +1,11 @@
-"""The claim records steps 5 to 11 and the review site read (contract C6): one record per claim,
+"""The claim records steps 5 to 12 and the review site read (contract C6): one record per claim,
 joined on every call from the files people edit, never stored.
 
 Inputs:
 - the claims (C3; ``claims_edited.json`` when present, the copy the Privacy page edits);
 - the entities (``entities_edited.json`` when present). Claims listed in its
   ``deleted_claims`` are dropped, and so are the claims the repair dropped (``_dropped``,
-  ``step_3_extract.corrections``): steps 5 to 11 never see them. A claim's canonical entities are recomputed from the entity
+  ``step_3_extract.corrections``): steps 5 to 12 never see them. A claim's canonical entities are recomputed from the entity
   members with ``step_4_entities.records.claim_entity_index`` (never the stored
   ``claim_entities``), so a hand edit on the Entities page shows at once;
 - step 3's private audit (who backed or disputed each claim); only counts leave it.

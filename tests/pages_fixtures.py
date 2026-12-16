@@ -10,7 +10,7 @@ model: one point per ``main`` claim of the prompt's ``<claims>`` block, then an 
 one sentence per claim (each citing it) and links to one other page and a label; an update
 (fixes since task 98) gets no fix;
 ``edits_answer`` is an answer to the second ask by edits.
-``FakeProofreader`` stands in for the Hebrew language edit of ``step_10_proofread.run`` (no
+``FakeProofreader`` stands in for the Hebrew language edit of ``step_11_proofread.run`` (no
 edits unless told). Nothing here comes from real data.
 """
 
@@ -222,7 +222,7 @@ class PagesWorkspace:
         self.threads = write_chat(root / "threads_for_the_date.json")
 
     def step_record(self, step: int) -> dict[str, Path]:
-        """The paths a run of step 8, 9 or 10 dates its update by (a made-up chat) and keeps its
+        """The paths a run of step 8, 9 or 11 dates its update by (a made-up chat) and keeps its
         record of asks at, in the workspace."""
         return {"threads_path": self.threads, "asks_path": self.root / f"asks_step_{step}.json"}
 
@@ -230,7 +230,7 @@ class PagesWorkspace:
         """Where a review tool reads the update driver's state and the records of steps 8, 9
         and 10 in the workspace (``OutlineTool``'s ``update_state`` and ``records``)."""
         return {"update_state": self.root / "update_state.json",
-                "records": tuple(self.step_record(step)["asks_path"] for step in (8, 9, 10))}
+                "records": tuple(self.step_record(step)["asks_path"] for step in (8, 9, 11))}
 
     def write_claims(self, claims: list[Record]) -> None:
         """Rewrite the claim inputs so that they load to ``claims``."""

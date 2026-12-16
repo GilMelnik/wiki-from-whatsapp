@@ -23,7 +23,7 @@ One update, start to end:
    wait, step 9 while the fixes it asked about the owner's moves wait), the update stops
    (unless ``--no-stops`` or ``--through``); running the command again means "reviewed, go
    on". A finished step is never redone, except as in 2: after the owner's moves at step 9's
-   stop, step 9 is stale (the moves log is one of its inputs) and runs again before step 10,
+   stop, step 9 is stale (the moves log is one of its inputs) and runs again before step 11,
    asking the pages the moves touched for fixes, and stops while they wait; after the accepts
    it runs once more (no call) and the update goes on.
 5. Before a step whose review comes first (``review_before``: step 3's Tagged members), the log

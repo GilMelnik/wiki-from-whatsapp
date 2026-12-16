@@ -7,7 +7,7 @@ import { FIXES_KIND } from "./fixes.js";
 // proposed fixes at its top (remembered in the browser), then the rows of the chosen view in
 // the shared ItemList. Fixes (the shell's list of proposals, with the fixes' words): the pages
 // whose fixes wait for a decision, each with how many, the decided pages folded under one row;
-// one line when there is nothing to decide. (The language edits step 10 proposes have a tab of
+// one line when there is nothing to decide. (The language edits step 11 proposes have a tab of
 // their own, Proofreading.) Suggestions: by group in file order (the group's title and how many wait as the
 // heading), the waiting ones first, the others folded under one row per group (opened with a
 // click; j / k pass over it). Pages: the

@@ -1,4 +1,4 @@
-"""The stored English anchors of the section headings (``step_11_site.heading_anchors``): the
+"""The stored English anchors of the section headings (``step_12_site.heading_anchors``): the
 rules that keep an anchor (unchanged heading, heading reworded in place), the new headings
 asked from the model, the retired anchors never given again, no call when nothing is new, the
 stored file, and a build that stops rather than publish a heading without an anchor."""
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from step_11_site.heading_anchors import (
+from step_12_site.heading_anchors import (
     AnchorAsk,
     Heading,
     HeadingAnchors,
@@ -22,7 +22,7 @@ from step_11_site.heading_anchors import (
     place,
     read_page,
 )
-from step_11_site import run as site_run
+from step_12_site import run as site_run
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.site_fixtures import (
     ANCHORS_FILE,

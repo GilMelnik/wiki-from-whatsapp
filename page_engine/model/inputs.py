@@ -28,7 +28,7 @@ Each claim is turned into a compact ``record`` (the fields the model sees). The 
 ``input_fingerprint`` covers the page's own plan fields, its records (with their role) and
 the writer (write-stage model + ``pages.prompt_version``). It does not cover the link
 catalogue, the breadcrumb, the labels or the corpus-wide "as of" date: renaming a page or a
-category must not rewrite the wiki (step 11 follows merged ids and unlinks unpublished
+category must not rewrite the wiki (step 12 follows merged ids and unlinks unpublished
 targets; front matter is rebuilt in code).
 
 A page's stored state (``page_state``) also keeps each record's fingerprint without its entity

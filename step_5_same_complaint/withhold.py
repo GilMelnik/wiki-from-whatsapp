@@ -17,12 +17,12 @@ A claim the rule withholds has two ways out: the same-complaint check
 entity, and the owner did not mark the claim "keep withheld" on the Withheld page; or the owner
 released it by hand there. What is withheld NOW (the rule, minus what the check released, minus
 the hand releases) is ``step_5_same_complaint.release.withheld_ids``: every reader (step 8,
-step 11, the Plan page, the Withheld page) uses that one function, once per load of the records.
+step 12, the Plan page, the Withheld page) uses that one function, once per load of the records.
 Without the check's answers file the check releases nothing.
 
 Step 8's ``Corpus`` treats a withheld claim as placed on no page (it never reaches the writer,
 another claim's ``contradicts`` or the front matter) and accounts for it
-in its primary page's ``left_out`` with reason ``withhold.reason``; step 11 reports a
+in its primary page's ``left_out`` with reason ``withhold.reason``; step 12 reports a
 page that still cites one.
 """
 

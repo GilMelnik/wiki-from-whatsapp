@@ -1,4 +1,4 @@
-"""The language edits step 10 proposed, as the Proofreading tool shows them (task 106, in a tab
+"""The language edits step 11 proposed, as the Proofreading tool shows them (task 106, in a tab
 of their own and in two groups since task 107). Read from the Outline's snapshot
 (``review_tool.tools.outline.view.OutlineView``); the decisions are
 ``page_engine.runs.fix_store``'s, with ``language_store.LANGUAGE_EDITS``.
@@ -12,7 +12,7 @@ of their own and in two groups since task 107). Read from the Outline's snapshot
 - ``edits_page``: one page's language edits ``{page_id, title, digest, fixes, last_accept}``
   (the shape of the Outline's page of fixes), each edit with its ``group``, ``edits`` (its one
   ``{old, new}``, so it is drawn as a fix is), its ``warning`` and, while proposed,
-  ``update`` (``["new"]`` when it is of step 10's asks in the last update, ``view.asks``), and
+  ``update`` (``["new"]`` when it is of step 11's asks in the last update, ``view.asks``), and
   ``acceptable`` / ``problem`` (``language.LanguageCheck.alone`` on the page as it stands, as
   the store checks it) and its passage (``fix_passages(around=False)``: the paragraph it
   stands in, then, as context, the start of what follows: the headings up to the next

@@ -27,7 +27,7 @@ cuts at every dot, which is right for counting statements and wrong for asking w
 opens with.
 
 Used by step 6 (the plan's Hebrew titles and descriptions), step 8 (its answer checks and the
-questions), step 10 (through step 8's checks) and step 11 (a warning for the site's own pages).
+questions), step 11 (through step 8's checks) and step 12 (a warning for the site's own pages).
 """
 
 from __future__ import annotations

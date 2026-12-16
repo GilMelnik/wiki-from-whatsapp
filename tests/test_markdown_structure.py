@@ -10,7 +10,7 @@ from page_engine.model.paragraphs import blocks_in
 from page_engine.model.sections import heading_lines
 from step_6_plan.hebrew_first import latin_first
 from step_9_review.outline import first_sentence
-from step_11_site.heading_anchors import _scan
+from step_12_site.heading_anchors import _scan
 from utils.markdown import FENCE_OPEN, FENCE_OPEN_UNINDENTED, LIST_MARKER, heading_scan
 from utils.wiki_links import find_wiki_links
 
@@ -30,7 +30,7 @@ def test_a_fence_line_may_be_indented_up_to_three_spaces_or_not_at_all() -> None
     assert FENCE_OPEN_UNINDENTED.match("```") and not FENCE_OPEN_UNINDENTED.match(" ```")
 
 
-def test_step_8_reads_an_indented_fence_and_step_11_does_not() -> None:
+def test_step_8_reads_an_indented_fence_and_step_12_does_not() -> None:
     assert [heading for _, _, heading, _ in heading_lines(INDENTED_FENCE)] == ["before", "after"]
     assert [heading.text for _, heading in _scan(INDENTED_FENCE.split("\n"))] == [
         "before", "inside", "after"]
@@ -38,7 +38,7 @@ def test_step_8_reads_an_indented_fence_and_step_11_does_not() -> None:
     assert len(blocks) == 1  # the fenced lines hold the block together
 
 
-def test_step_8_sections_skip_the_title_and_step_11_keeps_its_levels() -> None:
+def test_step_8_sections_skip_the_title_and_step_12_keeps_its_levels() -> None:
     body = "# Title\n## Two\n#### Four\n"
     assert [(level, heading) for level, _, heading, _ in heading_lines(body)] == [
         (2, "Two"), (4, "Four")]

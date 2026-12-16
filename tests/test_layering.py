@@ -3,14 +3,14 @@ and task 104).
 
 1. ``utils/`` is infrastructure: it imports no step, no ``page_engine``, no ``review_tool`` and
    no ``update_run``.
-2. A step (``step_1_…`` to ``step_11_…``) imports ``utils``, itself and EARLIER steps only:
+2. A step (``step_1_…`` to ``step_12_…``) imports ``utils``, itself and EARLIER steps only:
    never a later step, ``update_run`` or ``review_tool``. What a step uses
    first lives in that step; later steps import it from there. Steps 1 to 7 never import
    ``page_engine``.
 3. ``page_engine/``, the page model and the engine that updates a written page by fixes, which
-   several steps use: it imports ``utils`` and steps 1 to 7 only (never steps 8 to 11,
+   several steps use: it imports ``utils`` and steps 1 to 7 only (never steps 8 to 12,
    ``update_run`` or ``review_tool``), and inside it the dependencies go one way:
-   ``runs`` -> ``fixes`` -> ``model``. Steps 8 to 11 may import it.
+   ``runs`` -> ``fixes`` -> ``model``. Steps 8 to 12 may import it.
 4. ``update_run`` and ``review_tool`` run the steps and may import them and ``page_engine``.
 
 The web app has the same kind of guard (``review_tool/web/scripts/check-imports.mjs``).

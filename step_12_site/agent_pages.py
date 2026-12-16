@@ -1,7 +1,7 @@
 """The site as plain markdown for AI agents that fetch it over HTTP: a twin of every page and ``llms.txt``.
 
 An agent that reads the Material HTML pays for navigation, scripts and markup around the text.
-Step 11 therefore also publishes, for every content page (home, wiki pages, label pages, the about,
+Step 12 therefore also publishes, for every content page (home, wiki pages, label pages, the about,
 terms and accessibility pages), a markdown twin at ``<page url>index.md`` (``/georgia/`` -> ``/georgia/index.md``)
 and an ``/llms.txt`` that lists them (https://llmstxt.org). The twin of a wiki page is built from
 ``Site.bodies``, the very text that ``wiki_index.json`` (and so the MCP ``get_page``) holds as
@@ -12,7 +12,7 @@ the same line (``wiki_index.json``).
 
 mkdocs would turn a ``.md`` file in ``docs/`` into an HTML page, so the twins are written under
 ``docs/<site.agent_markdown.dir>/`` (left out of the build with ``exclude_docs``) and the mkdocs
-hook ``step_11_site/agent_hook.py`` copies that folder into the built site. ``llms.txt`` is not
+hook ``step_12_site/agent_hook.py`` copies that folder into the built site. ``llms.txt`` is not
 markdown for mkdocs: it sits in ``docs/`` and is copied as it is.
 """
 
@@ -23,7 +23,7 @@ from typing import Any
 from urllib.parse import urljoin
 
 from page_engine.model.checks import CITATION
-from step_11_site.content import (
+from step_12_site.content import (
     ABOUT_CONFIG,
     ABOUT_FILE,
     HOME_FILE,
@@ -34,7 +34,7 @@ from step_11_site.content import (
     label_file,
     page_file,
 )
-from step_11_site.info_pages import STATEMENT_CONFIG, statement_body, terms_body
+from step_12_site.info_pages import STATEMENT_CONFIG, statement_body, terms_body
 from utils.config import section
 
 SITE_CONFIG = section("site")

@@ -1,4 +1,4 @@
-"""The pages step 11 adds that are not wiki content: the terms page, the accessibility statement and
+"""The pages step 12 adds that are not wiki content: the terms page, the accessibility statement and
 the about page.
 
 All are plain Hebrew markdown. The terms text and the statement live in source files of the
@@ -7,12 +7,12 @@ placeholders filled (the contact address, the statement's date); the about page 
 from ``site.about``, and the model of every step is read from ``config.json`` (the dotted paths
 in each step's ``models``), so the page stays true when a model changes. The same goes for the
 process in numbers: a step's ``numbers`` sentence is filled with counts made from the
-pipeline's own files (``step_11_site.process_numbers``) and shown as a paragraph under its text.
+pipeline's own files (``step_12_site.process_numbers``) and shown as a paragraph under its text.
 
 The about page from what exists so far, for a look before the pipeline has run to the end (a
 sentence whose numbers cannot be counted yet is left out and logged)::
 
-    python -m step_11_site.info_pages --out FILE
+    python -m step_12_site.info_pages --out FILE
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from step_11_site.process_numbers import PipelineFiles, ProcessNumbers
+from step_12_site.process_numbers import PipelineFiles, ProcessNumbers
 from utils.config import PROJECT_ROOT, ROOT_CONFIG, section
 from utils.logging_setup import setup_step_logging
-from utils.paths import STEP_11
+from utils.paths import STEP_12
 
 logger = logging.getLogger(__name__)
 SITE_CONFIG = section("site")
@@ -83,7 +83,7 @@ def _step_lines(number: int, step: dict[str, Any], numbers: ProcessNumbers | Non
 def about_body(numbers: ProcessNumbers | None = None) -> str:
     """The "how this wiki was made" page: the principles, the steps with their numbers and
     models, the links. ``numbers`` fills the steps' ``numbers`` sentences; with ``None`` the
-    page shows none (step 11's build always passes its strict numbers)."""
+    page shows none (step 12's build always passes its strict numbers)."""
     principles = [f"- {principle}" for principle in ABOUT_CONFIG["principles"]]
     steps = [line for number, step in enumerate(ABOUT_CONFIG["steps"], 1) for line in _step_lines(number, step, numbers)]
     links = [f"- [{link['text']}]({link['url']})" for link in ABOUT_CONFIG["links"]]
@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--out", type=Path, required=True, help="the markdown file to write")
     args = parser.parse_args(argv)
-    setup_step_logging(STEP_11)
+    setup_step_logging(STEP_12)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(about_body(ProcessNumbers(PipelineFiles(), strict=False)) + "\n", encoding="utf-8")
     logger.info(f"about page preview written to {args.out}")

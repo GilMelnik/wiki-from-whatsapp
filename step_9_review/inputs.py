@@ -1,6 +1,6 @@
 """What the placement check reads: the effective pages and plan.
 
-``effective_pages`` (also step 10's reader): the pages as the site will publish them, the
+``effective_pages`` (also step 11's reader): the pages as the site will publish them, the
 owner's edited copy when there is one, else step 8's own file.
 """
 

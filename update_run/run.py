@@ -12,7 +12,7 @@ on from there (``update_run.driver`` explains the whole flow).
 - ``--plan``: say what the update would do and estimate the next step; change nothing.
 - ``--pay STEP ...``: allow these paid steps (``step_3_extract``, ``step_4_entities``,
   ``step_5_same_complaint``, ``step_7_assign``, ``step_8_write_pages``, ``step_9_review``,
-  ``step_10_proofread``) to make their model calls.
+  ``step_11_proofread``) to make their model calls.
   Without it a paid step stops the update with its estimate (unless it would make no paid
   call). Proofreading comes after the placement check's stop at the Outline tool: it reads the
   text once the owner has moved what belongs on another page. After moving, running the

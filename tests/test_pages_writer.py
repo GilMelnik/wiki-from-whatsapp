@@ -112,7 +112,7 @@ def test_fingerprint_follows_text_inputs_not_the_catalogue(tmp_path: Path, monke
     ws.write_plan(plan)
     assert fp() == first
     claims = ws.claims()
-    claims[0]["participant_count"] = 7  # rendered by step 11 only: no rewrite
+    claims[0]["participant_count"] = 7  # rendered by step 12 only: no rewrite
     ws.write_claims(claims)
     assert fp() == first
     claims[0]["supporter_count"] += 1

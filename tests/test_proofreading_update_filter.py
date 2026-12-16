@@ -1,5 +1,5 @@
-"""The Proofreading tab's "Changed by the last update": the pages step 10 asked in the last
-update and the language edits of those asks (proposed and decided), from step 10's record
+"""The Proofreading tab's "Changed by the last update": the pages step 11 asked in the last
+update and the language edits of those asks (proposed and decided), from step 11's record
 (``page_engine.runs.ask_record``). Synthetic pages; the update of the made-up chat until
 ``CHAT_UNTIL``; no model."""
 
@@ -13,7 +13,7 @@ from tests.test_proofreading_tool import Setup as ProofreadingSetup
 
 def test_the_proofreading_list_marks_the_pages_and_edits_of_the_last_update(
         tmp_path: Path) -> None:
-    setup = ProofreadingSetup(tmp_path)  # step 10 proposed edits for clinics and hospital
+    setup = ProofreadingSetup(tmp_path)  # step 11 proposed edits for clinics and hospital
     updated(tmp_path)
     listing = setup.get("/edits")
     assert {page["page_id"]: (page["update"], page["update_count"]) for page in listing["pages"]

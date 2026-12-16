@@ -59,7 +59,7 @@ last update's step 9 added it) and ``suggestions.updated`` (how many); ``/fixes`
 ``/fixes/page`` its ``update`` (``["new"]`` when it is of the last update's asks, proposed or
 decided).
 
-The fixes routes are a ``proposals.ProposalDesk`` (``fix_reviews.ReviewedFixDesk``); the language edits step 10 proposes have
+The fixes routes are a ``proposals.ProposalDesk`` (``fix_reviews.ReviewedFixDesk``); the language edits step 11 proposes have
 their own tool (``review_tool.tools.proofreading``, task 107), which reads this tool's snapshot
 (``store_handle``) and decides on its page files (``mover``).
 

@@ -11,7 +11,7 @@ claims naming the entity make the same complaint, and stores its groups (``SAME_
 ``withheld_ids(records, sources)`` is THE answer to "what is withheld now": the rule, minus what
 the check releases (the owner's "keep withheld" marks applied), minus what the owner released by
 hand. Every reader calls it once per load of the records (step 6's planning list, step 8's
-``Corpus``, step 11, the Plan page); the Withheld page, which shows the check's details, reads
+``Corpus``, step 12, the Plan page); the Withheld page, which shows the check's details, reads
 the same ``Check.withheld``. With no answers file (the check never ran) the check releases
 nothing and the audit is not read; the owner's hand releases still apply.
 

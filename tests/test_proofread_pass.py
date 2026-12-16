@@ -1,4 +1,4 @@
-"""Step 10, proofreading after the placement check and the owner's moves, with fake models on
+"""Step 11, proofreading after the placement check and the owner's moves, with fake models on
 the synthetic wiki: one batch of the pages holding text never proofread, edits PROPOSED and no
 text changed (task 106), the request unchanged, what waits and what is sent again, a failed
 call, what an update, a move or the owner adds, and why nothing else becomes due."""
@@ -25,8 +25,8 @@ from page_engine.model.sections import LAST, Place
 from page_engine.runs.fix_store import FixStore
 from page_engine.runs.language_store import LANGUAGE_EDITS
 from review_tool.steps import SERVED_STEPS
-from step_10_proofread.proofreader import prompt_chars
-from step_10_proofread.run import MOVED, run
+from step_11_proofread.proofreader import prompt_chars
+from step_11_proofread.run import MOVED, run
 from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter, PagesWorkspace
 from tests.placement_support import FakePlacer, place
 from tests.section_fixtures import SectionWorkspace, request
@@ -34,7 +34,7 @@ from tests.site_fixtures import make_page, make_site_plan, run_site
 from tests.written_fixtures import WrittenWorkspace, count_tokens, current_body
 from update_run.estimate import Estimator
 from utils.json_io import write_json_file
-from utils.paths import STEP_10
+from utils.paths import STEP_11
 from utils.reconcile import fingerprint
 
 PAGES = ["agencies", "costs", "clinics", "hospital"]
@@ -85,7 +85,7 @@ def record_path(ws: PagesWorkspace) -> Path:
 
 def proofread(ws: PagesWorkspace, llm: FakeProofreader | None = None, **kwargs: Any
               ) -> dict[str, Any]:
-    return run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=record_path(ws),
+    return run(**ws.step_record(11), pages_artifact=ws.artifact, record_path=record_path(ws),
                sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                assignments_path=ws.assignments_path, llm=llm or FakeProofreader(), **kwargs)
 
@@ -296,7 +296,7 @@ def test_proofreading_makes_no_page_due_for_the_placement_check(ws: WrittenWorks
 
 def test_the_new_order_check_move_then_proofread(tmp_path: Path) -> None:
     """Step 8 writes, step 9 checks, the owner moves, step 9 runs again (it asks the pages the
-    move touched for fixes; here none), step 10 proposes and the owner accepts: the editor
+    move touched for fixes; here none), step 11 proposes and the owner accepts: the editor
     reads the moved text on the page it reached, and neither the move nor the proofreading
     makes the placement check due."""
     ws = SectionWorkspace(tmp_path)
@@ -317,18 +317,18 @@ def test_the_new_order_check_move_then_proofread(tmp_path: Path) -> None:
 
 def test_the_estimate_prices_proofreading_as_its_own_step(ws: WrittenWorkspace) -> None:
     estimator = Estimator(lambda step: lambda **kwargs: proofread(ws, **kwargs))
-    first = estimator(SERVED_STEPS.step(STEP_10))
+    first = estimator(SERVED_STEPS.step(STEP_11))
     assert first.paid_calls == 4 and first.usd > 0 and "4 pages" in first.what
     proofread(ws, FakeProofreader(lead_edit))
-    after = estimator(SERVED_STEPS.step(STEP_10))
+    after = estimator(SERVED_STEPS.step(STEP_11))
     assert after.paid_calls == 0 and after.usd == 0
     assert after.what == "no call: 4 pages wait for the owner's decisions on their language edits"
     for page_id in PAGES:
         language(ws).reject(page_id)
-    assert estimator(SERVED_STEPS.step(STEP_10)).what == (
+    assert estimator(SERVED_STEPS.step(STEP_11)).what == (
         "no call: no page holds text that was never proofread")
     write_json_file(ws.pages(), ws.artifact.edited)  # a rewrite of every page (no record)
-    assert estimator(SERVED_STEPS.step(STEP_10)).paid_calls == 4
+    assert estimator(SERVED_STEPS.step(STEP_11)).paid_calls == 4
 
 
 def test_the_site_names_the_pages_holding_text_never_proofread(
@@ -357,7 +357,7 @@ def test_a_page_whose_fixes_wait_is_left_alone_until_they_are_decided(
     assert estimate["waiting_for_fixes"] == ["agencies"] and estimate["calls"] == 3
     assert "agencies" not in [row["page"] for row in estimate["estimate"]]
     estimator = Estimator(lambda step: lambda **kwargs: proofread(ws, **kwargs))
-    assert "1 pages wait for the owner's decisions" in estimator(SERVED_STEPS.step(STEP_10)).what
+    assert "1 pages wait for the owner's decisions" in estimator(SERVED_STEPS.step(STEP_11)).what
     before = ws.pages()["pages"]["agencies"]["body_md"]
     fake = FakeProofreader(lead_edit)
     with caplog.at_level("INFO"):
@@ -394,7 +394,7 @@ def test_a_content_ask_drops_the_waiting_language_edits_and_nothing_else_sees_th
     assert proposed_language(fixes, "agencies") == [] and language_edits(fixes, "agencies") == []
     assert [len(proposed_language(fixes, pid)) for pid in PAGES[1:]] == [1, 1, 1]
     assert summary(fixes)["waiting_fixes"] == 1
-    # once its fix is decided, step 10 reads the page's unproofread lead again
+    # once its fix is decided, step 11 reads the page's unproofread lead again
     ws.fix_store().reject("agencies")
     fake = FakeProofreader(lead_edit)
     proofread(ws, fake)

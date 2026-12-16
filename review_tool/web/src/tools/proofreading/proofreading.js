@@ -1,4 +1,4 @@
-// Pure helpers of the Proofreading tool (no React): the language edits step 10 proposes, drawn
+// Pure helpers of the Proofreading tool (no React): the language edits step 11 proposes, drawn
 // and decided by the shell's code for every list of proposals (proposals.js, ProposalsPanel.jsx)
 // with these words, in two groups. The server (GET /edits, GET /edits/page) gives each edit in
 // the shape of a fix of one edit, its paragraph with the start of what follows, its `group` ("mistake" or "rewording":
@@ -44,7 +44,7 @@ function groupCount(group, count) {
 /** What the list says in one line when no page waits, else null. */
 export function languageEmptyText(list) {
   if (!list) return null;
-  if (!list.exists) return "No language edits: step 10 has proposed none yet.";
+  if (!list.exists) return "No language edits: step 11 has proposed none yet.";
   if (list.pages_waiting === 0) return "No language edit waits: every proposed edit is accepted or rejected.";
   return null;
 }
@@ -134,7 +134,7 @@ export function languageSections(page) {
 }
 
 /** The screen a phone shows: the chosen page only while the list still has it (a page whose
- *  edits a new run of step 10 dropped falls back to the list). */
+ *  edits a new run of step 11 dropped falls back to the list). */
 export function phoneScreen(screen, list, pageId) {
   return screen === DETAIL_SCREEN && (list?.pages ?? []).some((page) => page.page_id === pageId) ? DETAIL_SCREEN : LIST_SCREEN;
 }
@@ -163,7 +163,7 @@ export const LANGUAGE_KIND = {
   waitingSection: "Edits to decide",
   waitingTitle: "Pages whose language edits wait for a decision",
   overview:
-    "Step 10 reads the text that was never proofread and proposes language edits; it changes no text. Each page shows its mistakes first: skim them and accept them all at once. Then its rewordings: accept the ones you like one by one, and reject the rest at once. Each edit is checked again on the page as it stands when you accept it. A rejected edit leaves its sentence as it is and is not proposed again.",
+    "Step 11 reads the text that was never proofread and proposes language edits; it changes no text. Each page shows its mistakes first: skim them and accept them all at once. Then its rewordings: accept the ones you like one by one, and reject the rest at once. Each edit is checked again on the page as it stands when you accept it. A rejected edit leaves its sentence as it is and is not proposed again.",
   openLabel: "Open the first page with edits to decide",
   plainNote: "Each edit shows the paragraph it stands in, under the section it is in; a line at the side marks it. The grey text after it is the start of what follows on the page.",
   stored: { page: "page", item: "edit", doneOpen: "doneOpen" },

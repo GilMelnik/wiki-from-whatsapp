@@ -40,7 +40,7 @@ const FIXES = { ...FIXES_KIND, FixExtra: FixReviews };
 // every reviewer called sound accepted at once, the last accept undone; "Needs a look" keeps
 // the others; after a decision the next fix that waits is chosen, then the next page whose
 // fixes wait). The
-// language edits step 10 proposes have a tool of their own (Proofreading), drawn and decided by
+// language edits step 11 proposes have a tool of their own (Proofreading), drawn and decided by
 // the same shell code. A suggestion opens its move panel (MovePanel.jsx: what it is, the move's controls filled from
 // it, the text where it stands, and the preview of both pages with the changes in colour, then
 // "Move", "Dismiss", "Previous", "Next"); after a move or a dismissal the next waiting one

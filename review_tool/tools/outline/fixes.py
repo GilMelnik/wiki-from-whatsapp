@@ -1,6 +1,6 @@
 """The Fixes list of the Outline tool: what the update call proposed for each page, and whether
 each proposed fix can be accepted NOW on the page as it stands (task 98). The list of pages
-(``fixes_list``) and the last accept (``shown_accept``) also serve the language edits step 10
+(``fixes_list``) and the last accept (``shown_accept``) also serve the language edits step 11
 proposes, in the Proofreading tool (``review_tool.tools.proofreading.edits``, task 107).
 
 Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file and what step

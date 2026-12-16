@@ -23,13 +23,13 @@ from utils.paths import (
     STEP_7,
     STEP_8,
     STEP_9,
-    STEP_10,
     STEP_11,
+    STEP_12,
 )
 from utils.step_lease import StepLease
 
 UPDATE_ORDER = [STEP_1, STEP_2, STEP_3, STEP_4, STEP_5, STEP_7, STEP_8, STEP_9,
-                STEP_10, STEP_11]
+                STEP_11, STEP_12]
 
 
 @pytest.fixture

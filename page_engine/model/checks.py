@@ -27,7 +27,7 @@ letter is dropped (the second ask cannot change the questions), ``related`` keep
 the points keep only the page's main claims, each once. A missing citation or an unaccounted
 claim cannot be repaired; it is recorded. ``new_problems`` says which problems of a text are
 new to it after a change (a fix, a proofreading pass, a section move): a problem whose list
-only shrank is not. A page body holds the marks only: step 11 renders the
+only shrank is not. A page body holds the marks only: step 12 renders the
 references from the claims. A mark is ``[^<short id>]``, the short id's prefix from the
 ``claim_records`` section of ``config.json``. ``strip_definitions`` takes the definitions out of a body stored
 before that change.
@@ -66,7 +66,7 @@ _SENTENCE = re.compile(r"(?:[^.!?\n]|[.!?](?=\d))+(?:[.!?]+(?:\[\^[^\]\s]+\])*)?
 _LIST_ITEM = re.compile(rf"^[ \t]*{LIST_MARKER}\S")
 _ITEMS = re.compile(r", |; ")
 _QUOTED = 80  # characters of a statement quoted in a problem
-# The key of a page's ``language_edits`` record (``step_10_proofread.proofreader``) that holds
+# The key of a page's ``language_edits`` record (``step_11_proofread.proofreader``) that holds
 # the fingerprints of the sentences that have been through the language editor.
 SENTENCES = "sentences"
 

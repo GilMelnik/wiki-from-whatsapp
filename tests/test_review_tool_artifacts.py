@@ -57,10 +57,10 @@ def test_default_graph_is_the_pipeline_in_order() -> None:
     assert (GRAPH.node("placement").step, GRAPH.node("placement").upstream) == (
         "step_9_review", ("plan", "pages", "section_moves"))
     assert (GRAPH.node("proofread").step, GRAPH.node("proofread").upstream) == (
-        "step_10_proofread", ("claims", "entities", "plan", "assignments", "pages", "placement"))
+        "step_11_proofread", ("claims", "entities", "plan", "assignments", "pages", "placement"))
     assert "section_moves" not in GRAPH.node("pages").upstream
     assert (GRAPH.node("site").step, GRAPH.node("site").upstream) == (
-        "step_11_site", ("plan", "pages", "claims", "entities", "threads", "entity_tag_decisions"))
+        "step_12_site", ("plan", "pages", "claims", "entities", "threads", "entity_tag_decisions"))
     assert GRAPH.node("entity_tag_decisions").step is None
     assert GRAPH.node("site").edited is None
     assert GRAPH.node("export").edited is None

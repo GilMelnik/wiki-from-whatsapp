@@ -6,7 +6,7 @@ unit references and heading anchors are stored and must not move):
 
 - a fence line: ``FENCE_OPEN`` (up to three spaces before ``` or ~~~) for step 8's sections
   and blocks and for the wiki links; ``FENCE_OPEN_UNINDENTED`` (``` or ~~~ at the very start of
-  the line) for step 11's heading anchors. ``heading_scan`` toggles on every fence line; the
+  the line) for step 12's heading anchors. ``heading_scan`` toggles on every fence line; the
   wiki links close a fence only with a run of the same character at least as long
   (``utils.wiki_links``).
 - headings: ``heading_scan`` gives every level from 1 to 6; step 8's sections keep levels 2

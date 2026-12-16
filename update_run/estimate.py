@@ -1,7 +1,7 @@
 """What a paid step would process and roughly cost, without calling any paid endpoint.
 
 Each paid step has an estimate mode that plans its run and makes no model call (steps 3, 8,
-9: ``run(estimate=True, count_tokens=...)``; steps 7 and 10: ``run(estimate=True)``). The Anthropic
+9: ``run(estimate=True, count_tokens=...)``; steps 7 and 11: ``run(estimate=True)``). The Anthropic
 token counter needs credits, so the prompts are counted here by characters
 (``update.estimate.chars_per_token``). Output tokens are a typical figure per call
 (``output_tokens_per_call``), except for step 3 (``step_3_extract.price``, calibrated on the API's
@@ -16,7 +16,7 @@ prices itself (``step_9_review.run.placement_usd``): its Hebrew prompts are coun
 ratio measured on Hebrew prompts (``hebrew_chars_per_token``), output at the typical figure of
 ``output_tokens_per_call.placement`` per due request. Step 9 also asks the pages the owner's
 moves touched for fixes: those requests are counted and priced as step 8 counts and prices its
-own (``page_rows_usd``: the update stage's price, by characters). Step 10, the Hebrew language edit (one
+own (``page_rows_usd``: the update stage's price, by characters). Step 11, the Hebrew language edit (one
 call per page holding text that was never proofread), reads the page body: its prompt is
 counted at the Hebrew ratio too, output at the typical figure of
 ``output_tokens_per_call.proofread``, at the batch discount when it uses the batch API.
@@ -59,7 +59,7 @@ from utils.paths import (
     STEP_7,
     STEP_8,
     STEP_9,
-    STEP_10,
+    STEP_11,
 )
 from utils.token_counters import CharTokenCounter
 
@@ -116,7 +116,7 @@ class Estimator:
             STEP_5: self._same_complaint,
             STEP_8: self._pages,
             STEP_9: self._placement,
-            STEP_10: self._proofread,
+            STEP_11: self._proofread,
         }
 
     def __call__(self, step: Step) -> Estimate | None:

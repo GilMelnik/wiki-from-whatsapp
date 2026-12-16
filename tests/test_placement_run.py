@@ -19,7 +19,7 @@ from step_9_review.section_move import MoveRequest
 from step_9_review.outline import PLACEMENT_CONFIG
 from step_9_review.prompt import SCHEMA, SYSTEM
 from step_9_review.run import placement_usd
-from step_10_proofread.run import run as proofread_run
+from step_11_proofread.run import run as proofread_run
 from tests.pages_fixtures import IDS, FakeProofreader, FakeWriter
 from tests.placement_support import FakePlacer, finding, place
 from tests.section_fixtures import SectionWorkspace, request
@@ -138,7 +138,7 @@ def test_a_hand_fix_a_proofread_page_and_a_plan_change_make_no_page_due(
         ws: SectionWorkspace) -> None:
     check(ws)
     ws.edit_page("agencies", "משפט על שאלות.", "משפט מתוקן על שאלות.")  # a hand fix
-    proofread_run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
+    proofread_run(**ws.step_record(11), pages_artifact=ws.artifact, record_path=ws.root / "proofread.json",
                   sources=ws.sources, plan_path=ws.plan_path, fixes_path=ws.fixes_path,
                   assignments_path=resolve(ws.assignments_artifact),
                   llm=FakeProofreader(lambda page_id, body: [

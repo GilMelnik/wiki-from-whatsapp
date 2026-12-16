@@ -1,4 +1,4 @@
-"""Step 11: publish the wiki: ``docs/`` and ``mkdocs.yml`` from the plan (C7) and the pages (C9).
+"""Step 12: publish the wiki: ``docs/`` and ``mkdocs.yml`` from the plan (C7) and the pages (C9).
 
 Reads the effective plan, the effective written pages, the claim records (C6, joined on read
 by ``step_5_same_complaint.claim_records``, for the references and for the check that no page cites a
@@ -30,9 +30,9 @@ of the latest one), then writes:
 - ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``;
   every section heading carries a copy-link icon (the ``toc`` permalink, named by
   ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link);
-- ``heading_anchors.json`` (step 11's data folder): every h2–h4 heading of the pages above has
+- ``heading_anchors.json`` (step 12's data folder): every h2–h4 heading of the pages above has
   a short English anchor, written once by a model and stored there for good
-  (``step_11_site.heading_anchors``; the call: ``step_11_site.anchor_writer``). Only the
+  (``step_12_site.heading_anchors``; the call: ``step_12_site.anchor_writer``). Only the
   headings that are new ask the model, all in ONE resumable batch (``--sync``: one plain call
   per page); a build with none makes no call. The anchor goes into the heading's line in
   ``docs/`` (``## כותרת {#choosing-a-donor}``), so the section's link is
@@ -45,10 +45,10 @@ The step owns ``docs/``: files it did not write are removed, except the top-leve
 inputs changes nothing. Problems (a planned page nobody wrote, a link to a page that is not
 published, a label nobody carries...) are logged and returned under ``issues``; a page citing a
 withheld claim (``withheld_reference``) is logged as an error: re-run step 8 before publishing.
-A published page holding text that was never proofread (``step_10_proofread.run``) is named
+A published page holding text that was never proofread (``step_11_proofread.run``) is named
 in a warning and in ``unproofread``; the site is built anyway (the owner may publish it). So
 is each text of the site's own pages (home, about, terms, accessibility, label and tag pages:
-the wiki pages are guarded by steps 8 and 10) that holds Hebrew and opens with a word in Latin
+the wiki pages are guarded by steps 8 and 11) that holds Hebrew and opens with a word in Latin
 letters (``latin_first``): a warning only, the build goes on and no text is changed.
 """
 
@@ -70,17 +70,17 @@ from page_engine.model.inputs import load_entity_names
 from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import withheld_ids
 from step_6_plan.hebrew_first import fails, latin_first
-from step_10_proofread.proofreader import sentence_split
-from step_11_site import agent_hook, heading_hook, hebrew_search
-from step_11_site.agent_pages import AgentPages
-from step_11_site.anchor_writer import AnchorWriter
-from step_11_site.content import HOME_FILE, INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site, label_file
-from step_11_site.entity_tags import load_decisions
-from step_11_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
-from step_11_site.info_pages import STATEMENT_CONFIG
-from step_11_site.index import index_text
-from step_11_site.process_numbers import PipelineFiles, ProcessNumbers
-from step_11_site.rtl import HEBREW_CSS
+from step_11_proofread.proofreader import sentence_split
+from step_12_site import agent_hook, heading_hook, hebrew_search
+from step_12_site.agent_pages import AgentPages
+from step_12_site.anchor_writer import AnchorWriter
+from step_12_site.content import HOME_FILE, INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site, label_file
+from step_12_site.entity_tags import load_decisions
+from step_12_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
+from step_12_site.info_pages import STATEMENT_CONFIG
+from step_12_site.index import index_text
+from step_12_site.process_numbers import PipelineFiles, ProcessNumbers
+from step_12_site.rtl import HEBREW_CSS
 from utils.config import LLM_CONFIG, PROJECT_ROOT, section
 from utils.json_io import read_input
 from utils.llm_client import LLMClient
@@ -90,7 +90,7 @@ from utils.paths import (
     DOCS_DIR,
     ENTITY_TAG_DECISIONS_PATH,
     MKDOCS_PATH,
-    STEP_11,
+    STEP_12,
     WIKI_INDEX_FILE,
     resolve_plan_path,
     resolve_threads_path,
@@ -191,7 +191,7 @@ def _check_docs_dir(docs_dir: Path) -> None:
     """Refuse a folder whose cleanup would delete the project (the step owns ``docs_dir``)."""
     resolved = docs_dir.resolve()
     if resolved == PROJECT_ROOT or resolved in PROJECT_ROOT.parents or (resolved / ".git").exists():
-        raise ValueError(f"{docs_dir} is not a docs folder step 11 may own (it holds the project)")
+        raise ValueError(f"{docs_dir} is not a docs folder step 12 may own (it holds the project)")
 
 
 def sync_docs(docs_dir: Path, files: dict[str, str]) -> tuple[list[str], list[str]]:
@@ -277,10 +277,10 @@ def run(
     """
     plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
     threads_path = threads_path or resolve_threads_path()
-    plan = read_input(plan_path, "step 11", "plan (step 6)")
-    pages = read_input(pages_path, "step 11", "written pages (step 8)")["pages"]
+    plan = read_input(plan_path, "step 12", "plan (step 6)")
+    pages = read_input(pages_path, "step 12", "written pages (step 8)")["pages"]
     claims = load_claim_records(sources)
-    period = messages_period(read_input(threads_path, "step 11", "conversations (step 1)"))
+    period = messages_period(read_input(threads_path, "step 12", "conversations (step 1)"))
     names = load_entity_names(sources)
     counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
@@ -307,7 +307,7 @@ def run(
                    if PROOFREAD_CONFIG["enabled"] else [])
     if unproofread:
         logger.warning(f"{len(unproofread)} published pages hold text that was never proofread "
-                       f"(python -m step_10_proofread.run): {unproofread}")
+                       f"(python -m step_11_proofread.run): {unproofread}")
     latin = latin_first_texts(files, [HOME_FILE, *INFO_FILES, *map(label_file, site.labels)])
     for text in latin:
         logger.warning(f"opens with a word in Latin letters though it holds Hebrew: {text}")
@@ -336,13 +336,13 @@ def run(
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Step 11: build docs/ and mkdocs.yml.")
-    parser.add_argument("--docs-dir", type=Path, default=DOCS_DIR, help="the folder step 11 owns")
+    parser = argparse.ArgumentParser(description="Step 12: build docs/ and mkdocs.yml.")
+    parser.add_argument("--docs-dir", type=Path, default=DOCS_DIR, help="the folder step 12 owns")
     parser.add_argument("--mkdocs-file", type=Path, default=MKDOCS_PATH, help="mkdocs.yml to write")
     parser.add_argument("--sync", action="store_true",
                         help="ask the anchors of new headings one page at a time instead of through the batch API")
     args = parser.parse_args(argv)
-    setup_step_logging(STEP_11)
+    setup_step_logging(STEP_12)
     run(docs_dir=args.docs_dir, mkdocs_path=args.mkdocs_file, use_batch=not args.sync)
 
 

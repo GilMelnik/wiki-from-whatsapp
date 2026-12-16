@@ -3,7 +3,7 @@ task 106). The review site calls these (the Outline tool for the fixes, the Proo
 for the language edits, task 107); no model is called.
 
 There are two kinds of proposal, decided by ONE store (``FixStore``): the FIXES the update
-call proposed (``CONTENT``, this module) and the LANGUAGE EDITS step 10 proposed
+call proposed (``CONTENT``, this module) and the LANGUAGE EDITS step 11 proposed
 (``page_engine.runs.language_store.LANGUAGE_EDITS``). The store's code is the same for both:
 the locks, the check that the owner's screen is current, the choice of the proposals, the
 accept record and its undo. A kind (``Proposals``) says only what differs: where its
@@ -30,7 +30,7 @@ edited copy, the fixes file) and works on the files as they are then. For fixes:
   decided its last fix.
 - When every fix of the page's latest ask is decided, the page is stored with its stored state
   advanced by what that ask covered and still holds (``fixes_file.finished_state``; a move made
-  since keeps what it stored), so step 8 keeps it and the mover and step 10 see a current
+  since keeps what it stored), so step 8 keeps it and the mover and step 11 see a current
   page; a new claim that only rejected fixes accounted for is left out with the editor's reason
   (``fixes_file.finished_parts``). A page that left the plan, has no claims any more or is due
   for a full write stores nothing: its fixes are only marked rejected.

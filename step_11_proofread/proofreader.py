@@ -1,6 +1,6 @@
 """The Hebrew language edit: the editor's call, and the edits of its answer kept as proposals.
 
-Run by ``step_10_proofread.run`` after the placement check and the owner's moves, on the text
+Run by ``step_11_proofread.run`` after the placement check and the owner's moves, on the text
 that was never proofread. The stage ``proofread`` (config section ``proofread``: ``enabled``,
 ``stage``, ``max_output_tokens``) reads one page body as a Hebrew language editor (``SYSTEM``,
 ``SCHEMA``: the prompt tested on two pages, 2026-11-13, and narrowed on 2026-12-13 with the

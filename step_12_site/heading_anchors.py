@@ -3,9 +3,9 @@
 A link to a section (``…/egg-donor-and-genetics/#choosing-a-donor``) must say in plain Latin
 letters where it points, and must keep opening the same section after any later build: someone
 may already have sent it. So every h2–h4 heading (``site.heading_links.anchors.levels``) of
-every page step 11 writes (wiki pages, the home page, the about, terms and accessibility pages,
-the label and tag pages) gets an anchor that a model writes once (``step_11_site.anchor_writer``)
-and that this module keeps in ``heading_anchors.json`` (``HEADING_ANCHORS_PATH``, step 11's data
+every page step 12 writes (wiki pages, the home page, the about, terms and accessibility pages,
+the label and tag pages) gets an anchor that a model writes once (``step_12_site.anchor_writer``)
+and that this module keeps in ``heading_anchors.json`` (``HEADING_ANCHORS_PATH``, step 12's data
 folder, written with ``utils.reconcile.guarded_write`` and a backup)::
 
     {"pages": {"<docs file without .md>": {
@@ -52,12 +52,12 @@ from utils.json_io import read_json_if_present
 from utils.logging_setup import git_commit
 from utils.markdown import FENCE_OPEN_UNINDENTED, heading_scan
 from utils.okf import parse_page
-from utils.paths import STEP_11, step_path
+from utils.paths import STEP_12, step_path
 from utils.reconcile import guarded_write
 from utils.timestamps import utc_now_z
 
 ANCHORS_CONFIG = section("site")["heading_links"]["anchors"]
-HEADING_ANCHORS_PATH = step_path(STEP_11, ANCHORS_CONFIG["file"])
+HEADING_ANCHORS_PATH = step_path(STEP_12, ANCHORS_CONFIG["file"])
 LEVELS = frozenset(ANCHORS_CONFIG["levels"])
 ANCHOR = re.compile(ANCHORS_CONFIG["pattern"])
 

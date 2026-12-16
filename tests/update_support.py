@@ -24,10 +24,10 @@ from utils.paths import (
     STEP_7,
     STEP_8,
     STEP_9,
-    STEP_10,
+    STEP_11,
 )
 
-PAID_STEPS = frozenset({STEP_3, STEP_4, STEP_5, STEP_7, STEP_8, STEP_9, STEP_10})
+PAID_STEPS = frozenset({STEP_3, STEP_4, STEP_5, STEP_7, STEP_8, STEP_9, STEP_11})
 
 
 def message(msg_id: str, minute: int, day: int = 1) -> dict[str, Any]:

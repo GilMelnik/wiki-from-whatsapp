@@ -45,8 +45,8 @@ from utils.paths import (
     STEP_7,
     STEP_8,
     STEP_9,
-    STEP_10,
     STEP_11,
+    STEP_12,
     TAGGED_MEMBERS_PATH,
     THREADS,
     WIKI_INDEX_FILE,
@@ -205,7 +205,7 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
             "claims", "Claims", CLAIMS, STEP_3, ("threads", "classified", "tagged_members")
         ),
         ArtifactNode.from_pair("entities", "Entities", ENTITIES, STEP_4, ("claims",)),
-        # Steps 5 to 11 read the claim records, joined on read from the claims and the entities
+        # Steps 5 to 12 read the claim records, joined on read from the claims and the entities
         # (``step_5_same_complaint.claim_records``): they depend on those two nodes.
         # The same-complaint check (paid): which lone complaints about a named thing a second
         # person's same complaint releases. It reads the claim records (and step 3's audit).
@@ -255,14 +255,14 @@ def _pipeline_nodes() -> tuple[ArtifactNode, ...]:
         # when a page changed since, or when step 9 ran again: after the owner's moves the
         # update runs step 9 again before it).
         ArtifactNode(
-            "proofread", "Proofreading", PROOFREAD_RECORD, step=STEP_10,
+            "proofread", "Proofreading", PROOFREAD_RECORD, step=STEP_11,
             upstream=("claims", "entities", "plan", "assignments", "pages", "placement"),
         ),
         # The owner's covered / make-a-tag decisions on the Plan page (hand-made, no step).
         ArtifactNode("entity_tag_decisions", "Entity tag decisions", ENTITY_TAG_DECISIONS_PATH),
         # The published site (docs/ + mkdocs.yml); its index file stands for the whole folder.
         ArtifactNode(
-            "site", "Site", DOCS_DIR / WIKI_INDEX_FILE, step=STEP_11,
+            "site", "Site", DOCS_DIR / WIKI_INDEX_FILE, step=STEP_12,
             upstream=("plan", "pages", "claims", "entities", "threads", "entity_tag_decisions"),
         ),
     )

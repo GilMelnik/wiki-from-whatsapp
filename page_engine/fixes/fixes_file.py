@@ -40,15 +40,15 @@ the asks that covered it are dropped. A fix the owner accepted in a reviewer's v
 own fields in ``model`` (``FIX_FIELDS``; ``model_version``) and who proposed the version in
 ``accepted_from`` (``["reader-2"]``); an undo of that accept gives it back the model's fields.
 
-``language`` holds the LANGUAGE EDITS step 10 proposed for the page (task 106,
+``language`` holds the LANGUAGE EDITS step 11 proposed for the page (task 106,
 ``page_engine.fixes.language``), apart from its asks and fixes so that nothing that reads those
-sees them (the planner, ``summary``, ``proposed``): one ask per step-10 run that read the page
+sees them (the planner, ``summary``, ``proposed``): one ask per step-11 run that read the page
 (how many sentences it had never read, how many edits it proposed and how many it dropped, by
 reason) and one entry per edit: the editor's fields, a stable ``id``
 (``<page_id>:L<ask>.<n>``), ``warning`` (``language.number_warning``, ``null``: none),
 ``sentences`` (the fingerprints of the sentences its ``old`` stood in at the run), ``status``,
 ``problem``, ``decided_at`` and, once accepted, ``made`` (the fingerprints of the sentences its
-new text stands in). A page step 10 reads again, or that step 8 or step 9 asks (``record_ask``)
+new text stands in). A page step 11 reads again, or that step 8 or step 9 asks (``record_ask``)
 or writes in full, drops its still-proposed language edits; the decided ones and every ask stay.
 A file written before task 106 has no ``language`` lists and is read as it is.
 
@@ -230,7 +230,7 @@ def latest_of(payload: Mapping[str, Any], page_id: str, kind: str) -> dict[str, 
 
 def record_language(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
                     edits: Sequence[Mapping[str, Any]]) -> None:
-    """Add one step-10 ask of ``page_id`` and the edits it proposes (each with its
+    """Add one step-11 ask of ``page_id`` and the edits it proposes (each with its
     ``warning`` and ``sentences``) to ``payload``; the page's still-proposed language edits
     are dropped first."""
     page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
@@ -266,7 +266,7 @@ def record_ask(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
                fixes: Sequence[Fix], problems: Sequence[str]) -> None:
     """Add one ask of ``page_id`` and its fixes (``problems``: why each cannot be accepted,
     ``""`` when it can) to ``payload``; the page's still-proposed fixes and language edits are
-    dropped (its language edits are proposed again by step 10 once its fixes are decided)."""
+    dropped (its language edits are proposed again by step 11 once its fixes are decided)."""
     page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
     number = len(page["asks"]) + 1
     page["asks"].append({"ask": number, **ask, "fixes": len(fixes),

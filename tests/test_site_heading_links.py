@@ -1,5 +1,5 @@
 """The copy-link icon of every section heading and the anchors it links to (``mkdocs build
---strict`` on step 11's output): every h2 to h4 heading's id is the English anchor stored for it
+--strict`` on step 12's output): every h2 to h4 heading's id is the English anchor stored for it
 in ``heading_anchors.json``; a named link in every h2 to h4; the status line and the script's
 settings from config.json; nothing new in the markdown twins, ``llms.txt`` or the MCP index; the
 table of contents, the search and the references' footnote anchors follow; the mkdocs hook

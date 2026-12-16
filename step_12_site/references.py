@@ -1,4 +1,4 @@
-"""The references under a wiki page, rendered by step 11 from the claim records (C6).
+"""The references under a wiki page, rendered by step 12 from the claim records (C6).
 
 A page body (C9) cites claims with markdown footnote marks ``[^g-xxxxxxxx]`` (their short ids)
 and stores no definitions. At build time each cited claim gets one definition, in order of

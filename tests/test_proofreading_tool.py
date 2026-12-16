@@ -1,5 +1,5 @@
 """The Proofreading page (task 107; the Outline's Language list of task 106 until then): the
-language edits step 10 proposed, by page with their counts and the waiting edits of each group
+language edits step 11 proposed, by page with their counts and the waiting edits of each group
 (mistakes, rewordings), each drawn in its paragraph, with the start of what follows, by the
 code that draws a fix, checked on the page as it stands; accept / reject one by one, accept
 every mistake or reject every rewording of a page at once, undo, through the Outline's
@@ -27,7 +27,7 @@ from review_tool.tools.outline.highlights import (
 from review_tool.tools.outline.fix_highlights import CUT, fix_passages
 from review_tool.tools.outline.tool import OutlineTool
 from review_tool.tools.proofreading.tool import ProofreadingTool
-from step_10_proofread.run import run
+from step_11_proofread.run import run
 from tests.pages_fixtures import IDS, FakeProofreader
 from tests.review_tool_support import BASE_URL, build_app
 from tests.section_fixtures import SectionWorkspace
@@ -47,7 +47,7 @@ def edit(old: str, new: str, kind: str = "grammar") -> dict[str, str]:
 
 class Setup:
     """The Outline and the Proofreading tools of one server over the synthetic wiki, the second
-    reading the first's snapshot, after step 10 proposed three edits for clinics (a grammar
+    reading the first's snapshot, after step 11 proposed three edits for clinics (a grammar
     edit, a calque, an "other") and one for hospital."""
 
     def __init__(self, root: Path) -> None:
@@ -72,7 +72,7 @@ class Setup:
         proposals = {"clinics": [edit(*THE_QUEUE), edit(*OPENING, "calque"),
                                  edit(*CHECKS, "other")],
                      "hospital": [edit(*BIRTH)]}
-        run(**ws.step_record(10), pages_artifact=ws.artifact, record_path=root / "proofread.json",
+        run(**ws.step_record(11), pages_artifact=ws.artifact, record_path=root / "proofread.json",
             sources=ws.sources,
             plan_path=ws.plan_path, fixes_path=ws.fixes_path,
             assignments_path=resolve(ws.assignments_artifact),

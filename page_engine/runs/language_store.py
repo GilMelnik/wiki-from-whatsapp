@@ -1,6 +1,6 @@
-"""The language edits step 10 proposes, as the second kind of proposal of the one store
+"""The language edits step 11 proposes, as the second kind of proposal of the one store
 (``page_engine.runs.fix_store.FixStore``, task 106): what differs from a fix, and how a page is
-stored with its proofreading record (``stored_page``, which step 10's run uses too).
+stored with its proofreading record (``stored_page``, which step 11's run uses too).
 
 - Where they are: the page's ``language.edits`` of the fixes file
   (``page_engine.fixes.fixes_file``).
@@ -14,7 +14,7 @@ stored with its proofreading record (``stored_page``, which step 10's run uses t
   ``page_entities``), and its ``language_edits`` record: each accepted edit is added to
   ``applied``, and the sentences the decision settles join ``sentences`` (proofread). Only the
   pages' EDITED file is written (made from step 8's file when the owner has none; backed up),
-  as step 10 always wrote; an undo puts it back.
+  as step 11 always wrote; an undo puts it back.
 
 When a sentence becomes proofread (the brief's rule): an ACCEPTED edit marks the sentences its
 new text stands in; a REJECTED one the sentences its ``old`` stands in, as they are. Neither
@@ -23,7 +23,7 @@ is decided too), nor one whose text is not what the run read: the sentences the 
 on the page before the decision must each be a sentence it stood in at the run, or one an
 accepted edit of the same ask made (``fixes_file.MADE``), and an accepted edit's new sentences
 must not reach past them. So a sentence that something else (a fix, a move, a hand edit)
-added or changed after the run stays unproofread, and step 10 reads it.
+added or changed after the run stays unproofread, and step 11 reads it.
 
 An edit is decided in its group (``language.edit_group``: a mistake or a rewording, by its
 kind): the Proofreading tab accepts the mistakes in bulk and rejects the rewordings in bulk
