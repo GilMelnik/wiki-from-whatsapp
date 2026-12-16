@@ -1,9 +1,13 @@
-"""Check a fix reviews file against the fixes file and the pages (read only).
+"""Check a reviews file against the fixes file and the pages (read only).
 
 ``check`` finds every problem of a reviews file (``page_engine.fixes.reviews_file``): its shape;
 every page and fix exists and is still proposed; ``of`` matches the fix as the model wrote it; and
 every suggestion, put in place of the model's fix, passes the check an accept runs
-(``fix.checked`` on ``fix.base_page``). ``python -m page_engine.runs.reviews_check FILE`` runs it
+(``fix.checked`` on ``fix.base_page``). The file's own ``kind`` says which proposals it reviews:
+none, the fixes; ``refine``, the refined sections of step 10 (``fixes_file`` ``refine`` lists),
+whose suggestions are checked as their accept checks them (``refine.refine_checked``, with the
+page's other still-proposed refined sections not applied).
+``python -m page_engine.runs.reviews_check FILE`` runs it
 for the orchestrator: it logs each problem by fix id (quoted page text is taken out) and the
 counts, and exits 1 on any problem. It lives in the runs layer because it loads the pages
 (``PageFiles``); the reading and the shape of the file stay in ``page_engine.fixes``."""
@@ -17,11 +21,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from page_engine.fixes.fix import base_page, checked
-from page_engine.fixes.fixes_file import PROPOSED, page_fixes
-from page_engine.fixes.reviews_file import fix_of, in_version, read_reviews, shape_problems
+from page_engine.fixes.fix import Checked, PageParts, base_page, checked
+from page_engine.fixes.fixes_file import FIXES, PROPOSED, REFINE, page_proposals, side_waiting
+from page_engine.fixes.refine import refine_checked
+from page_engine.fixes.reviews_file import (
+    fix_of,
+    in_version,
+    read_reviews,
+    reviews_kind,
+    shape_problems,
+)
 from page_engine.model.text import current_text
 from page_engine.runs.page_files import PageFiles, Refused
+from page_engine.runs.planner import Job
 from utils.logging_setup import setup_step_logging
 from utils.paths import STEP_8
 
@@ -34,10 +46,19 @@ def check(payload: Any, files: PageFiles) -> list[str]:
     found = shape_problems(payload)
     if found:
         return found
+    kind = reviews_kind(payload)
     wiki = files.load()
     jobs = files.runner(wiki, wiki.corpus)[1]
+
+    def suggested(job: Job, base: PageParts, fix: dict[str, Any]) -> Checked:
+        if kind == FIXES:
+            return checked(base, fix, job.context, wiki.corpus.plan)
+        others = [other for other in side_waiting(wiki.fixes, job.page_id, REFINE)
+                  if other["id"] != fix["id"]]
+        return refine_checked(base, fix, others, job.context, wiki.corpus.plan)
+
     for page_id, entries in payload["pages"].items():
-        fixes = {fix["id"]: fix for fix in page_fixes(wiki.fixes, page_id)}
+        fixes = {fix["id"]: fix for fix in page_proposals(wiki.fixes, page_id, kind)}
         job = jobs.get(page_id)
         base = (None if job is None or job.source is None
                 else base_page(current_text(job.source), job.context).page)
@@ -57,8 +78,7 @@ def check(payload: Any, files: PageFiles) -> list[str]:
                     found.append(f"{fix_id}: {review['by']}'s suggestion: the page has no text "
                                  "or no claims now")
                     continue
-                result = checked(base, in_version(fix, review["suggestion"]), job.context,
-                                 wiki.corpus.plan)
+                result = suggested(job, base, in_version(fix, review["suggestion"]))
                 if not result.acceptable:
                     found.append(f"{fix_id}: {review['by']}'s suggestion does not fit: "
                                  + _QUOTED.sub("«…»", result.problem))
@@ -70,12 +90,15 @@ def counts(payload: Mapping[str, Any]) -> str:
     entries = [entry for page in payload["pages"].values() for entry in page.values()]
     reviews = [review for entry in entries for review in entry["reviews"]]
     suggestions = sum(1 for review in reviews if review["suggestion"] is not None)
-    return (f"{len(payload['pages'])} pages, {len(entries)} fixes, {len(reviews)} reviews, "
+    named = "refined sections" if reviews_kind(payload) == REFINE else "fixes"
+    return (f"{len(payload['pages'])} pages, {len(entries)} {named}, {len(reviews)} reviews, "
             f"{suggestions} suggestions")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Check a fix reviews file (read only).")
+    parser = argparse.ArgumentParser(description="Check a reviews file of fixes or of refined "
+                                                 "sections (read only; the file's kind says "
+                                                 "which).")
     parser.add_argument("file", type=Path, help="the reviews file to check")
     path = parser.parse_args().file
     logger = setup_step_logging(STEP_8)

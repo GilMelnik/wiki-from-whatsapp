@@ -49,6 +49,14 @@ suggests moving carry a mark (``suggestions``). Endpoints, under ``/api/outline`
   ``/fixes/page``, and ``POST /fixes/accept_version`` | ``/fixes/accept_sound`` (accept a fix
   in a reviewer's version; accept a page's fixes that are sound for every reviewer)
   (``fix_reviews``)
+- the refined sections step 10 proposed (task 120), for the screen of task 121, under
+  ``/refine`` with the same routes as ``/fixes``: ``GET /refine`` (the pages with refined
+  sections, ``fixes.fixes_list`` of the kind ``refine``, with their reviews' counts),
+  ``GET /refine/page?page_id=`` (``refine.refine_page`` with the reviews of each section),
+  ``POST /refine/accept`` | ``/refine/reject`` | ``/refine/undo`` | ``/refine/accept_version`` |
+  ``/refine/accept_sound``, decided by the store's refined-sections kind
+  (``page_engine.runs.refine_store``); their reviews are in their own file
+  (``refine_reviews``, ``REFINE_REVIEWS_PATH``)
 
 "Changed by the last update" (``last_asks.UpdateAsks``: the driver's state and the records steps
 8, 9 and 10 keep of their asks, watched with the snapshot's files): ``/outline`` gives
@@ -101,7 +109,7 @@ from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_9_review.section_move import MoveRequest, SectionMover
 from step_9_review.section_store import SectionStore
-from page_engine.fixes.fixes_file import FIXES
+from page_engine.fixes.fixes_file import FIXES, REFINE
 from step_9_review.suggestions_file import (
     DISMISSED,
     Key,
@@ -110,7 +118,7 @@ from step_9_review.suggestions_file import (
     SuggestionsFile,
 )
 from utils.json_io import read_json_if_present
-from utils.paths import FIX_REVIEWS_PATH, UPDATE_STATE_PATH
+from utils.paths import FIX_REVIEWS_PATH, REFINE_REVIEWS_PATH, UPDATE_STATE_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +177,8 @@ class OutlineTool:
                  mover: Callable[[], SectionMover] = SectionMover,
                  update_state: Path = UPDATE_STATE_PATH,
                  records: tuple[Path, Path, Path] = RECORD_PATHS,
-                 reviews: Path = FIX_REVIEWS_PATH) -> None:
+                 reviews: Path = FIX_REVIEWS_PATH,
+                 refine_reviews: Path = REFINE_REVIEWS_PATH) -> None:
         self.mover = mover
         self.suggestions = SuggestionsFile(suggestions)
         self.moves = moves
@@ -189,6 +198,8 @@ class OutlineTool:
         router.add_api_route("/suggestions/restore", self.restore, methods=["POST"])
         ReviewedFixDesk(self.store_handle, mover, FixReviewScreens(reviews)).add_routes(
             router, "/fixes")
+        ReviewedFixDesk(self.store_handle, mover,
+                        FixReviewScreens(refine_reviews, kind=REFINE)).add_routes(router, "/refine")
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
                              reads=self.READS, writes=self.WRITES)
 

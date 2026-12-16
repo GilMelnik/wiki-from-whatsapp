@@ -6,7 +6,8 @@ proposes, in the Proofreading tool (``review_tool.tools.proofreading.edits``, ta
 Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file and what step
 8 would do per page); the decisions themselves are ``page_engine.runs.fix_store``'s.
 
-- ``fixes_list`` (``kind``: ``FIXES``, or ``LANGUAGE`` for the language edits): ``{file,
+- ``fixes_list`` (``kind``: ``FIXES``, ``LANGUAGE`` for the language edits or ``REFINE`` for
+  the refined sections of step 10, ``review_tool.tools.outline.refine``): ``{file,
   exists, counts: {proposed, accepted, rejected}, pages_waiting, pages: [{page_id, title,
   proposed, accepted, rejected, done, update, update_count}], last_accept, last_update,
   updated}``, the pages in the plan's order (``update``: ``["asked"]`` when the last update asked
@@ -36,11 +37,11 @@ Read from the Outline's snapshot (``view.OutlineView``: the wiki, the fixes file
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from page_engine.fixes.fix import PageParts, base_page, checked
+from page_engine.fixes.fix import Checked, PageParts, base_page, checked
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
     FIXES,
@@ -63,6 +64,8 @@ from utils.wiki_links import WikiLink
 STATUSES = (PROPOSED, ACCEPTED, REJECTED)
 # How many proposals of the listing are of the last update's asks.
 UPDATED = "updated"
+# A proposal checked on the page it is checked on (``fix.checked`` for a fix).
+Check = Callable[[PageParts, Mapping[str, Any]], Checked]
 
 
 def shown_accept(payload: Mapping[str, Any], titles: Mapping[str, str], kind: str = FIXES
@@ -115,19 +118,25 @@ def page_base(view: OutlineView, page_id: str) -> tuple[Job | None, PageParts | 
     return job, base
 
 
+def fix_check(view: OutlineView, job: Job) -> Check:
+    """How a fix of ``job``'s page is checked: as an accept checks it (``fix.checked``)."""
+    return lambda base, fix: checked(base, fix, job.context, view.plan)
+
+
 def checked_here(view: OutlineView, job: Job | None, base: PageParts | None,
-                 fix: Mapping[str, Any], over: Mapping[str, Any] | None = None
-                 ) -> dict[str, Any]:
-    """A proposed fix checked on the page as it is now (``page_base``): ``acceptable``,
-    ``problem`` and its edits where they stand (``passages``, ``undrawn``); ``over``: the
-    model's fix that ``fix``, a reviewer's version of it, is drawn over
-    (``version_highlights.version_passages``, which adds ``against_model``)."""
+                 fix: Mapping[str, Any], over: Mapping[str, Any] | None = None,
+                 check: Callable[[OutlineView, Job], Check] = fix_check) -> dict[str, Any]:
+    """A proposed fix checked on the page as it is now (``page_base``; ``check``: how a
+    proposal of its kind is checked): ``acceptable``, ``problem`` and its edits where they
+    stand (``passages``, ``undrawn``); ``over``: the model's fix that ``fix``, a reviewer's
+    version of it, is drawn over (``version_highlights.version_passages``, which adds
+    ``against_model``)."""
     if base is None:
         return {"acceptable": False, "passages": [], "undrawn": [],
                 **({} if over is None else {"against_model": False}),
                 "problem": ("The page has no claims now." if job is None else
                             "Step 8 is to write the page in full: its fixes no longer apply.")}
-    result = checked(base, fix, job.context, view.plan)
+    result = check(view, job)(base, fix)
 
     def visible(link: WikiLink) -> str | None:
         return link_text(link, view.plan)

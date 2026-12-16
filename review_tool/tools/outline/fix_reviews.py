@@ -1,7 +1,10 @@
 """The reviews of the proposed fixes in the Outline's Fixes view (task 116): what the
 orchestrator and the readers said of each fix (``page_engine.fixes.reviews_file``), their
 versions of a fix checked on the page as it stands, and the two accepts they allow. Every change
-is still the owner's own press.
+is still the owner's own press. The refined sections of step 10 (task 120) have the same
+screens and routes on their own reviews file (``kind``: ``REFINE``; ``REFINE_REVIEWS_PATH``):
+a page is ``refine.refine_page`` and every check is a refined section's
+(``refine.refine_check``), each word below said of a fix holds for a refined section.
 
 The reviews file is read fresh for every answer (the orchestrator's script writes it while the
 site runs); a file that is missing holds no review, and one that is not JSON or not of the
@@ -47,7 +50,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from page_engine.fixes.fix import PageParts
-from page_engine.fixes.fixes_file import PROPOSED, proposed as proposed_fixes
+from page_engine.fixes.fixes_file import FIXES, PROPOSED, REFINE, page_proposals
 from page_engine.fixes.reviews_file import (
     FAULT,
     FixReviews,
@@ -57,18 +60,33 @@ from page_engine.fixes.reviews_file import (
     same_version,
     shape_problems,
 )
-from page_engine.runs.fix_store import CONTENT, FixStore
+from page_engine.runs.fix_store import CONTENT, FixStore, Proposals
 from page_engine.runs.page_files import PageFiles
 from page_engine.runs.planner import Job
+from page_engine.runs.refine_store import REFINED_SECTIONS
 from review_tool.stores import StoreHandle
-from review_tool.tools.outline.fixes import checked_here, fixes_list, fixes_page, page_base
-from review_tool.tools.outline.proposals import ProposalDesk, as_http_errors
+from review_tool.tools.outline.fixes import (
+    Check,
+    checked_here,
+    fix_check,
+    fixes_list,
+    fixes_page,
+    page_base,
+)
+from review_tool.tools.outline.proposals import ProposalDesk, Shown, as_http_errors
+from review_tool.tools.outline.refine import refine_check, refine_page
 from review_tool.tools.outline.view import OutlineView
 from utils.config import section
 
 SOUND_NEEDS = int(section("review")["outline"]["sound_needs_reviews"])
 UNCHECKED = {"acceptable": False, "problem": "", "passages": [], "undrawn": [],
              "against_model": False}
+# By kind of proposal: the kind the store decides, a page of its proposals and how one is
+# checked.
+KINDS: dict[str, tuple[Proposals, Shown, Callable[[OutlineView, Job], Check]]] = {
+    FIXES: (CONTENT, fixes_page, fix_check),
+    REFINE: (REFINED_SECTIONS, refine_page, refine_check),
+}
 
 
 class VersionBody(BaseModel):
@@ -86,19 +104,22 @@ class SoundBody(BaseModel):
 
 class FixReviewScreens:
     """The Fixes list and a page of fixes with the reviews of ``path`` (see the module
-    docstring); ``needs``: how many reviews make a fix sound."""
+    docstring); ``needs``: how many reviews make a fix sound; ``kind``: the kind of proposal
+    (``FIXES``, or ``REFINE`` for the refined sections)."""
 
-    def __init__(self, path: Path, needs: int = SOUND_NEEDS) -> None:
+    def __init__(self, path: Path, needs: int = SOUND_NEEDS, kind: str = FIXES) -> None:
         self.path = path
         self.needs = needs
+        self.kind = kind
+        self.proposals, self.page_of, self.check = KINDS[kind]
 
     def read(self) -> tuple[dict[str, Any], str | None]:
         """The reviews file as it is now and why it cannot be used (``None``: it can)."""
         try:
-            payload = read_reviews(self.path)
+            payload = read_reviews(self.path, self.kind)
         except ValueError as exc:
             return {"pages": {}}, str(exc.args[0])
-        found = shape_problems(payload)
+        found = shape_problems(payload, self.kind)
         if found:
             return {"pages": {}}, (f"{self.path.name} has {len(found)} problems (check it with "
                                    f"python -m page_engine.runs.reviews_check): {found[0]}")
@@ -106,11 +127,12 @@ class FixReviewScreens:
 
     def listing(self, view: OutlineView, fixes_path: Path) -> dict[str, Any]:
         payload, problem = self.read()
-        listing = fixes_list(view, fixes_path)
+        listing = fixes_list(view, fixes_path, self.kind)
         for page in listing["pages"]:
             page_id = page["page_id"]
             proposed = [reviews_of(payload, page_id, fix)
-                        for fix in proposed_fixes(view.wiki.fixes, page_id)]
+                        for fix in page_proposals(view.wiki.fixes, page_id, self.kind)
+                        if fix["status"] == PROPOSED]
             page["reviews"] = {
                 "sound": sum(1 for found in proposed if found.sound(self.needs)),
                 "suggestion": sum(1 for found in proposed
@@ -127,15 +149,15 @@ class FixReviewScreens:
         for review in found.reviews:
             suggestion = review["suggestion"]
             if suggestion is not None:
-                here = (checked_here(view, job, base, in_version(fix, suggestion), fix)
-                        if proposed else UNCHECKED)
+                here = (checked_here(view, job, base, in_version(fix, suggestion), fix,
+                                     self.check) if proposed else UNCHECKED)
                 suggestion = {**suggestion, **here}
             reviews.append({**review, "suggestion": suggestion})
         return {"shown": reviews, "stale": found.stale, "sound": found.sound(self.needs)}
 
     def page(self, view: OutlineView, page_id: str) -> dict[str, Any]:
         payload, problem = self.read()
-        shown = fixes_page(view, page_id)
+        shown = self.page_of(view, page_id)
         job, base = page_base(view, page_id)
         for fix in shown["fixes"]:
             fix["reviews"] = self._shown(view, job, base, fix, reviews_of(payload, page_id, fix))
@@ -153,7 +175,7 @@ class ReviewedFixDesk(ProposalDesk):
 
     def __init__(self, view: StoreHandle[OutlineView], files: Callable[[], PageFiles],
                  screens: FixReviewScreens) -> None:
-        super().__init__(view, files, CONTENT, screens.listing, screens.page)
+        super().__init__(view, files, screens.proposals, screens.listing, screens.page)
         self.screens = screens
 
     def add_routes(self, router: APIRouter, route: str) -> None:
@@ -171,23 +193,25 @@ class ReviewedFixDesk(ProposalDesk):
                         if review["by"] == body.by), None)
         if version is None:
             raise HTTPException(status_code=409, detail=f"{body.by} proposed no version of the "
-                                                        f"fix {body.fix_id}.")
+                                                        f"{self.kind.one} {body.fix_id}.")
         same = [review["by"] for review in entry["reviews"]
                 if review["suggestion"] is not None and same_version(review["suggestion"], version)]
         with as_http_errors():
-            result = FixStore(self.files()).accept_as(body.page_id, body.fix_id, version,
-                                                      entry["of"], same, digest=body.digest)
+            result = FixStore(self.files(), self.kind).accept_as(
+                body.page_id, body.fix_id, version, entry["of"], same, digest=body.digest)
         return self._decided(result, body.page_id)
 
     def accept_sound(self, body: SoundBody) -> dict[str, Any]:
         sound = self.screens.sound(self._get(), body.page_id)
         if not sound:
-            raise HTTPException(status_code=409, detail=f"No fix of the page {body.page_id} is "
-                                                        "sound for every reviewer now.")
+            raise HTTPException(status_code=409, detail=f"No {self.kind.one} of the page "
+                                                        f"{body.page_id} is sound for every "
+                                                        "reviewer now.")
         if sorted(body.fix_ids) != sorted(sound):
             raise HTTPException(status_code=409, detail="The reviews or the fixes changed since "
                                                         "this screen was loaded: look at them "
                                                         "again.")
         with as_http_errors():
-            result = FixStore(self.files()).accept(body.page_id, sound, digest=body.digest)
+            result = FixStore(self.files(), self.kind).accept(body.page_id, sound,
+                                                              digest=body.digest)
         return self._decided(result, body.page_id)
