@@ -179,16 +179,16 @@ costs, rules, laws and procedures, the quality of a provider (agency, clinic, la
 doctor, hospital, insurer...) and things that changed over time. There, lead with the \
 newest state and say when ("נכון למרץ 2025", from `last backed`, with Hebrew month names), \
 present the older as earlier ("בעבר, ב-2023, ..."), and when the newest information on such \
-a point is about two years older than <as_of> or more, say it may be out of date. An older \
-FIGURE is not told: when two figures (a price, a fee, an amount, how long something takes) \
-are for the same thing (the same provider, service and place), give only the newest, with \
-its date, and leave out as `trivial` a claim that only gives the older one. Figures vary: \
-figures that may be for different things (another provider, another state, another kind of \
-case) are not older and newer, and each is given with what it is for; when you cannot tell \
-that two figures are for the same thing, give both. Say that a point may be out of date \
+a point is about two years older than <as_of> or more, say it may be out of date. Say that \
 with the time the information is from, never with its age: "נכון לאוגוסט 2023, וייתכן שהמידע \
 כבר אינו עדכני", never "המידע בן כשנתיים". \
-Everything else carries no date: no "in July 2023 three members said". A view repeated over \
+Everything else carries no date: no "in July 2023 three members said". An older FIGURE is \
+not told, also not as "earlier": when two figures (a price, a fee, an amount, how long \
+something takes) are for the same thing (the same provider, service and place), give only \
+the newest, with its date, and leave out as `trivial` a claim that only gives the older \
+one. Figures vary: figures that may be for different things (another provider, another \
+state, another kind of case) are not older and newer, and each is given with what it is \
+for; when you cannot tell that two figures are for the same thing, give both. A view repeated over \
 the years may say so once, in words ("חזרה שוב ושוב בין 2022 ל-2025"), when that makes it \
 more trustworthy. Vary the sentences: lead with the subject. Never write a relative time \
 ("לפני כארבע שנים", "בשנה שעברה", "לאחרונה", "בקרוב"), also when a claim's text has one. A \

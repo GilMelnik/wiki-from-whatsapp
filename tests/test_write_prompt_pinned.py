@@ -25,7 +25,7 @@ from tests.pages_fixtures import PagesWorkspace
 from utils.config import LLM_CONFIG
 from utils.llm_client import _flatten
 
-WRITE_SYSTEM_SHA256 = "524590b745cdf1fb00ffc7d2cf3dcc44fb964ae901a62077679f04c6b5de6fcc"
+WRITE_SYSTEM_SHA256 = "97edcbf6afb3f94d5ed55b8b6655a60d1edfee2cc4d541c7c089e637a6b53520"
 WRITE_SCHEMA_SHA256 = "8a402645954738cb69ad49e3c174a08d958cd91bba363fe51caad7a56283c92d"
 OPUS_WRITER = "31bc417874972d281acbb1b81de5e49b4c243870"
 WRITE_USER_SHA256 = "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d"

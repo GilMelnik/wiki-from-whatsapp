@@ -233,8 +233,8 @@ def test_the_rendered_prompts_are_pinned(tmp_path: Path) -> None:
     edits = edits_prompt(write_user, {"body": "x"}, ["a problem"])
     assert [_sha(text) for text in (write_system, update_system, _flatten(write_user),
                                     _flatten(update_user), _flatten(retry), _flatten(edits))] == [
-        "524590b745cdf1fb00ffc7d2cf3dcc44fb964ae901a62077679f04c6b5de6fcc",
-        "bdaace7f33aef4b3d4201590744d75224c353605af4a8c6a08c69058ace118ca",
+        "97edcbf6afb3f94d5ed55b8b6655a60d1edfee2cc4d541c7c089e637a6b53520",
+        "27d5599824eb54b929c36b7414cdb811ae062ac9fb4d922594397c9fa2e85fd6",
         "f25874c8d1915e974137fdee2adc3c26f9c8560b3e8c12900cde2ae9cbcba40d",
         "81a44eae38928fcce3873d1297d1c4198fd94db4897be36eaad9d85f1ca4ec69",
         "39445548c33567a2be9d4420ffe425200136ee062a1c629a6e80863161cfa548",
