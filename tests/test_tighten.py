@@ -223,14 +223,27 @@ def test_a_claim_whose_mark_another_section_still_holds_is_left_out_by_neither(
     assert {"claim": C, "reason": "trivial"} in ws.page()["left_out"]
 
 
-def test_a_shorter_edit_that_takes_a_claims_last_mark_cannot_be_accepted(
+def test_a_shorter_edit_that_takes_a_claims_last_mark_is_dropped_alone(
         ws: RefineWorkspace, on: None) -> None:
-    proofread(ws, FakeTightener(lambda page_id, body: [edit(told(B), "")] if page_id ==
-                                "agencies" else []), only=["agencies"])
+    def edits(page_id: str, body: str) -> list[dict[str, Any]]:
+        if page_id != "agencies":
+            return []
+        return [edit(told(B), ""),                                      # B's last mark: dropped
+                edit(repeated(C), "", "repeats", "said in section 2"),  # kept, same section
+                edit(f" עוד פרט על {A} מאותה שיחה.[^{A}]", "")]          # A keeps a mark: kept
+
+    proofread(ws, FakeTightener(edits), only=["agencies"])
+    ask = latest_of(read_fixes(ws.fixes_path), "agencies", REFINE)
+    assert ask["dropped"] == {"last_mark": 1}
     [section] = refined(ws)
-    assert section["left_out"] == []
-    assert B in section["problem"] and "does not leave out" in section["problem"]
-    assert any(B in line for line in section["warnings"])
+    assert section["edits"] == [{"old": repeated(C), "new": ""},
+                                {"old": f" עוד פרט על {A} מאותה שיחה.[^{A}]", "new": ""}]
+    # the section is not blocked: nothing loses its last mark, nothing is left out
+    assert section["left_out"] == [] and section["problem"] == ""
+    # the dropped edit's sentence was not touched by a kept edit: it counts as tightened
+    agencies = ws.page()
+    assert fingerprint(f"הטענה {B} מספרת על הניסיון הראשון.[^{B}]") in set(
+        agencies["language_edits"][TIGHTENED])
 
 
 def test_a_stored_page_loads_in_the_refining_view(ws: RefineWorkspace, on: None) -> None:

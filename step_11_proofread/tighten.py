@@ -21,7 +21,11 @@ never failed for it), when
   (``step_10_refine.proposals.new_unmarked``, on the whole sentences the edit touches, before
   and after it);
 - ``odd_word``: it writes a word with letters of two alphabets or a digit inside a Hebrew word
-  that the sentences it touches do not hold now (``page_engine.model.odd_words``).
+  that the sentences it touches do not hold now (``page_engine.model.odd_words``);
+- ``last_mark``: its kind is not a left-out reason (``shorter``) and it takes out the last mark
+  of a main claim on the page, once every edit kept by the rules above is made. Only an edit of
+  a kind that is a left-out reason (``repeats``, ``trivial``) may leave a claim out. This one is
+  worked out after the others, so the sentences it touches still count for ``overlap``.
 
 The kept edits of one section become ONE refined-section proposal in step 10's stored shape
 (``step_10_refine.proposals``; stored by ``fixes_file.record_side``, decided by
@@ -30,8 +34,7 @@ The kept edits of one section become ONE refined-section proposal in step 10's s
 new}``, in the model's order), ``joins`` and ``points`` empty, ``left_out``, ``problem`` and
 ``warnings``. ``left_out`` is worked out by code: a main claim whose mark an edit's old text
 holds and its new text does not, and that has no mark on the page once every proposal of the
-page is applied, with that edit's kind as its reason (only a kind that is a left-out reason)
-and its ``why``; a claim whose mark still stands elsewhere is not left out (``refine_checked``
+page is applied, with that edit's kind as its reason and its ``why``; a claim whose mark still stands elsewhere is not left out (``refine_checked``
 resolves it on the page as it stands when a section is accepted). ``problem``: ``refine_checked``
 on the page after what needs no model (``fix.base_page``), the page's other proposals not
 applied; ``warnings``: step 10's (``section_warnings``), for the section before and after. A
@@ -82,7 +85,7 @@ KINDS: Mapping[str, str] = TIGHTEN_CONFIG["kinds"]
 # The key of the record (in a page's ``language_edits``) and of a proposal's sentences.
 TIGHTENED = "tightened"
 HEADING, TWO_SECTIONS, SEEN = "heading", "two_sections", "tightened"
-ADDED, UNMARKED, ODD_WORD = "added", "unmarked", "odd_word"
+ADDED, UNMARKED, ODD_WORD, LAST_MARK = "added", "unmarked", "odd_word", "last_mark"
 
 
 def tightened(page: Mapping[str, Any], fixes: Mapping[str, Any], page_id: str) -> frozenset[str]:
@@ -158,7 +161,19 @@ class Tightening:
                 continue
             busy.update(found.spans)
             kept.append(found)
-        return self._grouped(body, kept, dropped)
+        lost = self._lost(body, kept)
+        dropped[LAST_MARK] += len(lost)
+        return self._grouped(body, [item for item in kept if item not in lost], +dropped)
+
+    def _lost(self, body: str, kept: Sequence[Kept]) -> list[Kept]:
+        """The kept edits whose kind is no left-out reason that take out the LAST mark of a
+        main claim on the page, once every kept edit is made (dropping them only puts marks
+        back, so no other edit becomes one)."""
+        still = set(cited_ids(edited_body(body, [_old_new(item) for item in kept]))) if kept else set()
+        return [item for item in kept if item.edit["kind"] not in REASONS
+                and any(sid in self.context.main_ids and sid not in still
+                        for sid in set(cited_ids(item.edit["old"]))
+                        - set(cited_ids(item.edit["new"])))]
 
     def _alone(self, body: str, edit: Any, busy: Collection[Span]) -> Kept | str:
         """``edit`` kept, or the reason it is dropped (see the module docstring)."""
@@ -193,11 +208,9 @@ class Tightening:
 
     def _left_out(self, group: Sequence[Kept], still: Collection[str]) -> list[dict[str, str]]:
         """The main claims the section's edits take the last mark of, each with the reason of
-        the first edit that takes it."""
+        the first edit that takes it (an edit of another kind takes none: ``_lost``)."""
         found: dict[str, dict[str, str]] = {}
         for item in group:
-            if item.edit["kind"] not in REASONS:
-                continue
             kept = set(cited_ids(item.edit["new"]))
             for sid in cited_ids(item.edit["old"]):
                 if sid in self.context.main_ids and sid not in kept and sid not in still:
