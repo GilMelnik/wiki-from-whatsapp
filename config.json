@@ -422,6 +422,14 @@
     "stage": "proofread",
     "max_output_tokens": 64000,
     "mistake_kinds": ["grammar", "other"],
+    "tighten": {
+      "enabled": false,
+      "kinds": {
+        "repeats": "it deletes or merges what the article says twice or almost the same",
+        "trivial": "it drops what a reader would manage without",
+        "shorter": "it only shortens or splits what stays, and takes out no claim's last mark"
+      }
+    },
     "number_prefixes": ["ב", "ל", "מ", "ו", "ה", "ש", "כ"],
     "number_words": {
       "1": ["אחד", "אחת"],
