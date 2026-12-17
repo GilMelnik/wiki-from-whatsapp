@@ -128,8 +128,11 @@ def _left_out(raw: Sequence[Any], context: PageContext, odd: list[str]) -> dict[
     return found
 
 
-def _warnings(proposal: Mapping[str, Any], applied: str, listed: Mapping[str, Any],
-              main_ids: Sequence[str]) -> list[str]:
+def section_warnings(proposal: Mapping[str, Any], applied: str, listed: Mapping[str, Any],
+                     main_ids: Sequence[str]) -> list[str]:
+    """The warnings of the module docstring for a proposal with ONE edit, the section as it
+    stands → its new text (``applied``: the page with every proposal applied; ``listed``: the
+    claims left out, by claim). Step 11's tightening edits use it too."""
     [edit] = proposal["edits"]
     old, new = edit["old"], edit["new"]
     found = []
@@ -188,5 +191,5 @@ def refined(answer: Mapping[str, Any], page: PageParts, context: PageContext,
     for proposal in changed:
         others = [other for other in result.proposals if other is not proposal]
         proposal["problem"] = refine_checked(page, proposal, others, context, plan).problem
-        proposal["warnings"] = _warnings(proposal, applied, listed, context.main_ids)
+        proposal["warnings"] = section_warnings(proposal, applied, listed, context.main_ids)
     return result
