@@ -193,7 +193,7 @@ def test_the_worked_example_in_edit_form_gives_step_10s_refined_text() -> None:
     assert refined_text == step_10[step_10.index("Refined:") + 1]
     edits = [{"old": match.group(1), "new": match.group(2), "kind": match.group(3),
               "why": match.group(4)} for match in found]
-    assert [item["kind"] for item in edits] == ["shorter", "trivial", "trivial", "shorter"]
+    assert [item["kind"] for item in edits] == ["shorter", "trivial", "trivial", "repeats"]
     assert edited_body(now, edits) == refined_text
     lost = [set(cited_ids(item["old"])) - set(cited_ids(item["new"])) for item in edits]
     assert lost == [set(), {"g-4"}, {"g-5", "g-6"}, set()]
