@@ -16,9 +16,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from fastapi.testclient import TestClient
+
 from page_engine.fixes.fixes_file import REFINE, read_fixes, side_proposals
 from page_engine.runs.fix_store import FixStore
 from page_engine.runs.refine_store import REFINED_SECTIONS
+from review_tool.artifacts import ArtifactGraph, ArtifactNode
+from review_tool.tools.outline.tool import OutlineTool
 from step_10_refine.run import run
 from step_9_review.section_move import SectionMover
 from tests.pages_fixtures import (
@@ -29,6 +33,7 @@ from tests.pages_fixtures import (
     page_id_in,
     points_of,
 )
+from tests.review_tool_support import BASE_URL, build_app
 from utils.llm_client import BatchRequest, _flatten
 from utils.paths import Artifact
 
@@ -153,3 +158,21 @@ class RefineWorkspace(PagesWorkspace):
         """The effective page."""
         edited = self.artifact.edited.is_file()
         return self.pages(edited=edited)["pages"][page_id]
+
+    def outline_client(self, reviews: Path) -> TestClient:
+        """A client of the review site with the Outline tool over the workspace (``reviews``:
+        its file of reviews of refined sections)."""
+        root = self.root
+        graph = ArtifactGraph((
+            ArtifactNode("claims", "Claims", self.sources.claims),
+            ArtifactNode("entities", "Entities", self.sources.entities, upstream=("claims",)),
+            ArtifactNode("plan", "Plan", self.plan_path, upstream=("claims",)),
+            ArtifactNode("assignments", "Assignments", self.assignments_path,
+                         root / "assignments_edited.json", upstream=("plan",)),
+            ArtifactNode("pages", "Pages", self.artifact.original, self.artifact.edited,
+                         upstream=("assignments",)),
+        ))
+        tool = OutlineTool(graph.files(*OutlineTool.READS), root / "section_suggestions.json",
+                           self.moves_path, mover=self.files, reviews=root / "fix_reviews.json",
+                           refine_reviews=reviews, **self.update_paths())
+        return TestClient(build_app(root, specs=(tool.spec,), graph=graph), base_url=BASE_URL)

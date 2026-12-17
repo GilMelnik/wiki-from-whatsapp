@@ -12,17 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-
 from page_engine.fixes.fixes_file import REFINE, read_fixes, side_proposals, write_fixes
 from page_engine.fixes.refine import units
 from page_engine.fixes.reviews_file import fix_of, read_reviews, shape_problems
 from page_engine.runs.reviews_check import check, counts
-from review_tool.artifacts import ArtifactGraph, ArtifactNode
-from review_tool.tools.outline.tool import OutlineTool
 from tests.pages_fixtures import IDS
 from tests.refine_support import RefineWorkspace, repeated, section, told
-from tests.review_tool_support import BASE_URL, build_app
 from utils.json_io import write_json_file
 
 A, B, C = IDS[0], IDS[4], IDS[8]
@@ -42,21 +37,8 @@ class Setup:
         ws.refine(lambda page_id, given: {
             "sections": [section(1, new1), section(2, new2)] if page_id == "agencies" else [],
             "left_out": []})
-        graph = ArtifactGraph((
-            ArtifactNode("claims", "Claims", ws.sources.claims),
-            ArtifactNode("entities", "Entities", ws.sources.entities, upstream=("claims",)),
-            ArtifactNode("plan", "Plan", ws.plan_path, upstream=("claims",)),
-            ArtifactNode("assignments", "Assignments", ws.assignments_path,
-                         root / "assignments_edited.json", upstream=("plan",)),
-            ArtifactNode("pages", "Pages", ws.artifact.original, ws.artifact.edited,
-                         upstream=("assignments",)),
-        ))
         self.reviews = root / "refine_reviews.json"
-        tool = OutlineTool(graph.files(*OutlineTool.READS), root / "section_suggestions.json",
-                           ws.moves_path, mover=ws.files, reviews=root / "fix_reviews.json",
-                           refine_reviews=self.reviews, **ws.update_paths())
-        self.client = TestClient(build_app(root, specs=(tool.spec,), graph=graph),
-                                 base_url=BASE_URL)
+        self.client = ws.outline_client(self.reviews)
 
     def get(self, path: str, status: int = 200, **params: Any) -> Any:
         response = self.client.get(f"/api/outline{path}", params=params)
