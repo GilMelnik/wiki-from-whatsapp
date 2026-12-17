@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -23,18 +24,21 @@ from page_engine.fixes.fixes_file import (
     read_fixes,
     side_proposals,
 )
+from page_engine.fixes.fix import edited_body
 from page_engine.fixes.refine import units
+from page_engine.model.checks import cited_ids
 from page_engine.runs.refine_store import REFINED_SECTIONS
 from step_11_proofread.proofreader import (
     SCHEMA,
     SCOPED,
     SYSTEM,
+    TIGHTEN_RULES,
     instructions,
     prompt_chars,
     schema,
 )
 from step_11_proofread.run import run
-from step_11_proofread.tighten import KINDS, TIGHTEN_CONFIG, TIGHTENED
+from step_11_proofread.tighten import KINDS, TIGHTEN_CONFIG, TIGHTENED, added
 from tests.pages_fixtures import IDS, FakeProofreader, article_body
 from tests.refine_support import RefineWorkspace, repeated, told
 from tests.test_proofread_pass import RECORDED
@@ -160,6 +164,40 @@ def test_the_instructions_with_the_switch_on() -> None:
     assert on["required"] == ["edits", "tighten"]
     assert on["properties"]["edits"] == SCHEMA["properties"]["edits"]
     assert on["properties"]["tighten"]["items"]["properties"]["kind"]["enum"] == list(KINDS)
+
+
+def test_the_depth_target_is_kept_without_the_sections_note() -> None:
+    assert ("How much. Aim at about two thirds of the article's words. Reach that, by "
+            "importance, in this order:\n1. delete what is said twice;") in TIGHTEN_RULES
+    assert ("5. shorten what stays.\nA claim that only held something dropped in step 4 is left "
+            "out as `trivial`. Stop cutting when what remains is what a reader needs in order to "
+            "decide and to act. If reaching the target would cost such a point, end above the "
+            "target; do not pad to keep a claim either.\n\nExample (ids shortened). Now:\n"
+            ) in TIGHTEN_RULES
+    assert "note" not in TIGHTEN_RULES
+
+
+def test_the_worked_example_in_edit_form_gives_step_10s_refined_text() -> None:
+    lines = TIGHTEN_RULES.split("\n")
+    start = lines.index("Example (ids shortened). Now:")
+    now = lines[start + 1]
+    assert lines[start + 2] == "Tightening edits:"
+    found = [re.fullmatch(r'- old: "(.*)"; new: "(.*)"; kind: `(\w+)`; why: (.*)', line)
+             for line in lines[start + 3:start + 7]]
+    assert lines[start + 7] == "The article then reads:"
+    refined_text = lines[start + 8]
+    assert lines[start + 10].startswith("Give the tightening edits in a second list")
+    # the owner's own paragraphs, as step 10's file has them
+    step_10 = Path("step_10_refine/refine_rules.txt").read_text(encoding="utf-8").split("\n")
+    assert now == step_10[step_10.index("Example (ids shortened). Now:") + 1]
+    assert refined_text == step_10[step_10.index("Refined:") + 1]
+    edits = [{"old": match.group(1), "new": match.group(2), "kind": match.group(3),
+              "why": match.group(4)} for match in found]
+    assert [item["kind"] for item in edits] == ["shorter", "trivial", "trivial", "shorter"]
+    assert edited_body(now, edits) == refined_text
+    lost = [set(cited_ids(item["old"])) - set(cited_ids(item["new"])) for item in edits]
+    assert lost == [set(), {"g-4"}, {"g-5", "g-6"}, set()]
+    assert not any(added(item["old"], item["new"]) for item in edits)
 
 
 def test_each_edit_is_judged_alone_and_dropped_for_its_reason(ws: RefineWorkspace,
