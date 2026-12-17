@@ -48,6 +48,16 @@ editor read the text, and step 12 publishes it. How it works, in plain words:
   proofreading never touches, and step 9 by the claims a page cites, which it never changes
   either; an update starts from the proofread text and keeps the record.
 - ``proofread.enabled: false``: the command does nothing.
+- ``proofread.tighten.enabled: true`` (task 124; off by default, and then nothing of this
+  runs): the same call also asks for TIGHTENING edits (``step_11_proofread.tighten``). A page is
+  then due when it holds sentences that were never proofread OR never tightened
+  (``tighten.untightened``). The kept tightening edits of each section are stored as one
+  REFINED SECTION of the fixes file (``record_tightening``: ``record_side`` of the kind
+  ``refine``, before the language edits, since a refine ask drops a page's still-proposed
+  language edits), decided in the Outline's Refining view as step 10's are. The pass's result
+  and record gain ``refined_sections``, its rows ``tighten`` ``{proposed, dropped}``, the
+  estimate rows ``untightened_sentences``, and the pages whose refined sections wait
+  (``waiting_for_tightening``) count in ``review_waiting``.
 
     python -m step_11_proofread.run [--estimate] [--only PAGE_ID ...] [--sync]
 
@@ -85,10 +95,12 @@ from page_engine.fixes.fixes_file import (
     proposed_language,
     read_fixes,
     record_language,
+    record_side,
     side_waiting,
     write_fixes,
 )
 from page_engine.fixes.language import PROOFREAD_CONFIG, pending
+from page_engine.fixes.refine import units
 from page_engine.model.checks import strip_definitions
 from page_engine.model.inputs import Corpus, PageContext
 from page_engine.runs.ask_record import AskRecord, recorded_asks
@@ -104,6 +116,7 @@ from step_11_proofread.proofreader import (
     proofread_job,
     sentence_split,
 )
+from step_11_proofread.tighten import TIGHTEN_CONFIG, tightened, untightened
 from utils.config import LLM_CONFIG
 from utils.file_lock import file_locks
 from utils.json_io import read_json_if_present, write_json_file
@@ -133,13 +146,15 @@ class DuePage:
     page: dict[str, Any]
     context: PageContext
     new: int          # how many of its sentences were never proofread
+    untightened: int = 0                # with tightening on: how many were never tightened
+    seen: frozenset[str] | None = None  # with tightening on: the sentences tightened before
 
     @property
     def body(self) -> str:
         return strip_definitions(self.page["body_md"])
 
     def job(self, plan: Mapping[str, Any]) -> ProofreadJob:
-        return proofread_job(self.page, self.context, plan)
+        return proofread_job(self.page, self.context, plan, self.seen)
 
 
 def unread(page: Mapping[str, Any], fixes: Mapping[str, Any], page_id: str) -> list[str]:
@@ -153,14 +168,16 @@ def unread(page: Mapping[str, Any], fixes: Mapping[str, Any], page_id: str) -> l
 
 class ProofreadPass:
     """One pass over the effective pages (see the module docstring); ``fixes``: the fixes
-    file's payload; ``fixes_path``: the fixes file."""
+    file's payload; ``fixes_path``: the fixes file; ``tighten``: ``proofread.tighten.enabled``."""
 
     def __init__(self, corpus: Corpus, pages_artifact: Artifact, only: Collection[str] | None,
-                 logger: logging.Logger, fixes: Mapping[str, Any], fixes_path: Path) -> None:
+                 logger: logging.Logger, fixes: Mapping[str, Any], fixes_path: Path,
+                 tighten: bool = False) -> None:
         self.corpus = corpus
         self.artifact = pages_artifact
         self.logger = logger
         self.fixes_path = fixes_path
+        self.tighten = tighten
         payload, self.pages_path = effective_pages(pages_artifact)
         pages = payload.get("pages") or {}
         self.written = [pid for pid in corpus.plan["pages"] if pid in pages]
@@ -174,7 +191,8 @@ class ProofreadPass:
         self.waiting: list[str] = []      # those left alone while their fixes wait
         self.refining: list[str] = []     # those left alone while their refined sections wait
         for page_id in self.written:
-            if not unread(pages[page_id], fixes, page_id):
+            loose = untightened(pages[page_id], fixes, page_id) if tighten else []
+            if not unread(pages[page_id], fixes, page_id) and not loose:
                 continue
             self.unproofread.append(page_id)
             if only is not None and page_id not in only:
@@ -195,7 +213,8 @@ class ProofreadPass:
                                "not proofread")
                 continue
             new = len(sentence_split(pages[page_id])[1])
-            self.due.append(DuePage(page_id, pages[page_id], context, new))
+            seen = tightened(pages[page_id], fixes, page_id) if tighten else None
+            self.due.append(DuePage(page_id, pages[page_id], context, new, len(loose), seen))
 
     @property
     def sources(self) -> tuple[Path, ...]:
@@ -205,9 +224,15 @@ class ProofreadPass:
         """The written pages whose language edits wait for the owner."""
         return [page_id for page_id in self.written if proposed_language(fixes, page_id)]
 
+    def tightening_waiting(self, fixes: Mapping[str, Any]) -> list[str]:
+        """The written pages whose refined sections wait for the owner."""
+        return [page_id for page_id in self.written if side_waiting(fixes, page_id, REFINE)]
+
     def estimate(self) -> list[dict[str, Any]]:
-        return [{"page": due.page_id, "chars": prompt_chars(len(due.body)),
-                 "new_sentences": due.new} for due in self.due]
+        return [{"page": due.page_id, "chars": prompt_chars(len(due.body), self.tighten),
+                 "new_sentences": due.new,
+                 **({"untightened_sentences": due.untightened} if self.tighten else {})}
+                for due in self.due]
 
     def send(self, proofreader: Proofreader) -> dict[str, Proofread]:
         return proofreader.run([due.job(self.corpus.plan) for due in self.due])
@@ -234,6 +259,8 @@ class ProofreadPass:
                 record = outcome.language_edits
                 payload["pages"][page_id] = stored_page(due.page, due.body, record, due.context,
                                                         self.corpus)
+                if outcome.tightened is not None:
+                    record_tightening(fixes, due, outcome)
                 ask = {"at": utc_now_z(), "model": record["model"], "new_sentences": due.new,
                        "dropped": record["dropped"]}
                 record_language(fixes, page_id, ask, outcome.proposals)
@@ -243,6 +270,24 @@ class ProofreadPass:
                 write_fixes(self.fixes_path, fixes)
                 write_json_file(payload, artifact.edited)
         return saved, moved, backup
+
+
+def record_tightening(fixes: dict[str, Any], due: DuePage, outcome: Proofread) -> None:
+    """Store the page's tightening proposals as refined sections with their ask, when the
+    model gave any tightening edit (before its language edits: a refine ask drops the page's
+    still-proposed language edits)."""
+    found = outcome.tightened
+    if not found.proposals and not found.dropped:
+        return
+    sections = len(units(due.body))
+    ask = {"at": utc_now_z(), "model": outcome.language_edits["model"], "sections": sections,
+           "unchanged": sections - len(found.proposals),
+           "words": {"now": found.words["now"], "target": found.words["after"]},
+           "dropped_language": len(proposed_language(fixes, due.page_id)),
+           "odd": ([f"tightening edits dropped by code: {dict(found.dropped)}"]
+                   if found.dropped else []),
+           "dropped": dict(found.dropped)}
+    record_side(fixes, due.page_id, REFINE, ask, found.proposals)
 
 
 def _page_rows(due: Sequence[DuePage], outcomes: Mapping[str, Proofread],
@@ -259,6 +304,9 @@ def _page_rows(due: Sequence[DuePage], outcomes: Mapping[str, Proofread],
         else:
             row.update(proposed=len(outcome.proposals) if outcome else 0,
                        dropped=record.get("dropped", {}))
+            if outcome is not None and outcome.tightened is not None:
+                row["tighten"] = {"proposed": len(outcome.tightened.proposals),
+                                  "dropped": dict(outcome.tightened.dropped)}
         rows[page.page_id] = row
     return rows
 
@@ -302,14 +350,17 @@ def run(
         logger.info("Proofreading is off (proofread.enabled: false); nothing to do")
         return {"enabled": False, "calls": 0, "written": False}
     corpus = Corpus.load(sources, plan_path, assignments_path)
-    job = ProofreadPass(corpus, pages_artifact, only, logger, read_fixes(fixes_path), fixes_path)
+    tighten = TIGHTEN_CONFIG["enabled"]
+    job = ProofreadPass(corpus, pages_artifact, only, logger, read_fixes(fixes_path), fixes_path,
+                        tighten)
     stage = PROOFREAD_CONFIG["stage"]
     batch = batch_route(use_batch, llm, stage)
     result: dict[str, Any] = {"enabled": True, "pages_due": len(job.unproofread),
                               "waiting_for_fixes": job.waiting,
                               "waiting_for_refine": job.refining, "calls": len(job.due),
-                              "batch": batch}
-    logger.info(f"{len(job.unproofread)} pages hold text that was never proofread: "
+                              "batch": batch, **({"tighten": True} if tighten else {})}
+    logger.info(f"{len(job.unproofread)} pages hold text that was never proofread"
+                + (" or never tightened" if tighten else "") + f": "
                 f"{job.unproofread}; this pass sends {len(job.due)}"
                 + (f"; {len(job.waiting)} wait for the owner's decisions on their fixes: "
                    f"{job.waiting}" if job.waiting else "")
@@ -335,6 +386,8 @@ def run(
         saved, moved, backup = job.save(outcomes)
     failed = [pid for pid, outcome in outcomes.items() if outcome.failed] + moved
     edits = sum(len(outcomes[pid].proposals) for pid in saved)
+    refined = ({"refined_sections": sum(len(outcomes[pid].tightened.proposals) for pid in saved)}
+               if tighten else {})
     left = [pid for pid in job.unproofread if pid not in saved]
     waiting = _waiting(job, fixes_path)
     model = llm.model if llm is not None else LLM_CONFIG["stages"][stage]["model"]
@@ -344,26 +397,35 @@ def run(
         "metadata": {"stage": stage, "model": model, "batch": batch,
                      "only": sorted(only) if only is not None else None,
                      "pages_due": len(job.unproofread), "sent": len(job.due),
-                     "failed": len(failed), "language_edits": edits, "pages_left": len(left),
-                     "waiting_pages": waiting["review_waiting"],
+                     "failed": len(failed), "language_edits": edits, **refined,
+                     "pages_left": len(left), "waiting_pages": waiting["review_waiting"],
                      "config": PROOFREAD_CONFIG, "git_commit": git_commit(),
                      "generated_at": utc_now_z(),
                      "sources": {"pages": str(job.pages_path)}},
     }, backup=False)
     logger.info(f"Proofread {len(saved)} of {len(job.due)} pages sent ({edits} language edits "
-                f"proposed; failed or left for the next pass: {failed}); pages backup {backup}; "
+                + (f"and {refined['refined_sections']} refined sections " if tighten else "")
+                + f"proposed; failed or left for the next pass: {failed}); pages backup {backup}; "
                 f"{len(left)} pages still hold text that was never proofread: {left}; "
                 f"{waiting['review_waiting']} pages wait for the owner's decisions on their "
-                f"language edits: {waiting['waiting_for_language']}")
+                f"language edits: {waiting['waiting_for_language']}"
+                + (f" or their refined sections: {waiting['waiting_for_tightening']}"
+                   if tighten else ""))
     return {**result, **waiting, "proofread": len(saved), "failed": failed,
-            "language_edits": edits, "left": left, "written": True,
+            "language_edits": edits, **refined, "left": left, "written": True,
             "backup": str(backup) if backup else None}
 
 
 def _waiting(job: ProofreadPass, fixes_path: Path) -> dict[str, Any]:
-    """The pages whose language edits wait for the owner (the fixes file as it is now)."""
-    pages = job.language_waiting(read_fixes(fixes_path))
-    return {"waiting_for_language": pages, "review_waiting": len(pages)}
+    """The pages whose language edits wait for the owner (the fixes file as it is now) and,
+    with tightening on, those whose refined sections wait (both stop the update)."""
+    fixes = read_fixes(fixes_path)
+    pages = job.language_waiting(fixes)
+    if not job.tighten:
+        return {"waiting_for_language": pages, "review_waiting": len(pages)}
+    sections = job.tightening_waiting(fixes)
+    return {"waiting_for_language": pages, "waiting_for_tightening": sections,
+            "review_waiting": len(set(pages) | set(sections))}
 
 
 def main(argv: list[str] | None = None) -> None:
