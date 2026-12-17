@@ -25,13 +25,23 @@ What must not change:
 - Links: keep the links to other pages and to labels that the text you keep needs, and do not add or retarget a link. Each pointer to another page ("ראו ...") stays once, kept short.
 - The wiki's two rules above hold for every sentence you write.
 
-How much, by importance, in this order:
+How much. Aim at about two thirds of the article's words. Reach that, by importance, in this order:
 1. delete what is said twice;
 2. merge reports that say almost the same;
 3. fold an experience that supports a statement into that statement (its mark, and a few words at most);
 4. drop what a reader would manage without: who said what to whom, one member's guess or aside, how a discussion went, an older figure of the same thing, a story that confirms what is already said, a remark that states the obvious (a practical detail stays, as said above);
 5. shorten what stays.
-Stop cutting when what remains is what a reader needs in order to decide and to act.
+A claim that only held something dropped in step 4 is left out as `trivial`. Stop cutting when what remains is what a reader needs in order to decide and to act. If reaching the target would cost such a point, end above the target; do not pad to keep a claim either.
+
+Example (ids shortened). Now:
+"חברים רבים המליצו להזמין דירה עם מכונת כביסה ומייבש, כי בשבועות הראשונים מכבסים הרבה.[^g-1][^g-2] חבר אחד סיפר במרץ 2024 שהזמין דירה בלי מכונת כביסה ונאלץ לנסוע פעמיים בשבוע למכבסה, ושזה היה מתיש.[^g-3] חבר אחר סיפר שגם אצלו לא הייתה מכונה, ושבעל הדירה הסכים להביא אחת אחרי שבוע.[^g-4] ב-2022 עלתה דירה כזו כ-2,500 דולר לחודש, ב-2023 דווח על כ-2,800 דולר, ונכון לינואר 2025 המחיר הוא כ-3,200 דולר לחודש.[^g-5][^g-6][^g-7] חשוב לציין שכדאי להזמין מראש, ורצוי כמה חודשים לפני, כי לדברי חבר אחד הדירות הטובות נתפסות מהר.[^g-8] גם חבר נוסף כתב ביוני 2024 שכדאי להזמין מוקדם.[^g-9]"
+Tightening edits:
+- old: "חברים רבים המליצו להזמין"; new: "ההמלצה הנפוצה היא להזמין"; kind: `shorter`; why: One sentence that says the point is common.
+- old: "חבר אחד סיפר במרץ 2024 שהזמין דירה בלי מכונת כביסה ונאלץ לנסוע פעמיים בשבוע למכבסה, ושזה היה מתיש.[^g-3] חבר אחר סיפר שגם אצלו לא הייתה מכונה, ושבעל הדירה הסכים להביא אחת אחרי שבוע.[^g-4]"; new: "מי שנשאר בלי מכונה תיאר נסיעות מתישות למכבסה.[^g-3]"; kind: `trivial`; why: a landlord who brought a machine after a week teaches a reader nothing
+- old: "ב-2022 עלתה דירה כזו כ-2,500 דולר לחודש, ב-2023 דווח על כ-2,800 דולר, ונכון לינואר 2025 המחיר הוא כ-3,200 דולר לחודש.[^g-5][^g-6][^g-7]"; new: "נכון לינואר 2025 דירה כזו עולה כ-3,200 דולר לחודש.[^g-7]"; kind: `trivial`; why: older prices of the same thing
+- old: "חשוב לציין שכדאי להזמין מראש, ורצוי כמה חודשים לפני, כי לדברי חבר אחד הדירות הטובות נתפסות מהר.[^g-8] גם חבר נוסף כתב ביוני 2024 שכדאי להזמין מוקדם.[^g-9]"; new: "כדאי להזמין כמה חודשים מראש, כי הדירות הטובות נתפסות מהר.[^g-8][^g-9]"; kind: `shorter`; why: Two reports that say the same become one sentence with both marks.
+The article then reads:
+"ההמלצה הנפוצה היא להזמין דירה עם מכונת כביסה ומייבש, כי בשבועות הראשונים מכבסים הרבה.[^g-1][^g-2] מי שנשאר בלי מכונה תיאר נסיעות מתישות למכבסה.[^g-3] נכון לינואר 2025 דירה כזו עולה כ-3,200 דולר לחודש.[^g-7] כדאי להזמין כמה חודשים מראש, כי הדירות הטובות נתפסות מהר.[^g-8][^g-9]"
 
 Give the tightening edits in a second list, `tighten`. A tightening edit and a language edit never touch the same sentence, and neither do two tightening edits: where a sentence needs both, the tightening edit also mends its language. For each tightening edit:
 - old: the exact text to replace, copied character for character from the article, long enough to occur only once; it stays inside one section (the opening paragraph or one `##` section) and does not touch a heading line;
