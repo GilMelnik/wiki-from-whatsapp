@@ -33,10 +33,14 @@ The counts:
 - step 10's tightening, from the fixes file (``PAGE_FIXES_PATH``; no file: nothing):
   ``refine_suggestions``: the edits the model returned, summed over the asks of the pages'
   ``refine`` side (an ask's ``returned``; an ask filed by hand returned none);
-  ``refine_applied``: the edits of the refined sections that were accepted (the proposals of
-  kind ``refine`` with status ``accepted``, in the version that was accepted);
-  ``refined_words``: the words those edits took out, net (per edit: the words of its old text
-  less those of its new text, as ``prose_words`` counts them); ``refined_from_words``: the
+  ``refine_applied``: the model's edits that were accepted: the edits of the accepted refined
+  sections (the proposals of kind ``refine`` with status ``accepted``, in the version that was
+  accepted) of every ask that holds edits of the model; an ask that holds none (its ``kept``
+  is 0) is a change made by hand afterwards, such as a date put back, and its edits are no
+  suggestions; ``refined_words``: the words the edits of all accepted refined sections took
+  out, net (per edit: the words of its old text less those of its new text, as
+  ``prose_words`` counts them; a hand-made edit that puts words back counts against them);
+  ``refined_from_words``: the
   words all pages had before, i.e. the words of every page now plus ``refined_words``;
   ``refined_page_fractions``: the part of its words each page lost, summed over the pages (a
   page without an accepted section lost none). With no accepted section there is nothing to
@@ -261,21 +265,22 @@ class PipelineCounts:
     def fixes_accepted(self) -> int:
         return summary(read_fixes(self.files.fixes))["accepted"]
 
-    def _refined(self) -> dict[str, list[dict[str, str]]]:
-        """``{page id: the edits of its accepted refined sections}`` (pages with one only);
-        ``NothingToShow`` when no refined section was accepted."""
+    def _refined(self) -> dict[str, list[dict[str, Any]]]:
+        """``{page id: its accepted refined sections}`` (pages with one only); ``NothingToShow``
+        when no refined section was accepted."""
         fixes = read_fixes(self.files.fixes)
-        edits = {page_id: [edit for proposal in side_proposals(fixes, page_id, REFINE)
-                           if proposal["status"] == ACCEPTED for edit in proposal["edits"]]
-                 for page_id in fixes["pages"]}
-        if not any(edits.values()):
+        accepted = {page_id: [proposal for proposal in side_proposals(fixes, page_id, REFINE)
+                              if proposal["status"] == ACCEPTED]
+                    for page_id in fixes["pages"]}
+        if not any(accepted.values()):
             raise NothingToShow(f"no refined section of step 10 was accepted ({self.files.fixes})")
-        return {page_id: found for page_id, found in edits.items() if found}
+        return {page_id: found for page_id, found in accepted.items() if found}
 
     def _refined_page_words(self) -> dict[str, int]:
         """``{page id: the words its accepted edits took out, net}``."""
-        return {page_id: sum(prose_words(edit["old"]) - prose_words(edit["new"]) for edit in edits)
-                for page_id, edits in self._refined().items()}
+        return {page_id: sum(prose_words(edit["old"]) - prose_words(edit["new"])
+                             for proposal in proposals for edit in proposal["edits"])
+                for page_id, proposals in self._refined().items()}
 
     def refine_suggestions(self) -> int:
         self._refined()
@@ -284,7 +289,11 @@ class PipelineCounts:
                    for ask in page.get(REFINE, {}).get("asks", []))
 
     def refine_applied(self) -> int:
-        return sum(len(edits) for edits in self._refined().values())
+        fixes = read_fixes(self.files.fixes)
+        by_hand = {(page_id, ask["ask"]) for page_id, page in fixes["pages"].items()
+                   for ask in page.get(REFINE, {}).get("asks", []) if ask.get("kept") == 0}
+        return sum(len(proposal["edits"]) for page_id, proposals in self._refined().items()
+                   for proposal in proposals if (page_id, proposal["ask"]) not in by_hand)
 
     def refined_words(self) -> int:
         return sum(self._refined_page_words().values())

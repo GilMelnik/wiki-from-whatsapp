@@ -33,7 +33,7 @@ LINKS = "ראו גם [[costs|"
 HERE = PROJECT_ROOT / "step_10_refine"
 # The owner's approved wording (2026-12-18), byte for byte.
 HEAD_SHA256 = "6dae9f418f35b710f990097216f9fec84704c6548d366309a25862f3a9ce73f3"
-RULES_SHA256 = "7b898c9e818f18128b90a4ff272126b77f5ed884b543325613674c2e9129fb0c"
+RULES_SHA256 = "728600bbc53098b518e07b90f18cc18e47d8ba8fc5f082ff91c0e398ad9b8b61"
 
 
 @pytest.fixture()

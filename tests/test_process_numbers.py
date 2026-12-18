@@ -288,6 +288,20 @@ def test_step_10_s_percent_is_net_and_small_percents_keep_a_decimal(tmp_path: Pa
     assert ProcessNumbers(files, strict=True).sentence("{refined_percent}") == "5.0"
 
 
+def test_an_edit_made_by_hand_is_no_applied_suggestion_and_its_words_count(tmp_path: Path) -> None:
+    """An ask that holds no edit of the model (``kept`` 0) is a change made by hand afterwards,
+    such as a date put back: its accepted section is no applied suggestion, and the words it
+    puts back count against the words taken out."""
+    files, _ = _files(tmp_path)
+    fixes = json.loads(files.fixes.read_text(encoding="utf-8"))
+    side = fixes["pages"]["agencies"]["refine"]
+    side["asks"].append({"ask": 2, "returned": 0, "kept": 0})
+    side["proposals"] = [refined_section("accepted"), refined_section("accepted", old="one", new="one two", ask=2)]
+    _write(files.fixes, fixes)
+    counts = PipelineCounts(files)
+    assert (counts.refine_suggestions(), counts.refine_applied(), counts.refined_words()) == (5, 1, 2)
+
+
 @pytest.mark.parametrize("strict", [True, False])
 @pytest.mark.parametrize("refined", ["none accepted", "none at all", "no fixes file"])
 def test_with_no_accepted_refined_section_step_10_s_sentence_is_left_out_and_nothing_fails(

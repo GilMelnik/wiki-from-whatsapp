@@ -1,5 +1,5 @@
 ## Tightening the article
-The article was written from claims, things members said in the group, and the marks in the article say which claims each sentence rests on. It is true to the claims, but it is too long for what it gives a reader: it tells reports one after another, gives small details and old figures as much room as the main points, repeats itself, and dates and attributes more than a reader needs. The wiki's editor fears that readers get many words and few insights. Give tightening edits: replacements that make the article shorter, less repetitive and more precise. A reader should come away with the community's picture of each sub-topic in far fewer words, and every sentence that stays must still be traceable to its claims.
+The article was written from claims, things members said in the group, and the marks in the article say which claims each sentence rests on. It is true to the claims, but it is too long for what it gives a reader: it tells reports one after another, gives small details and old figures as much room as the main points, repeats itself, and attributes more than a reader needs. The wiki's editor fears that readers get many words and few insights. Give tightening edits: replacements that make the article shorter, less repetitive and more precise. A reader should come away with the community's picture of each sub-topic in far fewer words, and every sentence that stays must still be traceable to its claims.
 
 How to tighten:
 - Say each thing once, where a reader would look for it. When two places tell the same thing, keep one telling and delete the other.
@@ -9,7 +9,7 @@ How to tighten:
 - A practical detail a reader can use stays, however small: what a thing costs, what to bring, how long it takes, where to go and where to apply.
 - Figures over time (a price, a fee, an amount, how long something takes): when two figures are for the SAME thing (the same provider, service and place), give only the newest, with its date; the older one goes, and its mark goes with it. Figures vary, so figures that may be for different things are not older and newer: one lawyer's fee in one state in 2024 and another lawyer's fee in another state in 2026 both stay, each with what it is for. When you cannot tell that two figures are for the same thing, keep both.
 - Disagreements: each side once, with its content, in a sentence or two. Do not retell each speaker.
-- A month or a year that only says when something was told goes, but a figure always keeps its date. One member's report stays one member's, in few words ("חבר סיפר ש..."), and not sentence after sentence.
+- A figure always keeps its date. One member's report stays one member's, in few words ("חבר סיפר ש..."), and not sentence after sentence.
 - Be precise. Prefer the concrete statement (what, who, how much, in which case) to a vague one. Where the article says a thing vaguely and then exactly, keep the exact telling.
 - Short sentences, one statement in each. Two short sentences are better than one joined with a semicolon. A list where the content is a list (documents, steps, options side by side). Do not chain reports into one sentence with commas.
 

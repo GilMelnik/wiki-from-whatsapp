@@ -148,9 +148,11 @@ def make_threads(*moments: str) -> dict[str, Any]:
                         {"thread_id": "t2", "messages": messages[:0:-1]}], "metadata": {}}
 
 
-def refined_section(status: str, old: str = "one two three four", new: str = "one") -> dict[str, Any]:
-    """A refined section of step 10 (C15) with ``status``; by default it takes out three words."""
-    return {"id": f"agencies:R1.{status}", "kind": "refine", "status": status, "edits": [{"old": old, "new": new}]}
+def refined_section(status: str, old: str = "one two three four", new: str = "one", ask: int = 1) -> dict[str, Any]:
+    """A refined section of step 10 (C15) of the ask ``ask`` with ``status``; by default it takes
+    out three words."""
+    return {"id": f"agencies:R{ask}.{status}", "ask": ask, "kind": "refine", "status": status,
+            "edits": [{"old": old, "new": new}]}
 
 
 # The refined sections of the fixes file of ``write_count_inputs``: only the accepted one counts.
