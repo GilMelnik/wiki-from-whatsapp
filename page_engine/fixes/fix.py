@@ -22,7 +22,8 @@ a problem that was not there before is NEW (``checks.new_problems``: a problem o
 kind whose list only shrank is not new), and so is a main claim whose last mark the fix takes
 out without accounting for it (a mention claim cannot be accounted for on this page, so its
 last mark may go). A fix that does not fit or brings a new problem cannot be accepted. A fix
-is all or nothing.
+is all or nothing. A refined section of step 10 is checked with ``cap_told`` false: every check
+but the cap on statements per point (``points.told_cap``).
 """
 
 from __future__ import annotations
@@ -192,10 +193,12 @@ def unaccounted_marks(before: str, after: str, fix: Mapping[str, Any],
             if sid in main_ids and sid not in cited and sid not in named]
 
 
-def fix_rules(context: PageContext, plan: Mapping[str, Any], body: str) -> AnswerRules:
-    """Step 8's rules for a fix applied to ``body``: its sentences are kept text."""
+def fix_rules(context: PageContext, plan: Mapping[str, Any], body: str,
+              cap_told: bool = True) -> AnswerRules:
+    """Step 8's rules for a fix applied to ``body``: its sentences are kept text;
+    ``cap_told``: ``checks.rules_for``'s."""
     return rules_for(context.page_id, context.records, plan, required=context.required_ids(),
-                     frozen=sentences(body), withheld=context.withheld)
+                     frozen=sentences(body), withheld=context.withheld, cap_told=cap_told)
 
 
 @dataclass(frozen=True)
@@ -212,15 +215,16 @@ class Checked:
 
 
 def checked(page: PageParts, fix: Mapping[str, Any], context: PageContext,
-            plan: Mapping[str, Any]) -> Checked:
-    """``fix`` applied to ``page`` and checked (see the module docstring)."""
+            plan: Mapping[str, Any], cap_told: bool = True) -> Checked:
+    """``fix`` applied to ``page`` and checked (see the module docstring; ``cap_told``:
+    ``checks.rules_for``'s)."""
     try:
         after = applied(page, fix)
     except FixMisfit as exc:
         return Checked(None, f"It does not fit the page as it is now: {exc.args[0]}.")
     if after == page:
         return Checked(after, "It changes nothing on the page as it is now.")
-    rules = fix_rules(context, plan, page.body)
+    rules = fix_rules(context, plan, page.body, cap_told)
     found = new_problems(problems(page.answer(), rules), problems(after.answer(), rules))
     dropped = unaccounted_marks(page.body, after.body, fix, context.main_ids)
     if dropped:

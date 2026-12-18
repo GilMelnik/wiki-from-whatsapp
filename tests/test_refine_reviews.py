@@ -2,8 +2,10 @@
 file of the kind ``refine`` (its shape, a suggestion's ``left_out`` with its ``why``),
 ``reviews_check`` against the refined sections, and under ``/api/outline/refine`` the list, a
 page with each section checked and drawn and its reviews' versions drawn over the model's, and
-the decisions: accept, reject, undo, accept a reviewer's version and accept the sound ones.
-Synthetic pages (``tests.refine_support``); no model."""
+the decisions: accept, reject, undo, accept a reviewer's version and accept the sound ones; a
+problem stored at the run is not what the page shows or what an accept checks (task 123).
+The sections are stored in the OLDER form (one whole-section edit each, as the rewrite form of
+step 10 stored them before task 125). Synthetic pages (``tests.refine_support``); no model."""
 
 from __future__ import annotations
 
@@ -11,17 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-
-from page_engine.fixes.fixes_file import REFINE
+from page_engine.fixes.fixes_file import REFINE, read_fixes, side_proposals, write_fixes
 from page_engine.fixes.refine import units
 from page_engine.fixes.reviews_file import fix_of, read_reviews, shape_problems
 from page_engine.runs.reviews_check import check, counts
-from review_tool.artifacts import ArtifactGraph, ArtifactNode
-from review_tool.tools.outline.tool import OutlineTool
 from tests.pages_fixtures import IDS
-from tests.refine_support import RefineWorkspace, repeated, section, told
-from tests.review_tool_support import BASE_URL, build_app
+from tests.refine_support import RefineWorkspace, repeated, told
 from utils.json_io import write_json_file
 
 A, B, C = IDS[0], IDS[4], IDS[8]
@@ -30,7 +27,7 @@ FIRST, SECOND = "agencies:R1.1", "agencies:R1.2"
 
 class Setup:
     """The Outline over a workspace where step 10 proposed two sections of agencies that each
-    drop claim 8 (the model forgot to leave it out)."""
+    drop claim 8 (the model forgot to leave it out, and the run warned of it)."""
 
     def __init__(self, root: Path) -> None:
         self.ws = ws = RefineWorkspace(root)
@@ -38,24 +35,11 @@ class Setup:
         self.s1, self.s2 = parts[1].text, parts[2].text
         new1 = self.s1.replace(repeated(C), "").strip()
         new2 = self.s2.replace(told(C), "").strip()
-        ws.refine(lambda page_id, given: {
-            "sections": [section(1, new1), section(2, new2)] if page_id == "agencies" else [],
-            "left_out": []})
-        graph = ArtifactGraph((
-            ArtifactNode("claims", "Claims", ws.sources.claims),
-            ArtifactNode("entities", "Entities", ws.sources.entities, upstream=("claims",)),
-            ArtifactNode("plan", "Plan", ws.plan_path, upstream=("claims",)),
-            ArtifactNode("assignments", "Assignments", ws.assignments_path,
-                         root / "assignments_edited.json", upstream=("plan",)),
-            ArtifactNode("pages", "Pages", ws.artifact.original, ws.artifact.edited,
-                         upstream=("assignments",)),
-        ))
+        ws.store_older({1: new1, 2: new2}, warnings=[
+            f"{C} has no mark once every refined section is applied, and the model does not "
+            "leave it out."])
         self.reviews = root / "refine_reviews.json"
-        tool = OutlineTool(graph.files(*OutlineTool.READS), root / "section_suggestions.json",
-                           ws.moves_path, mover=ws.files, reviews=root / "fix_reviews.json",
-                           refine_reviews=self.reviews, **ws.update_paths())
-        self.client = TestClient(build_app(root, specs=(tool.spec,), graph=graph),
-                                 base_url=BASE_URL)
+        self.client = ws.outline_client(self.reviews)
 
     def get(self, path: str, status: int = 200, **params: Any) -> Any:
         response = self.client.get(f"/api/outline{path}", params=params)
@@ -143,6 +127,23 @@ def test_the_list_and_a_page_of_refined_sections(setup: Setup) -> None:
     assert shown["ask"]["words"] == {"now": 57, "target": 50}
     assert shown["sound_needs"] == 2 and shown["reviews_problem"] is None
     setup.get("/refine/page", 404, page_id="costs")
+
+
+def test_a_stored_problem_is_worked_out_again_when_shown_and_when_accepted(setup: Setup
+                                                                          ) -> None:
+    """A refined section stored with a problem an older check found (the cap on statements per
+    point, before task 123) shows and is accepted as the check finds it now."""
+    fixes = read_fixes(setup.ws.fixes_path)
+    stored = side_proposals(fixes, "agencies", REFINE)[0]
+    stored["problem"] = ("It brings new problems to step 8's checks: these points are told in "
+                         "more than 3 statements after the lead")
+    write_fixes(setup.ws.fixes_path, fixes)
+    shown = setup.page()
+    first = shown["fixes"][0]
+    assert first["id"] == FIRST and first["acceptable"] and first["problem"] == ""
+    answer = setup.post("/refine/accept", {"page_id": "agencies", "fix_ids": [FIRST],
+                                           "digest": shown["digest"]})
+    assert answer["result"]["accepted"] == [FIRST]
 
 
 def test_accept_reject_and_undo_through_the_routes(setup: Setup) -> None:

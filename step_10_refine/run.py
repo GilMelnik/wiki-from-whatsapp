@@ -1,48 +1,58 @@
-"""Step 10: refine the text, after step 9 and the owner's moves, before proofreading (step 11).
+"""Step 10: tighten the text, after step 9 and the owner's moves, before proofreading (step 11).
 
 The owner (2026-12-15): make the text better by having it shorter, less repetitive and more
 precise on what it says, loyal to the main ideas of the claims; leaving claims out is
-legitimate; the marks stay, so every sentence can be traced to its claims; "I decide". How it
-works, in plain words:
+legitimate; the marks stay, so every sentence can be traced to its claims; "I decide". Since
+2026-12-18 (task 125) the model does it by SMALL EDITS, and step 11 proofreads the accepted
+text. How it works, in plain words:
 
 - WHICH PAGES. Every planned page with text, read from the EFFECTIVE pages (the owner's edited
   copy when there is one) as step 8's run sees them (``page_engine.runs.page_files``). A page
-  is DUE when the refiner has never read it, or when at least ``refine.resend_new_share`` of
-  its sentences are ones it has not read: the step's record (``REFINE_RECORD``) keeps the
+  is DUE when step 10 has never read it, or when at least ``refine.resend_new_share`` of its
+  sentences are ones it has not read: the step's record (``REFINE_RECORD``) keeps the
   fingerprints of the sentences of each page as it was sent, and the sentences an accepted
-  refined section wrote count as read. A page whose fixes wait for the owner (step 8 or 9) is
-  not sent, nor one step 8 or step 9 has work on (it is not kept as it is): both are logged and
-  counted. ``--only PAGE [PAGE…]`` sends exactly those pages when they have text, due or not.
-- ONE REQUEST PER DUE PAGE (``step_10_refine.refiner``), all in ONE batch by default (half
-  price; ``--sync``: one call per page), stage ``refine`` (``claude-fable-5-2``). The model sees
-  every section, so it can delete a repeat in one place and keep it in another.
-- THE RUN APPLIES NOTHING. Each section the model changed becomes one PROPOSAL in the fixes
-  file (the page's ``refine`` list, ``page_engine.fixes.fixes_file``; its fields and checks:
-  ``step_10_refine.proposals``), which the owner accepts, rejects or accepts in a reviewer's
-  version (``page_engine.runs.refine_store``). A page sent again drops its still-proposed
-  refined sections first, and a page sent drops its still-proposed language edits (step 11
-  reads the changed sentences again). An answer that cannot be used loses only its page:
-  nothing is stored for it, and the next run sends it again; so does a page that changed while
-  the model read it.
+  refined section wrote count as read (``read``). A page whose fixes wait for the owner (step 8
+  or 9) is not sent, nor one step 8 or step 9 has work on (it is not kept as it is): both are
+  logged and counted. ``--only PAGE [PAGE…]`` sends exactly those pages when they have text,
+  due or not.
+- ONE REQUEST PER DUE PAGE (``step_10_refine.refiner``: the article alone, and the answer a list
+  of tightening edits), all in ONE batch by default (half price; ``--sync``: one call per
+  page), stage ``refine`` (``claude-opus-5-5`` at high effort).
+- THE RUN APPLIES NOTHING. Code judges each edit alone and drops what breaks a rule, and the
+  kept edits of each section become one PROPOSAL in the fixes file (the page's ``refine`` list,
+  ``page_engine.fixes.fixes_file``; how: ``step_10_refine.tighten``), which the owner accepts,
+  rejects or accepts in a reviewer's version (``page_engine.runs.refine_store``). An edit that
+  touches only sentences read before (``read``) is dropped as ``tightened``, so a page sent
+  again gets edits on its new sentences only; a page sent by ``--only`` that the rule does not
+  make due is read whole. A page sent again drops its still-proposed refined sections first,
+  and a page sent drops its still-proposed language edits (step 11 reads the changed sentences
+  again). An answer that cannot be used loses only its page: nothing is stored for it, and the
+  next run sends it again; so does a page that changed while the model read it.
+- THE LOG, per page: the edits returned, kept and dropped by reason, the sections proposed,
+  and the page's words now and once every proposal is applied; in all, the same sums, the
+  tokens and the dollars the provider reported.
 - ``--estimate`` makes no call: the due pages with why, the requests, their input tokens (by
   characters, ``refine.estimate.chars_per_token``) and the dollars as a range (output at
   ``refine.estimate.output_tokens_per_call`` low and high; the batch price on the batch route).
-  After a run the log gives the tokens and dollars the provider reported, per page and in all.
 
     python -m step_10_refine.run [--estimate] [--only PAGE_ID ...] [--sync]
 
 Output: the fixes file (above) and the record ``refine.json`` (``REFINE_RECORD``) ``{pages:
-{page_id: {read: [sentence fingerprint], ask, at}}, last_run: {page_id: {why, ask?, proposals?,
-usage?, usd?} | {why, failed}}, metadata: {stage, model, batch, only, pages_due, sent, failed,
-proposals, waiting_pages, usage, usd, config, git_commit, generated_at}}``. With nothing due and
-the record newer than every input, nothing is written. The update driver stops after this step
-while refined sections wait for the owner (``review_waiting``).
+{page_id: {read: [sentence fingerprint], ask, at, made: {proposal id: [sentence
+fingerprint]}}}, last_run: {page_id: {why, ask?, proposals?, problems?, warnings?, edits?:
+{returned, kept, dropped}, words?: {now, after}, usage, usd} | {why, failed, usage, usd}},
+metadata: {stage, model, batch, only, pages_due, sent, failed, proposals, edits, words,
+waiting_pages, usage, usd, config, git_commit, generated_at}}`` (``made``: the sentences each
+proposal of the page's last ask writes, which count as read once it is accepted). With nothing
+due and the record newer than every input, nothing is written. The update driver stops after
+this step while refined sections wait for the owner (``review_waiting``).
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,16 +75,15 @@ from page_engine.model.checks import sentences
 from page_engine.model.text import current_text
 from page_engine.runs.page_files import PageFiles, Wiki
 from page_engine.runs.planner import KEEP
-from step_10_refine.proposals import refined
 from step_10_refine.refiner import (
     REFINE_CONFIG,
     Asked,
     Refiner,
     RefineJob,
-    target_words,
     usable,
     usage_totals,
 )
+from step_10_refine.tighten import Tightened, Tightening
 from utils.config import LLM_CONFIG
 from utils.file_lock import file_locks
 from utils.json_io import read_json_if_present
@@ -94,24 +103,45 @@ NO_ANSWER = "no usable answer (the call failed, was refused or was cut off; see 
 @dataclass(frozen=True)
 class DuePage:
     """A page this run sends: what step 8's run holds for it, the page the request shows
-    (after what needs no model), why it is due and its sentences' fingerprints."""
+    (after what needs no model), why it is due, its sentences' fingerprints and those of the
+    sentences that have been through tightening (``seen``: ``read``; none for a page sent by
+    ``--only`` that the rule does not make due)."""
 
     job: RefineJob
     source: dict[str, Any]
     parts: PageParts
     why: str
-    read: list[str]
+    prints: list[str]
+    seen: frozenset[str]
 
 
-def read_sentences(body: str) -> list[str]:
+def prints_of(body: str) -> list[str]:
+    """The fingerprints of the sentences of ``body``, in order."""
     return [fingerprint(sentence) for sentence in sentences(body)]
 
 
-def made(fixes: Mapping[str, Any], page_id: str) -> set[str]:
-    """The fingerprints of the sentences the page's accepted refined sections wrote."""
-    return {fingerprint(sentence) for proposal in side_proposals(fixes, page_id, REFINE)
-            if proposal["status"] == ACCEPTED for edit in proposal["edits"]
-            for sentence in sentences(edit["new"])}
+def made(fixes: Mapping[str, Any], page_id: str, known: Mapping[str, Any]) -> set[str]:
+    """The fingerprints of the sentences the page's accepted refined sections wrote: as the
+    record keeps them (``known``: the page's entry) for a section of the edit form; for one
+    the record does not name (an older section, one edit that is the whole section), the
+    sentences of its new text."""
+    kept = known.get("made") or {}
+    found: set[str] = set()
+    for proposal in side_proposals(fixes, page_id, REFINE):
+        if proposal["status"] != ACCEPTED:
+            continue
+        if proposal["id"] in kept:
+            found.update(kept[proposal["id"]])
+        else:
+            found.update(prints_of("\n\n".join(edit["new"] for edit in proposal["edits"])))
+    return found
+
+
+def read(fixes: Mapping[str, Any], page_id: str, known: Mapping[str, Any]) -> frozenset[str]:
+    """The sentences of the page that have been through tightening: those step 10 read when it
+    last sent the page, and those its accepted refined sections wrote (``known``: the page's
+    entry of the record)."""
+    return frozenset(known["read"]) | made(fixes, page_id, known)
 
 
 class RefinePass:
@@ -132,6 +162,7 @@ class RefinePass:
         self.due: list[DuePage] = []        # those this run sends
         self.waiting: list[str] = []        # left alone while their fixes wait
         self.not_current: list[str] = []    # left alone while step 8 or 9 has work on them
+        self.made: dict[str, dict[str, list[str]]] = {}  # by page saved: what each proposal writes
         for page_id in written:
             job = jobs[page_id]
             if proposed(wiki.fixes, page_id):
@@ -145,24 +176,26 @@ class RefinePass:
                 self.not_current.append(page_id)
                 continue
             parts = base_page(current_text(job.source), job.context).page
-            prints = read_sentences(parts.body)
-            why = self._why(page_id, prints, known)
+            prints = prints_of(parts.body)
+            seen = read(wiki.fixes, page_id, known[page_id]) if page_id in known else frozenset()
+            why = self._why(page_id, prints, page_id in known, seen)
             if only is not None:
                 if page_id not in only:
                     continue
-                why = why or "asked for (--only)"
+                if why is None:
+                    why, seen = "asked for (--only)", frozenset()
             if why is not None:
-                self.due.append(DuePage(RefineJob(page_id, job.context, parts.body,
-                                                  units(parts.body)),
-                                        job.source, parts, why, prints))
+                self.due.append(DuePage(RefineJob(page_id, job.context, parts.body),
+                                        job.source, parts, why, prints, seen))
 
-    def _why(self, page_id: str, prints: Sequence[str], known: Mapping[str, Any]) -> str | None:
-        """Why the page is due by the rule (``None``: it is not)."""
-        if page_id not in known:
+    def _why(self, page_id: str, prints: Sequence[str], known: bool, seen: Collection[str]
+             ) -> str | None:
+        """Why the page is due by the rule (``None``: it is not); ``known``: whether the
+        record holds the page."""
+        if not known:
             self.pages_due.append(page_id)
             return "never refined"
-        read = set(known[page_id]["read"]) | made(self.wiki.fixes, page_id)
-        new = sum(1 for sentence in prints if sentence not in read)
+        new = sum(1 for sentence in prints if sentence not in seen)
         if not prints or new / len(prints) < REFINE_CONFIG["resend_new_share"]:
             return None
         self.pages_due.append(page_id)
@@ -198,25 +231,46 @@ class RefinePass:
                     self.logger.warning(f"{page_id}: {MOVED}")
                     moved.append(page_id)
                     continue
-                found = refined(outcomes[page_id].answer, due.parts, due.job.context, plan)
-                ask = {"at": utc_now_z(), "model": model, "sections": len(due.job.parts),
-                       "unchanged": found.unchanged,
-                       "words": {"now": due.job.words, "target": target_words(due.job.words)},
-                       "dropped_language": len(proposed_language(fixes, page_id)),
-                       "odd": found.odd}
-                record_side(fixes, page_id, REFINE, ask, found.proposals)
-                saved[page_id] = {
-                    "ask": len(fixes["pages"][page_id][REFINE]["asks"]),
-                    "proposals": len(found.proposals),
-                    "problems": sum(1 for item in found.proposals if item["problem"]),
-                    "warnings": sum(len(item["warnings"]) for item in found.proposals)}
-                self.logger.info(f"refine:{page_id}: {len(found.proposals)} sections proposed "
-                                 f"({saved[page_id]['problems']} cannot be accepted as they "
-                                 f"are, {saved[page_id]['warnings']} warnings), "
-                                 f"{found.unchanged} unchanged; not used: {found.odd}")
+                found = Tightening(due.parts, due.job.context, plan, due.seen).judged(
+                    outcomes[page_id].answer["edits"])
+                saved[page_id] = self._stored(fixes, due, found, model)
             if saved:
                 write_fixes(files.fixes, fixes)
         return saved, moved
+
+    def _stored(self, fixes: dict[str, Any], due: DuePage, found: Tightened, model: str
+                ) -> dict[str, Any]:
+        """Store one page's proposals with their ask; its row of the run (logged)."""
+        page_id = due.job.page_id
+        sections = len(units(due.job.body))
+        edits = {"returned": found.returned, "kept": found.kept, "dropped": dict(found.dropped)}
+        record_side(fixes, page_id, REFINE, {
+            "at": utc_now_z(), "model": model, "sections": sections,
+            "unchanged": sections - len(found.proposals),
+            "words": {"now": found.words["now"], "target": found.words["after"]},
+            "dropped_language": len(proposed_language(fixes, page_id)),
+            "odd": ([f"tightening edits dropped by code: {edits['dropped']}"]
+                    if found.dropped else []),
+            **edits}, found.proposals)
+        number = len(fixes["pages"][page_id][REFINE]["asks"])
+        stored = [item for item in side_proposals(fixes, page_id, REFINE) if item["ask"] == number]
+        row = {"ask": number, "proposals": len(found.proposals),
+               "problems": sum(1 for item in found.proposals if item["problem"]),
+               "warnings": sum(len(item["warnings"]) for item in found.proposals),
+               "edits": edits, "words": found.words}
+        self.made[page_id] = {item["id"]: found.made[item["section"]] for item in stored}
+        now, after = found.words["now"], found.words["after"]
+        self.logger.info(f"refine:{page_id}: {found.returned} edits returned, {found.kept} kept, "
+                         f"dropped {edits['dropped']}; {row['proposals']} sections proposed "
+                         f"({row['problems']} cannot be accepted as they are, {row['warnings']} "
+                         f"warnings); {now} words now, {after} once every proposal is applied "
+                         f"({shorter(now, after)} shorter)")
+        return row
+
+
+def shorter(now: int, after: int) -> str:
+    """How much shorter ``after`` words are than ``now``, in percent."""
+    return f"{(now - after) / now:.0%}" if now else "0%"
 
 
 def _estimate_usd(model: str, tokens: int, calls: int, batch: bool) -> list[float]:
@@ -256,9 +310,18 @@ def _record(job: RefinePass, previous: Mapping[str, Any], saved: Mapping[str, An
     pages = dict(previous.get("pages") or {})
     for due in job.due:
         if due.job.page_id in saved:
-            pages[due.job.page_id] = {"read": due.read, "ask": saved[due.job.page_id]["ask"],
-                                      "at": utc_now_z()}
+            page_id = due.job.page_id
+            pages[page_id] = {"read": due.prints, "ask": saved[page_id]["ask"],
+                              "at": utc_now_z(), "made": job.made[page_id]}
     return pages
+
+
+def _totals(rows: Sequence[Mapping[str, Any]]) -> tuple[dict[str, Any], dict[str, int]]:
+    """The edits (returned, kept, dropped by reason) and the words (now, after) of the pages
+    saved (their rows), summed."""
+    edits = {key: sum(row["edits"][key] for row in rows) for key in ("returned", "kept")}
+    edits["dropped"] = dict(sum((Counter(row["edits"]["dropped"]) for row in rows), Counter()))
+    return edits, {key: sum(row["words"][key] for row in rows) for key in ("now", "after")}
 
 
 def run(
@@ -270,7 +333,7 @@ def run(
     use_batch: bool = True,
     llm: LLMClient | None = None,
 ) -> dict[str, Any]:
-    """Propose refined sections for every due page; see the module docstring.
+    """Propose the tightened sections of every due page; see the module docstring.
 
     ``files``: the pages and the files around them (default: the pipeline's,
     ``page_engine.runs.page_files.PageFiles``); ``record_path``: the step's record. ``only``:
@@ -330,13 +393,15 @@ def run(
     spent = round(usage_usd(model, usage, batch=batch), 4)
     waiting = _waiting(files.fixes, written)
     proposals = sum(row["proposals"] for row in saved.values())
+    edits, words = _totals(list(saved.values()))
     guarded_write(record_path, {
         "pages": _record(job, previous, saved),
         "last_run": rows,
         "metadata": {"stage": stage, "model": model, "batch": batch,
                      "only": sorted(only) if only is not None else None,
                      "pages_due": len(job.pages_due), "sent": len(job.due),
-                     "failed": len(failed), "proposals": proposals,
+                     "failed": len(failed), "proposals": proposals, "edits": edits,
+                     "words": words,
                      "waiting_pages": waiting["review_waiting"], "usage": usage_totals(usage),
                      "usd": spent, "config": REFINE_CONFIG, "git_commit": git_commit(),
                      "generated_at": utc_now_z()},
@@ -344,8 +409,11 @@ def run(
     for page_id, row in rows.items():
         logger.info(f"  {page_id}: {row['usage']} tokens, ${row['usd']:.4f}"
                     + (f"; failed: {row['failed']}" if "failed" in row else ""))
-    logger.info(f"Refined {len(saved)} of {len(job.due)} pages sent ({proposals} sections "
-                f"proposed; failed or left for the next run: {failed}); reported usage "
+    logger.info(f"Tightened {len(saved)} of {len(job.due)} pages sent: {edits['returned']} "
+                f"edits returned, {edits['kept']} kept, dropped {edits['dropped']}; {proposals} "
+                f"sections proposed; {words['now']} words now, {words['after']} once every "
+                f"proposal is applied ({shorter(words['now'], words['after'])} shorter); failed "
+                f"or left for the next run: {failed}; reported usage "
                 f"{usage_totals(usage)}, ${spent:.2f}; {waiting['review_waiting']} pages wait "
                 f"for the owner's decisions on their refined sections: "
                 f"{waiting['waiting_for_owner']}")
@@ -355,8 +423,8 @@ def run(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Step 10: refine the text (shorter, less repetitive, more precise); each "
-                    "changed section is a proposal for the owner.")
+        description="Step 10: tighten the text by small edits (shorter, less repetitive, more "
+                    "precise); the kept edits of each section are one proposal for the owner.")
     parser.add_argument("--estimate", action="store_true",
                         help="list the pages that would be sent and the price; no call, "
                              "nothing written")
