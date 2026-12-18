@@ -242,12 +242,12 @@ def test_about_page_percents_are_plain_numbers_before_the_sign(built_site: Path)
 
 
 def test_about_step_10_is_the_owner_s_item_and_proofreading_opens_with_the_approved_words() -> None:
-    """The owner's wording (2026-12-16), byte for byte, between the placement check and
-    proofreading."""
+    """The owner's wording (2026-12-16, with the changes approved on 2026-12-18), byte for byte,
+    between the placement check and proofreading."""
     steps = SITE["about"]["steps"]
     assert steps[9] == {
         "title": "קיצור הדפים וחידוד הניסוח",
-        "text": "בשלב הזה ה-LLM מקבל דף שלם עם כל הטענות שמאחוריו, ועורך אותו סעיף אחר סעיף. הוא מוחק חזרות, מאחד דיווחים שאומרים כמעט אותו דבר למשפט אחד, ומשאיר מכל טענה את עיקרה. כשיש כמה מחירים לאותו דבר, נשאר רק העדכני, עם התאריך שלו. הקוד בודק שלא נוספו מספר, שם, קישור או הפניה שלא היו בדף, ושכל טענה שהושמטה נרשמה.",
+        "text": "בשלב הזה ה-LLM מקבל דף שלם ומציע בו עריכות קטנות. הוא מוחק חזרות, מאחד דיווחים שאומרים כמעט אותו דבר למשפט אחד, ומשאיר מכל טענה את עיקרה. כשיש כמה מחירים לאותו דבר, נשאר רק העדכני, עם התאריך שלו. הקוד בודק שלא נוספו מספר, שם, קישור או הפניה שלא היו בדף, ושכל טענה שהושמטה נרשמה. כל עריכה נבדקה בידי שלושה קוראים, גם הם LLM, ונכנסה לדף רק אם לא נמצא בה פגם.",
         "numbers": "נערכו {refined_sections} סעיפים, והדפים התקצרו ב-{refined_percent}.",
         "models": ["llm_client.stages.refine.model"],
     }
