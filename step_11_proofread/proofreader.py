@@ -21,32 +21,17 @@ sentences a kept edit touches are pending until the owner decides it; ``applied`
 each edit the owner accepts. When the call gave no usable answer (an API error, a refusal, a
 truncated or unparseable answer) the outcome is ``{model, failed}``: the caller stores nothing
 for the page, so the next pass sends it again.
-
-TIGHTENING (task 124, ``proofread.tighten.enabled``, off by default): the same call also asks
-for tightening edits. The system text is then ``instructions(True)``: ``SYSTEM`` with its one
-sentence that forbids changing what the article says scoped to the language edits
-(``SCOPED``), followed by ``tighten_rules.txt`` and the kinds of ``proofread.tighten.kinds``;
-the schema (``schema(True)``) adds a second list, ``tighten``, of edits of the same form. A job
-then carries a ``tighten.Tightening``, and the outcome the page's tightening proposals
-(``tighten.Tightened``), with the sentences no kept tightening edit touches in the record's
-``tightened``. With the switch off the request and the outcome are what they were. The whole
-text can be printed with either value::
-
-    python -c "from step_11_proofread.proofreader import instructions; print(instructions(True))"
 """
 
 from __future__ import annotations
 
-import copy
 import logging
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import anthropic
 
-from page_engine.fixes.fix import base_page
 from page_engine.fixes.language import (
     LanguageCheck,
     kept_edits,
@@ -58,8 +43,6 @@ from page_engine.fixes.language import (
 from page_engine.model.checks import SENTENCES, sentences
 from page_engine.model.inputs import PageContext
 from page_engine.model.rules import HEBREW_FIXED_SPELLINGS, HEBREW_WRITING_RULES
-from page_engine.model.text import current_text
-from step_11_proofread.tighten import KINDS, TIGHTENED, Tightened, Tightening
 from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 from utils.reconcile import fingerprint
@@ -135,63 +118,29 @@ SCHEMA = {
 
 NO_ANSWER = "no usable answer (the call failed, was refused or was cut off; see the LLM log)"
 
-# With tightening on (task 124): the one sentence of the language part that forbids what
-# tightening does, scoped to the language edits, and the tightening part after it.
-SCOPED = ("Do NOT change what the article says.",
-          "In the language edits, do NOT change what the article says.")
-TIGHTEN_RULES = (Path(__file__).parent / "tighten_rules.txt").read_text(encoding="utf-8")
-
-
-def instructions(tighten: bool) -> str:
-    """The system text of a proofreading request: ``SYSTEM`` as it is, or with tightening on,
-    ``SYSTEM`` with its one sentence scoped (``SCOPED``) and then the tightening part
-    (``tighten_rules.txt`` beside this module, closed by the kinds of ``proofread.tighten.kinds``)."""
-    if not tighten:
-        return SYSTEM
-    kinds = ", ".join(f"`{kind}` ({text})" for kind, text in KINDS.items())
-    return (SYSTEM.replace(*SCOPED) + "\n\n" + TIGHTEN_RULES
-            + f"- kind: one of {kinds};\n- why: one short sentence in English.")
-
-
-def schema(tighten: bool) -> dict[str, Any]:
-    """The answer schema: ``SCHEMA``, or with tightening on, ``SCHEMA`` with a second list
-    ``tighten`` of edits of the same form whose kinds are ``proofread.tighten.kinds``."""
-    if not tighten:
-        return SCHEMA
-    second = copy.deepcopy(SCHEMA["properties"]["edits"])
-    second["items"]["properties"]["kind"]["enum"] = list(KINDS)
-    return {**SCHEMA, "properties": {**SCHEMA["properties"], "tighten": second},
-            "required": ["edits", "tighten"]}
-
 
 def user_message(body: str) -> str:
     return f"<article>\n{body}\n</article>"
 
 
-def prompt_chars(body_chars: int, tighten: bool = False) -> int:
+def prompt_chars(body_chars: int) -> int:
     """Characters of the prompt that proofreads a body of ``body_chars`` characters."""
-    return len(instructions(tighten)) + len(user_message("")) + body_chars
+    return len(SYSTEM) + len(user_message("")) + body_chars
 
 
 @dataclass(frozen=True)
 class ProofreadJob:
     """One page to proofread: the page as its edits are checked on (``check``: its body,
-    points and left-out list, and the rules it is held to, ``rules.frozen``: never edited) and,
-    with tightening on, how its tightening edits are judged (``None``: off)."""
+    points and left-out list, and the rules it is held to, ``rules.frozen``: never edited)."""
 
     page_id: str
     check: LanguageCheck
-    tighten: Tightening | None = None
 
 
-def proofread_job(page: Mapping[str, Any], context: PageContext, plan: Mapping[str, Any],
-                  seen: Collection[str] | None = None) -> ProofreadJob:
-    """The job of a stored page (``language.page_check``: its proofread sentences frozen);
-    ``seen``: with tightening on, the sentences that have been through tightening
-    (``tighten.tightened``; ``None``: off)."""
-    tighten = None if seen is None else Tightening(
-        base_page(current_text(page), context).page, context, plan, seen)
-    return ProofreadJob(context.page_id, page_check(page, context, plan), tighten)
+def proofread_job(page: Mapping[str, Any], context: PageContext,
+                  plan: Mapping[str, Any]) -> ProofreadJob:
+    """The job of a stored page (``language.page_check``: its proofread sentences frozen)."""
+    return ProofreadJob(context.page_id, page_check(page, context, plan))
 
 
 def sentence_split(page: Mapping[str, Any]) -> tuple[list[str], list[str]]:
@@ -207,12 +156,10 @@ def sentence_split(page: Mapping[str, Any]) -> tuple[list[str], list[str]]:
 
 @dataclass(frozen=True)
 class Proofread:
-    """One page's outcome: the edits it proposes and its ``language_edits`` record, and with
-    tightening on, its tightening outcome (``tighten.Tightened``)."""
+    """One page's outcome: the edits it proposes and its ``language_edits`` record."""
 
     proposals: list[dict[str, Any]]
     language_edits: dict[str, Any]
-    tightened: Tightened | None = None
 
     @property
     def failed(self) -> bool:
@@ -232,9 +179,8 @@ class Proofreader:
         """``{page_id: Proofread}`` for every job."""
         if not jobs:
             return {}
-        requests = [BatchRequest(job.page_id, instructions(job.tighten is not None),
-                                 user_message(job.check.body), task=f"proofread:{job.page_id}",
-                                 response_schema=schema(job.tighten is not None))
+        requests = [BatchRequest(job.page_id, SYSTEM, user_message(job.check.body),
+                                 task=f"proofread:{job.page_id}", response_schema=SCHEMA)
                     for job in jobs]
         self.logger.info(f"Proofreading {len(jobs)} pages ({self.llm.model})")
         error = NO_ANSWER
@@ -247,11 +193,8 @@ class Proofreader:
 
     def _outcome(self, job: ProofreadJob, answer: Any, error: str) -> Proofread:
         model = self.llm.model
-        lists = ["edits"] if job.tighten is None else ["edits", "tighten"]
-        if not isinstance(answer, dict) or not all(isinstance(answer.get(name), list)
-                                                   for name in lists):
-            why = error if answer is None else (f"the answer has no {' or '.join(lists)} list: "
-                                                f"{str(answer)[:200]}")
+        if not isinstance(answer, dict) or not isinstance(answer.get("edits"), list):
+            why = error if answer is None else f"the answer has no edits list: {str(answer)[:200]}"
             self.logger.error(f"proofread:{job.page_id}: {why}; nothing is stored and the page "
                               "is sent again on the next pass")
             return Proofread([], {"model": model, "failed": why})
@@ -265,11 +208,4 @@ class Proofreader:
                   SENTENCES: read_sentences(body, [edit.place for edit in kept])}
         self.logger.info(f"proofread:{job.page_id}: {len(kept)} edits proposed, dropped "
                          f"{dict(dropped)}")
-        if job.tighten is None:
-            return Proofread(proposals, record)
-        found = job.tighten.judged(body, [edit.place for edit in kept], answer["tighten"])
-        record[TIGHTENED] = found.read
-        self.logger.info(f"proofread:{job.page_id}: tightening: {len(found.proposals)} sections "
-                         f"proposed ({sum(1 for item in found.proposals if item['problem'])} "
-                         f"cannot be accepted as they are), dropped {dict(found.dropped)}")
-        return Proofread(proposals, record, found)
+        return Proofread(proposals, record)
