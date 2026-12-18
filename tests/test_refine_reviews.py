@@ -4,7 +4,8 @@ file of the kind ``refine`` (its shape, a suggestion's ``left_out`` with its ``w
 page with each section checked and drawn and its reviews' versions drawn over the model's, and
 the decisions: accept, reject, undo, accept a reviewer's version and accept the sound ones; a
 problem stored at the run is not what the page shows or what an accept checks (task 123).
-Synthetic pages (``tests.refine_support``); no model."""
+The sections are stored in the OLDER form (one whole-section edit each, as the rewrite form of
+step 10 stored them before task 125). Synthetic pages (``tests.refine_support``); no model."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from page_engine.fixes.refine import units
 from page_engine.fixes.reviews_file import fix_of, read_reviews, shape_problems
 from page_engine.runs.reviews_check import check, counts
 from tests.pages_fixtures import IDS
-from tests.refine_support import RefineWorkspace, repeated, section, told
+from tests.refine_support import RefineWorkspace, repeated, told
 from utils.json_io import write_json_file
 
 A, B, C = IDS[0], IDS[4], IDS[8]
@@ -26,7 +27,7 @@ FIRST, SECOND = "agencies:R1.1", "agencies:R1.2"
 
 class Setup:
     """The Outline over a workspace where step 10 proposed two sections of agencies that each
-    drop claim 8 (the model forgot to leave it out)."""
+    drop claim 8 (the model forgot to leave it out, and the run warned of it)."""
 
     def __init__(self, root: Path) -> None:
         self.ws = ws = RefineWorkspace(root)
@@ -34,9 +35,9 @@ class Setup:
         self.s1, self.s2 = parts[1].text, parts[2].text
         new1 = self.s1.replace(repeated(C), "").strip()
         new2 = self.s2.replace(told(C), "").strip()
-        ws.refine(lambda page_id, given: {
-            "sections": [section(1, new1), section(2, new2)] if page_id == "agencies" else [],
-            "left_out": []})
+        ws.store_older({1: new1, 2: new2}, warnings=[
+            f"{C} has no mark once every refined section is applied, and the model does not "
+            "leave it out."])
         self.reviews = root / "refine_reviews.json"
         self.client = ws.outline_client(self.reviews)
 

@@ -1,9 +1,11 @@
 """The owner's decisions on refined sections (task 120), by the one store (``FixStore`` with
-``REFINED_SECTIONS``) on the synthetic wiki: the claims left out resolved in both orders of
-accepting two sections, "accept section N first", an accept of several in an order that works,
-the undo, a reviewer's version, a reject, a sentence split in two that step 8's cap on
-statements per point would refuse (task 123), and how the other steps live with them (step 8 and 9
-drop them, step 11 waits for them and reads what they wrote)."""
+``REFINED_SECTIONS``) on the synthetic wiki, on sections stored in the OLDER form (one
+whole-section edit each, as the rewrite form of step 10 stored them before task 125, and as the
+real data still holds them): the claims left out resolved in both orders of accepting two
+sections, "accept section N first", an accept of several in an order that works, the undo, a
+reviewer's version, a reject, a sentence split in two that step 8's cap on statements per point
+would refuse (task 123), and how the other steps live with them (step 8 and 9 drop them, step 11
+waits for them and reads what they wrote, of either form)."""
 
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ from page_engine.runs.fix_store import FixRefused, page_digest
 from step_11_proofread.proofreader import sentence_split
 from step_11_proofread.run import run as proofread
 from tests.pages_fixtures import IDS, FakeProofreader
-from tests.refine_support import RefineWorkspace, left, repeated, section, told
+from tests.refine_support import RefineWorkspace, edit, edits_on, left, repeated, told
 from utils.reconcile import fingerprint
 
 A, B, C = IDS[0], IDS[4], IDS[8]  # the claims of agencies (see refine_support)
@@ -48,12 +50,7 @@ def texts(ws: RefineWorkspace) -> tuple[str, str]:
 
 def refine_agencies(ws: RefineWorkspace, s1: str, s2: str,
                     left_out: list[dict[str, str]]) -> None:
-    def answer(page_id: str, given: dict[int, str]) -> dict[str, Any]:
-        if page_id != "agencies":
-            return {"sections": [], "left_out": []}
-        return {"sections": [section(1, s1), section(2, s2)], "left_out": left_out}
-
-    ws.refine(answer)
+    ws.store_older({1: s1, 2: s2}, left_out)
 
 
 def both_drop_c(ws: RefineWorkspace) -> None:
@@ -133,7 +130,6 @@ def test_a_reviewers_version_is_accepted_with_its_own_left_out(ws: RefineWorkspa
     refine_agencies(ws, s1.replace(repeated(C), "").strip(), s2.replace(told(C), "").strip(), [])
     first, second = ws.proposals()
     assert first["problem"] == second["problem"] == ""  # each alone keeps a mark of claim 8
-    assert any(warning.startswith(C) for warning in first["warnings"])
     store = ws.store()
     assert store.accept("agencies", [second["id"]])["accepted"] == [second["id"]]
     assert C in store.accept("agencies", [first["id"]])["refused"][first["id"]]
@@ -160,8 +156,7 @@ def test_a_sentence_split_in_two_is_no_new_telling_of_its_point(ws: RefineWorksp
     whole = f"הטענה {A} מספרת על הניסיון הראשון.[^{A}]"
     split = s1.replace(whole, f"הטענה {A} מספרת על הניסיון.[^{A}] הוא היה הראשון.[^{A}]")
     other = s1.replace(whole, f"הטענה {A} מספרת על ניסיון.[^{A}] זה היה הראשון.[^{A}]")
-    ws.refine(lambda page_id, given: {
-        "sections": [section(1, split)] if page_id == "agencies" else [], "left_out": []})
+    ws.store_older({1: split})
     [proposal] = ws.proposals()
     assert proposal["problem"] == ""
     corpus = Corpus.load(ws.sources, ws.plan_path, ws.assignments_path)
@@ -200,18 +195,25 @@ def test_step_11_waits_for_refined_sections_and_reads_what_they_wrote(
     proofread(**kwargs, llm=proofreader)
     assert sentence_split(ws.page())[1] == []  # every sentence proofread
     shorter = f"בקצרה: הטענה {A} מספרת על הניסיון.[^{A}]"
-    s1, _ = texts(ws)
-
-    def answer(page_id: str, given: dict[int, str]) -> dict[str, Any]:
-        new = s1.replace(told(A), shorter).replace(repeated(C), "").strip()
-        return {"sections": [section(1, new)], "left_out": []}
-
-    ws.refine(answer, only=["agencies"])
+    ws.refine(edits_on("agencies", edit(told(A), shorter),
+                       edit(repeated(C), "", "repeats", "said in section 2")))
     assert ws.store().accept("agencies")["accepted"] == ["agencies:R2.1"]
     # step 11's own split: the sentence the refined section wrote was never proofread
     assert sentence_split(ws.page())[1] == [shorter]
     assert fingerprint(shorter) not in ws.page()["language_edits"]["sentences"]
     # and step 10 does not send the page again for the sentence it wrote itself
+    assert ws.estimate()["estimate"] == []
+
+
+def test_the_sentences_an_older_section_wrote_count_as_read(ws: RefineWorkspace) -> None:
+    """A section of the older form, accepted, wrote sentences step 10 never read: they count
+    as read, from its new text, so the page is not due for them."""
+    ws.refine()
+    s1, _ = texts(ws)
+    written = [f"משפט {word} על הנושא.[^{A}]" for word in ("חדש", "אחר", "נוסף")]
+    ws.store_older({1: s1.replace(told(A), " ".join(written))})
+    assert ws.store().accept("agencies")["accepted"] == ["agencies:R2.1"]
+    assert all(sentence in ws.page()["body_md"] for sentence in written)
     assert ws.estimate()["estimate"] == []
 
 
