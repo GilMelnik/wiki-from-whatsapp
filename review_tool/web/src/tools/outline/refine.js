@@ -66,7 +66,7 @@ export const REFINE_KIND = {
   waitingSection: "Sections to decide",
   waitingTitle: "Pages whose refined sections wait for a decision",
   overview:
-    "Step 10 shortens each section of a page by about a sixth. Each section it changed is one proposal: the whole section, the words it takes out struck through in red where they stand and the words it puts in green where they go. Nothing reaches a page until you accept a section; each one is checked again on the page as it stands.",
+    "Step 10 proposes small edits that make a page shorter and less repetitive. The edits of one section are one proposal: the whole section, the words it takes out struck through in red where they stand and the words it puts in green where they go. Nothing reaches a page until you accept a section; each one is checked again on the page as it stands.",
   openLabel: "Open the first page with sections to decide",
   plainNote: "Grey text is a paragraph of the section that the step leaves as it is. A line at the side marks each paragraph it changes; the line above the text names the section.",
   stored: { page: "refinePage", item: "refineSection", doneOpen: "refineDoneOpen" },
