@@ -41,7 +41,7 @@ from tests.site_fixtures import (
 from utils.config import section
 
 ABOUT = section("site")["about"]
-STEP_10 = next(step for step in ABOUT["steps"] if "{refined_sections}" in step.get("numbers", ""))
+STEP_10 = next(step for step in ABOUT["steps"] if "{refine_suggestions}" in step.get("numbers", ""))
 EDITS = [{"old": "א", "new": "ב", "kind": "word", "why": "w"}] * 2
 
 
@@ -103,9 +103,11 @@ def test_every_placeholder_is_counted_from_its_file(tmp_path: Path) -> None:
         "fixes_proposed": 3,  # also the one dropped when its page was asked again
         "fixes_accepted": 1,
         "proofread_changes": 2,
-        "refined_sections": 1,  # the rejected and the proposed sections do not count
+        "refine_suggestions": 5,  # what the one tightening ask returned
+        "refine_applied": 1,  # the edits of the rejected and the proposed sections do not count
         "refined_words": 3,
         "refined_from_words": 5,  # the two pages' one word each, and the three taken out
+        "refined_page_fractions": 0.75,  # one page lost three of its four words, the other none
     }
 
 
@@ -119,11 +121,12 @@ def test_numbers_get_a_thousands_separator(tmp_path: Path) -> None:
 def test_ratios_are_averages_with_one_decimal_and_percents_with_one_below_ten() -> None:
     numbers = ProcessNumbers(PipelineFiles(), strict=True).with_counts(
         messages=12_200, conversations=1000, kept_conversations=780, claims=4992, withheld_claims=140,
-        plan_claims=7802, plan_prompt_claims=6343, placed_claims=4992, refined_words=140, refined_from_words=2000)
+        plan_claims=7802, plan_prompt_claims=6343, placed_claims=4992, refined_words=140, refined_from_words=2000,
+        refine_applied=1282, refine_suggestions=1822, refined_page_fractions=4.62, pages=70)
     sentence = ("{messages_per_conversation} {kept_percent}% {claims_per_conversation} {withheld_percent}% "
-                "{plan_prompt_percent}% {placed_percent}% {refined_percent}")
-    # step 10's sentence has no sign after its percent: the number carries it
-    assert numbers.sentence(sentence) == "12.2 78% 6.4 2.8% 81% 100% 7.0%"
+                "{plan_prompt_percent}% {placed_percent}% {refine_applied_percent}% {refined_percent}% "
+                "{refined_page_percent}%")
+    assert numbers.sentence(sentence) == "12.2 78% 6.4 2.8% 81% 100% 70% 7.0% 6.6%"
     assert set(placeholders(sentence)) == set(RATIOS)
 
 
@@ -210,8 +213,10 @@ def test_every_numbers_sentence_of_config_uses_known_placeholders() -> None:
     used = [name for step in ABOUT["steps"] if "numbers" in step for name in placeholders(step["numbers"])]
     assert used and set(used) <= known
     # every count the owner asked for is on the page; the fixes' counts (task 98) wait for the
-    # owner's wording of their sentence; step 10's words are only the parts of its percent
-    assert known - {"fixes_proposed", "fixes_accepted", "refined_words", "refined_from_words"} <= set(used)
+    # owner's wording of their sentence; step 10's words and page fractions are only the parts
+    # of its percents
+    assert known - {"fixes_proposed", "fixes_accepted", "refined_words", "refined_from_words",
+                    "refined_page_fractions"} <= set(used)
 
 
 def test_the_build_fills_every_sentence_and_stops_on_a_missing_file(tmp_path: Path) -> None:
@@ -225,7 +230,9 @@ def test_the_build_fills_every_sentence_and_stops_on_a_missing_file(tmp_path: Pa
     assert len(lines) == sum(len(_paragraphs(step["numbers"])) for step in ABOUT["steps"])
     assert not any("{" in line for line in lines)
     assert lines == _number_paragraphs(twin)  # the markdown twin carries the same numbers
-    assert STEP_10["numbers"].format(refined_sections=1, refined_percent="75%") in lines  # three taken out of one word + 3
+    # one of the five returned edits was applied; it took three words out of the one page's four
+    assert STEP_10["numbers"].format(refine_suggestions=5, refine_applied=1, refine_applied_percent=20,
+                                     refined_page_percent=75, refined_percent=75) in lines
 
     broken = tmp_path / "broken"
     files = write_count_inputs(broken / "counted")
@@ -253,14 +260,19 @@ def _with_refined(files: PipelineFiles, proposals: list[dict[str, Any]]) -> Pipe
 
 
 @pytest.mark.parametrize("statuses, filled", [
-    (("accepted", "rejected", "proposed"), {"refined_sections": "1", "refined_percent": "60%"}),  # 3 of 2 + 3
-    (("accepted", "accepted", "rejected"), {"refined_sections": "2", "refined_percent": "75%"}),  # 6 of 2 + 6
+    # 1 of 5 edits; 3 words of 2 + 3; the pages lost 3 of 4 and none of 1: 37.5% on average
+    (("accepted", "rejected", "proposed"), {"refine_applied": 1, "refine_applied_percent": 20,
+                                            "refined_percent": 60, "refined_page_percent": 38}),
+    # 2 of 5 edits; 6 words of 2 + 6; the pages lost 6 of 7 and none of 1
+    (("accepted", "accepted", "rejected"), {"refine_applied": 2, "refine_applied_percent": 40,
+                                            "refined_percent": 75, "refined_page_percent": 43}),
 ])
-def test_step_10_counts_the_accepted_refined_sections_and_the_words_they_took_out(
-        tmp_path: Path, statuses: tuple[str, ...], filled: dict[str, str]) -> None:
+def test_step_10_counts_the_returned_and_the_applied_edits_and_the_words_they_took_out(
+        tmp_path: Path, statuses: tuple[str, ...], filled: dict[str, int]) -> None:
     files, _ = _files(tmp_path)
     _with_refined(files, [refined_section(status) for status in statuses])
-    assert ProcessNumbers(files, strict=True).sentence(STEP_10["numbers"]) == STEP_10["numbers"].format(**filled)
+    assert ProcessNumbers(files, strict=True).sentence(STEP_10["numbers"]) == STEP_10["numbers"].format(
+        refine_suggestions=5, **filled)
 
 
 def test_step_10_s_percent_is_net_and_small_percents_keep_a_decimal(tmp_path: Path) -> None:
@@ -272,8 +284,8 @@ def test_step_10_s_percent_is_net_and_small_percents_keep_a_decimal(tmp_path: Pa
     files = dataclasses.replace(files, pages=_write(tmp_path / "long.json", {"pages": {
         "agencies": make_page(make_site_plan(), "agencies", " ".join(["מילה"] * 19) + "\n")}, "metadata": {}}))
     counts = PipelineCounts(files)
-    assert (counts.refined_sections(), counts.refined_words(), counts.refined_from_words()) == (3, 1, 20)
-    assert ProcessNumbers(files, strict=True).sentence("{refined_percent}") == "5.0%"
+    assert (counts.refine_applied(), counts.refined_words(), counts.refined_from_words()) == (3, 1, 20)
+    assert ProcessNumbers(files, strict=True).sentence("{refined_percent}") == "5.0"
 
 
 @pytest.mark.parametrize("strict", [True, False])
@@ -290,7 +302,7 @@ def test_with_no_accepted_refined_section_step_10_s_sentence_is_left_out_and_not
         assert numbers.sentence(STEP_10["numbers"]) is None
         assert numbers.sentence("{refined_percent}") is None
         body = about_body(numbers.with_counts(entity_tags=3))
-    assert "{refined_sections} is left out: no refined section of step 10 was accepted" in caplog.text
+    assert "{refine_suggestions} is left out: no refined section of step 10 was accepted" in caplog.text
     assert not any(record.levelno >= logging.WARNING for record in caplog.records)
     assert STEP_10["title"] in body and STEP_10["numbers"].split("{", 1)[0] not in body
     assert len(_number_paragraphs(body)) == sum(len(_paragraphs(step["numbers"])) for step in ABOUT["steps"]) - 1

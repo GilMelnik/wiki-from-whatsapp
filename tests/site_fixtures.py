@@ -162,8 +162,8 @@ def write_count_inputs(root: Path) -> PipelineFiles:
     messages (one without text), two classified conversations (one kept), two assignments (one
     placed), a placement record of three findings (two usable, one with a problem), a move log
     of two moves (one undone), a fixes file (two asks that proposed three fixes, one of them
-    accepted and one dropped when its page was asked again; three refined sections, one
-    accepted, ``REFINED``) and a step 11 record; the plan, pages, conversations and claims are
+    accepted and one dropped when its page was asked again; a tightening ask that returned
+    five edits and three refined sections, one accepted, ``REFINED``) and a step 11 record; the plan, pages, conversations and claims are
     the build's own."""
     export = [{"id": f"m{n}", "date": "15/01/2023", "time": "09:30", "sender": "s", "text": text}
               for n, text in enumerate(("שלום", "", "מה נשמע"))]
@@ -178,7 +178,7 @@ def write_count_inputs(root: Path) -> PipelineFiles:
     fixes = {"pages": {"agencies": {"asks": [{"ask": 1, "fixes": 2}, {"ask": 2, "fixes": 1}],
                                     "fixes": [{"id": "agencies:1.1", "status": "accepted"},
                                               {"id": "agencies:2.1", "status": "proposed"}],
-                                    "refine": {"asks": [], "proposals": REFINED}}},
+                                    "refine": {"asks": [{"ask": 1, "returned": 5, "kept": 3}], "proposals": REFINED}}},
              "accepts": []}
     files = PipelineFiles(export=root / "chat_export.json", classified=root / "classified.json",
                           assignments=root / "assignments.json", placement=root / "placement.json",

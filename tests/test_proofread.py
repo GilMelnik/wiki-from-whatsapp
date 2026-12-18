@@ -165,7 +165,7 @@ def test_the_stage_sends_only_what_opus_and_fable_accept(model: str, tmp_path: P
     llm = LLMClient.for_stage(PROOFREAD_CONFIG["stage"], cache_dir=tmp_path,
                               max_tokens=PROOFREAD_CONFIG["max_output_tokens"])
     params = llm._provider._message_params(SYSTEM, user_message("גוף"), SCHEMA)
-    assert params["model"] == model and params["max_tokens"] == 64000
+    assert params["model"] == model and params["max_tokens"] == 128000
     assert params["output_config"] == {"effort": "high",
                                        "format": {"type": "json_schema", "schema": SCHEMA}}
     assert not {"temperature", "top_p", "top_k", "thinking"} & set(params)

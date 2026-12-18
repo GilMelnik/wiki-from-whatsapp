@@ -30,12 +30,17 @@ The counts:
 - ``proofread_changes``: the language edits the owner accepted (step 11 proposes them, task
   106), summed over the pages, each since its last step-11 pass (``language_edits.applied``);
   the pass's record must exist, else proofreading never ran;
-- ``refined_sections``: the refined sections the owner accepted (step 10's proposals of kind
-  ``refine`` in the fixes file with status ``accepted``; no file: none); ``refined_words``: the
-  words those sections took out, net (per section: the words of its text before, less those of
-  its new text, as ``prose_words`` counts them); ``refined_from_words``: the words all pages had
-  before, i.e. the words of every page now plus ``refined_words``. With no accepted section
-  there is nothing to show (``NothingToShow``);
+- step 10's tightening, from the fixes file (``PAGE_FIXES_PATH``; no file: nothing):
+  ``refine_suggestions``: the edits the model returned, summed over the asks of the pages'
+  ``refine`` side (an ask's ``returned``; an ask filed by hand returned none);
+  ``refine_applied``: the edits of the refined sections that were accepted (the proposals of
+  kind ``refine`` with status ``accepted``, in the version that was accepted);
+  ``refined_words``: the words those edits took out, net (per edit: the words of its old text
+  less those of its new text, as ``prose_words`` counts them); ``refined_from_words``: the
+  words all pages had before, i.e. the words of every page now plus ``refined_words``;
+  ``refined_page_fractions``: the part of its words each page lost, summed over the pages (a
+  page without an accepted section lost none). With no accepted section there is nothing to
+  show (``NothingToShow``);
 - ``entity_tags``: the tag pages of named things; not in a file: step 12 counts them while it
   builds (``ProcessNumbers.with_counts``).
 
@@ -45,12 +50,12 @@ The ratios (``RATIOS``), made from two of the counts above:
   (claims / kept_conversations): averages;
 - ``kept_percent`` (kept_conversations / conversations), ``withheld_percent`` (withheld_claims
   / claims), ``plan_prompt_percent`` (plan_prompt_claims / plan_claims), ``placed_percent``
-  (placed_claims / claims): percents. The sentence carries the percent sign after the placeholder (``{kept_percent}%``);
-  only the number is filled, as plain text, so the sign stands to its right on the
-  right-to-left page;
-- ``refined_percent`` (refined_words / refined_from_words): by how much the pages became
-  shorter through the refined sections; a percent whose filled text carries the sign itself
-  (``Ratio.sign``), because step 10's sentence has none.
+  (placed_claims / claims), ``refine_applied_percent`` (refine_applied / refine_suggestions),
+  ``refined_percent`` (refined_words / refined_from_words: by how much the whole wiki became
+  shorter) and ``refined_page_percent`` (refined_page_fractions / pages: by how much a page
+  became shorter on average): percents. The sentence carries the percent sign after the
+  placeholder (``{kept_percent}%``); only the number is filled, as plain text, so the sign
+  stands to its right on the right-to-left page.
 
 A ratio whose part cannot be counted, or whose denominator is 0, is a missing number.
 
@@ -123,13 +128,11 @@ class NothingToShow(LookupError):
 
 @dataclass(frozen=True)
 class Ratio:
-    """``numerator / denominator`` of two counts, times 100 when ``percent``; ``sign`` follows
-    the formatted number (for a sentence that does not carry the sign itself)."""
+    """``numerator / denominator`` of two counts, times 100 when ``percent``."""
 
     numerator: str
     denominator: str
     percent: bool
-    sign: str = ""
 
     def value(self, numerator: float, denominator: float) -> float:
         if not denominator:
@@ -141,7 +144,7 @@ class Ratio:
         if not self.percent:
             return ABOUT_CONFIG["average_format"].format(value)
         small = value < ABOUT_CONFIG["small_percent_below"]
-        return ABOUT_CONFIG["small_percent_format" if small else "percent_format"].format(value) + self.sign
+        return ABOUT_CONFIG["small_percent_format" if small else "percent_format"].format(value)
 
 
 RATIOS = {
@@ -151,7 +154,9 @@ RATIOS = {
     "withheld_percent": Ratio("withheld_claims", "claims", percent=True),
     "plan_prompt_percent": Ratio("plan_prompt_claims", "plan_claims", percent=True),
     "placed_percent": Ratio("placed_claims", "claims", percent=True),
-    "refined_percent": Ratio("refined_words", "refined_from_words", percent=True, sign="%"),
+    "refine_applied_percent": Ratio("refine_applied", "refine_suggestions", percent=True),
+    "refined_percent": Ratio("refined_words", "refined_from_words", percent=True),
+    "refined_page_percent": Ratio("refined_page_fractions", "pages", percent=True),
 }
 
 
@@ -256,24 +261,42 @@ class PipelineCounts:
     def fixes_accepted(self) -> int:
         return summary(read_fixes(self.files.fixes))["accepted"]
 
-    def _refined(self) -> list[dict[str, Any]]:
-        """The refined sections the owner accepted; ``NothingToShow`` when there is none."""
+    def _refined(self) -> dict[str, list[dict[str, str]]]:
+        """``{page id: the edits of its accepted refined sections}`` (pages with one only);
+        ``NothingToShow`` when no refined section was accepted."""
         fixes = read_fixes(self.files.fixes)
-        accepted = [proposal for page_id in fixes["pages"] for proposal in side_proposals(fixes, page_id, REFINE)
-                    if proposal["status"] == ACCEPTED]
-        if not accepted:
+        edits = {page_id: [edit for proposal in side_proposals(fixes, page_id, REFINE)
+                           if proposal["status"] == ACCEPTED for edit in proposal["edits"]]
+                 for page_id in fixes["pages"]}
+        if not any(edits.values()):
             raise NothingToShow(f"no refined section of step 10 was accepted ({self.files.fixes})")
-        return accepted
+        return {page_id: found for page_id, found in edits.items() if found}
 
-    def refined_sections(self) -> int:
-        return len(self._refined())
+    def _refined_page_words(self) -> dict[str, int]:
+        """``{page id: the words its accepted edits took out, net}``."""
+        return {page_id: sum(prose_words(edit["old"]) - prose_words(edit["new"]) for edit in edits)
+                for page_id, edits in self._refined().items()}
+
+    def refine_suggestions(self) -> int:
+        self._refined()
+        fixes = read_fixes(self.files.fixes)
+        return sum(ask.get("returned", 0) for page in fixes["pages"].values()
+                   for ask in page.get(REFINE, {}).get("asks", []))
+
+    def refine_applied(self) -> int:
+        return sum(len(edits) for edits in self._refined().values())
 
     def refined_words(self) -> int:
-        return sum(prose_words(edit["old"]) - prose_words(edit["new"])
-                   for proposal in self._refined() for edit in proposal["edits"])
+        return sum(self._refined_page_words().values())
 
     def refined_from_words(self) -> int:
         return sum(prose_words(page["body_md"]) for page in self._pages().values()) + self.refined_words()
+
+    def refined_page_fractions(self) -> float:
+        taken = self._refined_page_words()
+        words = {page_id: prose_words(page["body_md"]) for page_id, page in self._pages().items()}
+        return sum(taken[page_id] / (words[page_id] + taken[page_id])
+                   for page_id in words if taken.get(page_id) and words[page_id] + taken[page_id])
 
     def proofread_changes(self) -> int:
         if not self.files.proofread.is_file():
@@ -282,7 +305,7 @@ class PipelineCounts:
         return sum(len((page.get("language_edits") or {}).get("applied") or [])
                    for page in self._pages().values())
 
-    def counters(self) -> dict[str, Callable[[], int]]:
+    def counters(self) -> dict[str, Callable[[], float]]:
         """``{placeholder: count}`` for every placeholder read from a file."""
         return {
             "messages": self.messages,
@@ -302,9 +325,11 @@ class PipelineCounts:
             "fixes_proposed": self.fixes_proposed,
             "fixes_accepted": self.fixes_accepted,
             "proofread_changes": self.proofread_changes,
-            "refined_sections": self.refined_sections,
+            "refine_suggestions": self.refine_suggestions,
+            "refine_applied": self.refine_applied,
             "refined_words": self.refined_words,
             "refined_from_words": self.refined_from_words,
+            "refined_page_fractions": self.refined_page_fractions,
         }
 
 

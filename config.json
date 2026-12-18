@@ -424,7 +424,7 @@
   "proofread": {
     "enabled": true,
     "stage": "proofread",
-    "max_output_tokens": 64000,
+    "max_output_tokens": 128000,
     "mistake_kinds": ["grammar", "other"],
     "number_prefixes": ["ב", "ל", "מ", "ו", "ה", "ש", "כ"],
     "number_words": {
@@ -776,7 +776,7 @@
           {
             "title": "קיצור הדפים וחידוד הניסוח",
             "text": "בשלב הזה ה-LLM מקבל דף שלם ומציע בו עריכות קטנות. הוא מוחק חזרות, מאחד דיווחים שאומרים כמעט אותו דבר למשפט אחד, ומשאיר מכל טענה את עיקרה. כשיש כמה מחירים לאותו דבר, נשאר רק העדכני, עם התאריך שלו. הקוד בודק שלא נוספו מספר, שם, קישור או הפניה שלא היו בדף, ושכל טענה שהושמטה נרשמה. כל עריכה נבדקה בידי שלושה קוראים, גם הם LLM, ונכנסה לדף רק אם לא נמצא בה פגם.",
-            "numbers": "נערכו {refined_sections} סעיפים, והדפים התקצרו ב-{refined_percent}.",
+            "numbers": "הוצעו {refine_suggestions} עריכות, ומהן התקבלו {refine_applied} ({refine_applied_percent}%). דף התקצר בממוצע ב-{refined_page_percent}%, והוויקי כולו התקצר ב-{refined_percent}%.",
             "models": [
               "llm_client.stages.refine.model"
             ]
