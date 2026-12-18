@@ -1,14 +1,18 @@
-"""The refining call: one request per page, the article given and returned section by section.
+"""Step 10's call (task 125): one request per page, the article TIGHTENED BY SMALL EDITS.
 
-The system text is the writer's rules (``page_engine.model.rules.SYSTEM_RULES``) followed by the
-step's instructions, ``refine_rules.txt`` beside this module, byte for byte as the owner approved
-them (2026-12-16; its final line break left out, as in the tests they were approved on). The
-user text, as in the orchestrator's tests: the link catalogue (its own cache breakpoint, shared
-by every page of a batch), the page's brief (``page_block``), the article as numbered sections
-(``article_block``: section 0 is the opening; ``page_engine.fixes.refine.units``), its size in
-words now and the target (``length_block``: ``refine.target_share`` of it, to the nearest 50),
-the claims of every record of the page (``claims_block``) and the closing line. The answer
-(``SCHEMA``) is ``{sections: [{section, note, body}], left_out: [{claim, reason, why}]}``.
+The system text (``SYSTEM``) is the head in ``system_head.txt`` beside this module (its two
+places filled with the wiki's two rules for its Hebrew, ``page_engine.model.rules.
+HEBREW_WRITING_RULES`` and ``HEBREW_FIXED_SPELLINGS``; its final line break left out), a blank
+line, the rules in ``tighten_rules.txt`` beside it, and two closing lines: the kinds of
+``refine.kinds`` with their texts, and the ``why``. Both files are the owner's approved wording
+(2026-12-18), byte for byte. The whole text is printed by
+
+    python -c "from step_10_refine.refiner import SYSTEM; print(SYSTEM)"
+
+The user text is the article alone, ``<article>\\n{body}\\n</article>``: the page's body after
+what needs no model (``fix.base_page``), the body the edits are judged on
+(``step_10_refine.tighten``). The call gets no claims, no link catalogue and no length. The
+answer (``SCHEMA``) is ``{edits: [{old, new, kind, why}]}``, ``kind`` one of ``refine.kinds``.
 
 ``Refiner.run`` asks for the pages of one run with the ``refine`` stage client: one batch when
 ``batch`` and the provider has a batch API (half price; resumable: a run that died picks its
@@ -27,80 +31,58 @@ from typing import Any
 
 import anthropic
 
-from page_engine.fixes.refine import Unit
+from page_engine.fixes.language import EDIT_KEYS
 from page_engine.model.checks import prose_words
 from page_engine.model.inputs import PageContext
-from page_engine.model.points import REASONS
 from page_engine.model.rules import (
-    SYSTEM_RULES,
+    HEBREW_FIXED_SPELLINGS,
+    HEBREW_WRITING_RULES,
     TEXT,
-    catalogue_segment,
-    claims_block,
     object_schema,
-    page_block,
 )
 from utils.config import section
-from utils.llm_client import BatchRequest, CacheSegment, LLMClient, _flatten
+from utils.llm_client import BatchRequest, LLMClient
 from utils.llm_client.ask import ask_json
 
 REFINE_CONFIG = section("refine")
-RULES = (Path(__file__).parent / "refine_rules.txt").read_text(encoding="utf-8").rstrip("\n")
-SYSTEM = SYSTEM_RULES + RULES
-SCHEMA = object_schema({
-    "sections": {"type": "array", "items": object_schema(
-        {"section": {"type": "integer"}, "note": TEXT, "body": TEXT})},
-    "left_out": {"type": "array", "items": object_schema(
-        {"claim": TEXT, "reason": {"type": "string", "enum": list(REASONS)}, "why": TEXT})},
-})
-CLOSING = "Return the refined sections."
-OPENING = "(the opening paragraph)"
+KINDS: Mapping[str, str] = REFINE_CONFIG["kinds"]
+_HERE = Path(__file__).parent
+HEAD = (_HERE / "system_head.txt").read_text(encoding="utf-8").rstrip("\n").format(
+    HEBREW_WRITING_RULES=HEBREW_WRITING_RULES, HEBREW_FIXED_SPELLINGS=HEBREW_FIXED_SPELLINGS)
+RULES = (_HERE / "tighten_rules.txt").read_text(encoding="utf-8")
+SYSTEM = (HEAD + "\n\n" + RULES
+          + "- kind: one of " + ", ".join(f"`{kind}` ({text})" for kind, text in KINDS.items())
+          + ";\n- why: one short sentence in English.")
+SCHEMA = object_schema({"edits": {"type": "array", "items": object_schema({
+    key: {"type": "string", "enum": list(KINDS)} if key == "kind" else TEXT
+    for key in EDIT_KEYS})}})
 CALL_ERRORS = (anthropic.APIError, RuntimeError, ValueError, OSError)
 
 
-def article_block(parts: Sequence[Unit]) -> str:
-    """The article as numbered sections (section 0: the opening paragraph)."""
-    lines = ["<current_article>"]
-    for unit in parts:
-        lines += [f'<section number="{unit.number}" heading="{unit.heading or OPENING}">',
-                  unit.text, "</section>"]
-    return "\n".join([*lines, "</current_article>"])
-
-
-def target_words(now: int) -> int:
-    """The size to aim at for an article of ``now`` words."""
-    return round(now * REFINE_CONFIG["target_share"] / 50) * 50
-
-
-def length_block(now: int) -> str:
-    return f"<length>{now} words now; target: about {target_words(now)} words</length>"
+def user_message(body: str) -> str:
+    return f"<article>\n{body}\n</article>"
 
 
 @dataclass(frozen=True)
 class RefineJob:
-    """One page to refine: its context and its body as the request shows it (after what
-    needs no model, ``fix.base_page``) cut into its sections."""
+    """One page to tighten: its context and its body as the request shows it (after what
+    needs no model, ``fix.base_page``)."""
 
     page_id: str
     context: PageContext
     body: str
-    parts: list[Unit]
 
     @property
     def words(self) -> int:
         return prose_words(self.body)
 
     def request(self) -> BatchRequest:
-        tail = "\n\n".join([page_block(self.context), article_block(self.parts),
-                            length_block(self.words), claims_block(self.context.records),
-                            CLOSING])
-        return BatchRequest(self.page_id, SYSTEM,
-                            [catalogue_segment(self.context), CacheSegment(tail)],
+        return BatchRequest(self.page_id, SYSTEM, user_message(self.body),
                             task=f"refine:{self.page_id}", response_schema=SCHEMA)
 
     def prompt_chars(self) -> int:
         """Characters of the request (system and user text)."""
-        request = self.request()
-        return len(request.system) + len(_flatten(request.user))
+        return len(SYSTEM) + len(user_message(self.body))
 
 
 @dataclass(frozen=True)
@@ -114,12 +96,11 @@ class Asked:
 
 def usable(answer: Any) -> bool:
     """Whether an answer has the shape the schema asks for at its top."""
-    return (isinstance(answer, dict) and isinstance(answer.get("sections"), list)
-            and isinstance(answer.get("left_out"), list))
+    return isinstance(answer, dict) and isinstance(answer.get("edits"), list)
 
 
 class Refiner:
-    """Asks for the refined sections of the pages of one run (see the module docstring)."""
+    """Asks for the tightening edits of the pages of one run (see the module docstring)."""
 
     def __init__(self, llm: LLMClient, logger: logging.Logger, *, batch: bool) -> None:
         self.llm = llm
@@ -131,7 +112,7 @@ class Refiner:
         if not jobs:
             return {}
         requests = [job.request() for job in jobs]
-        self.logger.info(f"Refining {len(jobs)} pages ({self.llm.model}, "
+        self.logger.info(f"Tightening {len(jobs)} pages ({self.llm.model}, "
                          f"{'one batch' if self.batch else 'one call per page'})")
         if self.batch:
             before = len(self.llm.usage)
@@ -139,7 +120,7 @@ class Refiner:
                 answers = ask_json(self.llm, requests, batch=True, logger=self.logger,
                                    resumable=True)
             except CALL_ERRORS as exc:
-                self.logger.error(f"The refining batch did not finish ({exc!r}); nothing is "
+                self.logger.error(f"The tightening batch did not finish ({exc!r}); nothing is "
                                   "stored and its pages are sent again next time (a batch "
                                   "already submitted is picked up)")
                 return {job.page_id: Asked(None, error=repr(exc)) for job in jobs}

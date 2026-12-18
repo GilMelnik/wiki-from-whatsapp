@@ -4,10 +4,13 @@ run (``step_10_refine``).
 
 The page is read as numbered SECTIONS (``units``): section 0 is the text before the first
 ``##`` heading (the opening paragraph), then one per ``##`` heading, its text without the
-heading line. A refined section is stored as a fix (``fixes_file``: ``kind`` ``refine``): its one
-edit is the section's text as it stood → its new text, ``joins`` and ``points`` are empty, and
-``left_out`` holds the model's entries for the main claims whose marks stood in it (the model's
-list is for the whole page, ``{claim, reason, why}``).
+heading line. A refined section is stored as a fix (``fixes_file``: ``kind`` ``refine``) with
+``joins`` and ``points`` empty, in one of two forms: since task 125 its edits are the kept
+tightening edits of the section (``step_10_refine.tighten``) and ``left_out`` the main claims
+they take the last mark of, worked out by code; a section stored by the older form has ONE edit,
+the section's text as it stood → its new text, and ``left_out`` the model's entries for the
+main claims whose marks stood in it (``{claim, reason, why}``). Both are checked, shown and
+decided alike.
 
 ``refine_checked`` is the check of an accept, of the run and of a reviewer's version:
 
