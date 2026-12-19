@@ -84,10 +84,14 @@ def _url(source: str, target: str) -> str:
     return "../" * (source.count("/") + 1) + target.removesuffix(".md") + "/"
 
 
+def front_matter_block(meta: Mapping[str, Any]) -> str:
+    """A plain YAML front-matter block and the empty line after it."""
+    return f"---\n{yaml.safe_dump(dict(meta), allow_unicode=True, sort_keys=False, width=10**9)}---\n\n"
+
+
 def with_front_matter(meta: dict[str, Any], body: str) -> str:
     """A generated (non-wiki) page: a plain YAML front-matter block, then the body."""
-    block = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=10**9)
-    return f"---\n{block}---\n\n{body.strip()}\n"
+    return f"{front_matter_block(meta)}{body.strip()}\n"
 
 
 def _with_held_entities(pages: Mapping[str, dict[str, Any]], texts: Mapping[str, TextNames],

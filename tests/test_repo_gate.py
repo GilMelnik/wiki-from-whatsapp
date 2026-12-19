@@ -101,8 +101,8 @@ def test_what_the_publish_would_undo_on_the_site_is_a_problem(repo: Repository, 
         if change == "gone":
             repo.git("rm", "-q", "docs/costs.md")
         elif change == "other":
-            (repo.root / "docs" / "about.md").write_text(
-                (repo.root / "docs" / "about.md").read_text(encoding="utf-8") + "\nשורה של הבעלים.\n", encoding="utf-8")
+            (repo.root / "docs" / "labels" / "usa.md").write_text(
+                (repo.root / "docs" / "labels" / "usa.md").read_text(encoding="utf-8") + "\nשורה של הבעלים.\n", encoding="utf-8")
         else:
             repo.edit("clinics", "title: כותרת clinics\n", "title: כותרת חדשה\n", front_matter=True)
         repo.commit(change)
@@ -159,7 +159,7 @@ def test_the_owners_edit_of_the_mkdocs_file_is_a_problem(repo: Repository) -> No
 
 def test_the_pipelines_own_files_published_without_an_index_change_are_no_problem(repo: Repository) -> None:
     _change_file(repo, "mkdocs.yml", "\n# the pipeline's line\n")
-    _change_file(repo, "docs/about.md", "\nשורה של הצינור.\n")
+    _change_file(repo, "docs/labels/usa.md", "\nשורה של הצינור.\n")
     repo.commit("the pipeline's own change of two files")
     with repo.on_main():  # published as the routine does, the index as it was
         repo.git("merge", "-q", "--no-ff", "--no-commit", PIPELINE, check=False)
@@ -168,10 +168,10 @@ def test_the_pipelines_own_files_published_without_an_index_change_are_no_proble
     result = repo.take_published(apply=True)
     assert result["base"] == repo.base and result["other_files"] == [] and result["problems"] == 0
     with repo.on_main():
-        _change_file(repo, "docs/about.md", "\nשורה של הבעלים.\n")
-        repo.commit("the owner edits the about page")
+        _change_file(repo, "docs/labels/usa.md", "\nשורה של הבעלים.\n")
+        repo.commit("the owner edits a label page")
     result = repo.take_published(apply=True)
-    assert result["other_files"] == ["docs/about.md"] and result["problems"] == 1
+    assert result["other_files"] == ["docs/labels/usa.md"] and result["problems"] == 1
 
 
 def test_check_publish_wants_the_build_also_when_the_last_run_took_nothing_in(repo: Repository) -> None:
@@ -215,8 +215,8 @@ def test_check_publish_passes_with_the_code_of_the_accepted_problems(repo: Repos
     assert check(first["accept"]) is True
     with repo.on_main():  # that problem is settled and another one comes up: one problem again
         repo.git("revert", "--no-edit", "HEAD")
-        _change_file(repo, "docs/about.md", "\nשורה של הבעלים.\n")
-        repo.commit("the owner edits the about page")
+        _change_file(repo, "docs/labels/usa.md", "\nשורה של הבעלים.\n")
+        repo.commit("the owner edits a label page")
     second = repo.take_published(apply=True)
     assert second["problems"] == 1 and second["accept"] != first["accept"]
     assert check(first["accept"]) is False and check(second["accept"]) is True
@@ -242,20 +242,20 @@ def test_a_publish_the_owner_reverted_stops_the_run(repo: Repository, caplog: py
 
 def test_the_pipelines_own_file_published_without_an_index_change_and_changed_again_is_no_problem(
         repo: Repository) -> None:
-    _change_file(repo, "docs/terms.md", "\nשורה חדשה של הצינור.\n")
+    _change_file(repo, "docs/labels/usa.md", "\nשורה חדשה של הצינור.\n")
     _change_file(repo, "mkdocs.yml", "\n# the pipeline's line\n")
     repo.commit("the pipeline's own change of two files")
     _raw_publish(repo)  # the index as it was: BASE does not move
-    _change_file(repo, "docs/terms.md", "\nעוד שורה של הצינור.\n")
+    _change_file(repo, "docs/labels/usa.md", "\nעוד שורה של הצינור.\n")
     _change_file(repo, "mkdocs.yml", "\n# another line of the pipeline\n")
     repo.commit("the pipeline changes them again")
     result = repo.take_published(apply=True)
     assert result["base"] == repo.base and result["other_files"] == [] and result["problems"] == 0
     assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
     with repo.on_main():
-        _change_file(repo, "docs/terms.md", "\nשורה של הבעלים.\n")
-        repo.commit("the owner edits the terms page")
-    assert repo.take_published(apply=True)["other_files"] == ["docs/terms.md"]
+        _change_file(repo, "docs/labels/usa.md", "\nשורה של הבעלים.\n")
+        repo.commit("the owner edits a label page")
+    assert repo.take_published(apply=True)["other_files"] == ["docs/labels/usa.md"]
 
 
 def test_a_page_gone_from_the_published_branch_and_from_the_plan_is_no_problem(repo: Repository) -> None:

@@ -48,7 +48,6 @@ the code is in the run's closing line and names exactly those problems on that c
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 from collections import Counter
@@ -63,14 +62,17 @@ from step_12_site.agent_hook import read_docs_page
 from step_12_site.agent_pages import TWINS
 from step_12_site.content import Site, page_file
 from step_12_site.heading_anchors import HEADING_ANCHORS_PATH, HeadingAnchors
+from step_12_site.info_pages import SOURCES, OwnSources
 from step_12_site.link_check import WEB_LINKS_PATH, LinkChecks
+from step_12_site.process_numbers import MissingNumber, PipelineFiles
 from step_12_site.repo_git import Git, RepoError
+from step_12_site.repo_own import OWN_FILES, OwnTake, own_text
+from step_12_site.repo_report import accept_code, digest, log_outcome, problems_of
 from step_12_site.repo_take import (
     FAILED,
     GONE,
     IN_STORE,
     LEFT_OUT,
-    PROBLEMS,
     TAKEN,
     UP_TO_DATE,
     Outcome,
@@ -93,9 +95,7 @@ REPO_CONFIG = section("site")["repo_edits"]
 # What the last --apply run read and how it ended (``check_publish``).
 RECORD_PATH = step_path(STEP_12, REPO_CONFIG["record_file"])
 # What one page may raise; it is reported under the page and the others go on.
-PAGE_ERRORS = (Refused, RepoError, ValueError, KeyError, OSError)
-# The pages whose owner's edit is not in the store after the run.
-NOT_TAKEN = (*PROBLEMS, LEFT_OUT, GONE)
+PAGE_ERRORS = (Refused, RepoError, ValueError, KeyError, OSError, MissingNumber)
 
 
 class NoBase(RuntimeError):
@@ -105,12 +105,13 @@ class NoBase(RuntimeError):
 @dataclass(frozen=True)
 class BuildFiles:
     """The other files a step 12 build reads (defaults: the pipeline's), for the texts as a
-    build writes them and the anchors."""
+    build writes them, the anchors and the about page's numbers."""
 
     threads_path: Path | None = None
     decisions_path: Path = ENTITY_TAG_DECISIONS_PATH
     links_path: Path = WEB_LINKS_PATH
     anchors_path: Path = HEADING_ANCHORS_PATH
+    numbers_files: PipelineFiles = PipelineFiles()
 
 
 class RepoEdits:
@@ -124,6 +125,7 @@ class RepoEdits:
         self.git = git
         self.docs = docs_folder
         self.mkdocs = mkdocs_file
+        self.own = OwnSources(git.root)  # the own pages' sources, in the working tree
 
     @property
     def index_path(self) -> str:
@@ -146,28 +148,77 @@ class RepoEdits:
                          "publish. Give --base, the pipeline's last publish.")
         return commits[0]
 
-    def site(self) -> Site:
-        """A step 12 build of the data as it is now, in memory (no model, no link check)."""
+    def site(self, counted: bool = False) -> Site:
+        """A step 12 build of the data as it is now, in memory (no model, no link check);
+        ``counted``: with the about page's numbers (``MissingNumber`` when one is missing)."""
         files, build = self.files, self.build
         return build_site(
             plan_path=files.plan_path, pages_path=resolve(files.pages), sources=files.sources,
-            threads_path=build.threads_path, decisions_path=build.decisions_path, numbers_files=None,
+            threads_path=build.threads_path, decisions_path=build.decisions_path,
+            numbers_files=build.numbers_files if counted else None, own=self.own,
             links=lambda pages: LinkChecks(build.links_path, {
                 page_id: find_addresses(page["body_md"]) for page_id, page in pages.items()}))[0]
 
-    def outcomes(self, base: str, theirs: str, apply: bool) -> tuple[list[Outcome], list[str]]:
-        """Each changed page's outcome (taken in with ``apply``), and the other changed files."""
+    def outcomes(self, base: str, theirs: str, apply: bool, taken: Mapping[str, Any] | None = None
+                 ) -> tuple[list[Outcome], list[str]]:
+        """Each changed page's outcome (taken in with ``apply``; the own pages' after the wiki
+        pages', ``taken``: their latest take-ins, ``run``), and the other changed files."""
         index = self.git.show(base, self.index_path)
         published = [] if index is None else [entry["id"] for entry in json.loads(index)["pages"]]
         changes = {change.path: change for change in self.git.changes(base, theirs, self.docs)}
         paths = {f"{self.docs}/{page_file(page_id)}": page_id for page_id in published}
-        others = self._others([path for path in changes if path not in paths], base, theirs)
+        own = {f"{self.docs}/{name}": name for name in OWN_FILES}
+        others = self._others([path for path in changes if path not in paths and path not in own], base, theirs)
+        outcomes = self._wiki(base, theirs, apply, changes, paths)
+        considered = [name for path, name in own.items()
+                      if path in changes or (taken or {}).get(name.removesuffix(".md"), {}).get("base") == base]
+        return outcomes + self._own(considered, (base, theirs), apply, taken or {}), others
+
+    def _own(self, considered: Sequence[str], commits: tuple[str, str], apply: bool, taken: Mapping[str, Any]
+             ) -> list[Outcome]:
+        """The outcomes of the own pages ``considered`` (``repo_own``); a build that cannot be
+        made (a number missing, a placeholder nothing fills) fails each of them."""
+        if not considered:
+            return []
+        base, theirs = commits
+        try:
+            take: OwnTake | None = OwnTake(self.git, self.docs, self.site(counted=True), self.build.anchors_path,
+                                           lambda path: self._pipelines(path, base, theirs))
+        except PAGE_ERRORS as exc:
+            take, failed = None, f"{type(exc).__name__}: {exc}"
+        outcomes = []
+        for name in considered:
+            page_id, path = name.removesuffix(".md"), f"{self.docs}/{name}"
+            try:
+                if take is None:
+                    raise RepoError(f"no build of the site's own pages: {failed}")
+                files = (self.git.show(base, path), self.git.show(theirs, path))
+                if files[0] is None:
+                    raise RepoError(f"{path} is not in BASE {base[:12]}")
+                outcome = (Outcome(page_id, GONE, reasons=[f"THEIRS has no {path}: not taken in."]) if files[1] is None
+                           else take.take(name, commits, (files[0], files[1]), taken.get(page_id), apply))
+            except PAGE_ERRORS as exc:
+                outcome = Outcome(page_id, FAILED, reasons=[f"{type(exc).__name__}: {exc}"])
+            outcome.source = SOURCES[name]
+            outcomes.append(outcome)
+            log_outcome(outcome)
+        return outcomes
+
+    def sources_changed(self, base: str, theirs: str) -> list[str]:
+        """The own pages' sources that the published branch changed itself (by the rule of
+        ``_others``): the next publish writes them over."""
+        return [path for path in SOURCES.values()
+                if self.git.differ(base, theirs, path) and not self._pipelines(path, base, theirs)]
+
+    def _wiki(self, base: str, theirs: str, apply: bool, changes: Mapping[str, Any], paths: Mapping[str, str]
+              ) -> list[Outcome]:
+        """The outcomes of the wiki pages published at BASE (``paths``: their docs files)."""
         payload = self.files.load().fixes
         # also a page taken in since BASE whose file is BASE's again: the owner took the edit back
         considered = [page_id for path, page_id in paths.items()
                       if path in changes or taken_since(page_proposals(payload, page_id, EDITOR), base)]
         if not considered:
-            return [], others
+            return []
         take = PageTake(self.files, self.site(), self.build.anchors_path, self.git, self.docs)
         outcomes = []
         for page_id in considered:
@@ -192,8 +243,17 @@ class RepoEdits:
             except PAGE_ERRORS as exc:
                 outcome = Outcome(page_id, FAILED, reasons=[f"{type(exc).__name__}: {exc}"])
             outcomes.append(outcome)
-            _log(outcome)
-        return outcomes, others
+            log_outcome(outcome)
+        return outcomes
+
+    def _pipelines(self, path: str, base: str, theirs: str) -> bool:
+        """Whether THEIRS holds ``path`` as the pipeline's branch (``HEAD``) holds it now, or as
+        a commit of that branch since BASE gave it (never when ``HEAD`` holds THEIRS itself),
+        see ``_others``."""
+        if self.git.is_ancestor(theirs, "HEAD"):
+            return False
+        return (not self.git.differ("HEAD", theirs, path)
+                or self.git.blob(theirs, path) in self.git.blobs_since(base, "HEAD", path))
 
     def _others(self, changed: Sequence[str], base: str, theirs: str) -> list[str]:
         """The files that are no wiki page's and that the owner changed since BASE: ``changed``
@@ -204,33 +264,30 @@ class RepoEdits:
         ``HEAD`` has it. (When ``HEAD`` holds THEIRS itself, the published branch merged back
         or checked out, nothing is left out.)"""
         found = [*changed, *([self.mkdocs] if self.git.differ(base, theirs, self.mkdocs) else [])]
-        if self.git.is_ancestor(theirs, "HEAD"):
-            return found
-        return [path for path in found if self.git.differ("HEAD", theirs, path)
-                and self.git.blob(theirs, path) not in self.git.blobs_since(base, "HEAD", path)]
+        return [path for path in found if not self._pipelines(path, base, theirs)]
 
     def unbuilt(self, built: dict[str, str]) -> list[str]:
         """The pages of ``built`` (``{page id: digest of the store's text}``) whose docs file at
         ``HEAD`` does not hold that text: step 12 was not run and committed since."""
         found = []
-        for page_id, digest in built.items():
+        for page_id, wanted in built.items():
             name = page_file(page_id)
             file = self.git.show("HEAD", f"{self.docs}/{name}")
-            if file is None or _digest(read_docs_page(file, TWINS.labels_dir, name).text) != digest:
+            if file is None or digest(_text(name, file)) != wanted:
                 found.append(page_id)
         return found
 
     def checked(self, outcomes: Sequence[Outcome], theirs: str) -> dict[str, list[str]]:
         """``{page id: what differs}`` for each page taken in whose docs file a step 12 build on
         the data as it is now would not write with the text taken in and THEIRS' anchors."""
-        site = self.site()
+        site = self.site(counted=any(outcome.source for outcome in outcomes))
         found = {}
         for outcome in outcomes:
             docs_file = page_file(outcome.page_id)
             if docs_file not in site.files:
                 found[outcome.page_id] = ["A build would not publish the page."]
                 continue
-            built = read_docs_page(site.files[docs_file], TWINS.labels_dir, docs_file).text
+            built = _text(docs_file, site.files[docs_file])
             differs = differences(built, outcome.expected, "the text taken in") if built != outcome.expected else []
             given = {heading.text: heading.anchor
                      for heading in anchored(self.git.show(theirs, f"{self.docs}/{docs_file}") or "---\n---\n")}
@@ -246,60 +303,10 @@ class RepoEdits:
         return found
 
 
-def _log(outcome: Outcome) -> None:
-    """What became of one page, line by line: a warning (an error for ``failed``) for a page
-    whose edit, or part of it, the next publish would undo on the site."""
-    level = (logging.ERROR if outcome.status == FAILED
-             else logging.WARNING if outcome.status in NOT_TAKEN or outcome.front_matter or outcome.lost_anchors
-             else logging.INFO)
-    logger.log(level, f"{outcome.page_id}: {outcome.status}" + (f" (save {outcome.save})" if outcome.save else ""))
-    lines = [f"  replace «{edit['old']}» with «{edit['new']}»" for edit in outcome.edits]
-    lines += [f"  {why}" for why in outcome.reasons]
-    if outcome.status == GONE:
-        lines.append("  the next publish puts the file back: a page is removed or renamed in the plan")
-    elif outcome.status == LEFT_OUT:
-        lines.append("  the next publish puts the store's text on the site")
-    elif outcome.status in NOT_TAKEN and outcome.save is None:
-        lines.append("  the next publish takes this edit off the site unless it is made in the Editor first")
-    lines += [f"  warning: {warning}" for warning in outcome.warnings]
-    lines += [f"  the claim {claim} leaves the page (its last mark is deleted)" for claim in outcome.leaving]
-    if outcome.front_matter:
-        lines.append(f"  the front matter changed ({', '.join(outcome.front_matter)}) and is not taken in: make the "
-                     "change in the plan (the Plan tool), or the next publish puts the line back on the published "
-                     "branch")
-    lines += [f"  the owner's anchor is kept: {anchor}" for anchor in outcome.anchors]
-    lines += [f"  the owner's anchor is not kept: {anchor} (the page's text has no such heading after the take-in, "
-              "or the heading's text holds a link, which the anchors cannot follow): a link to it breaks at the "
-              "next publish" for anchor in outcome.lost_anchors]
-    lines += [f"  a heading without an anchor (the next step 12 asks the model for one): «{heading}»"
-              for heading in outcome.unanchored]
-    for line in lines:
-        logger.log(level, line)
-
-
-def problems_of(outcomes: Sequence[Outcome], others: Sequence[str], check: Mapping[str, Any]) -> list[str]:
-    """What of the owner's the next publish would undo on the site, each named in a line: the
-    pages ``failed``, ``refused``, ``not placed`` or ``gone``, each page's front matter change,
-    each page's owner's anchors not kept, each other changed file (``RepoEdits._others``) and
-    each other page taken in that a step 12 build would not write as taken in (``check``)."""
-    lost = {outcome.page_id for outcome in outcomes if outcome.lost_anchors}
-    return ([f"{outcome.page_id}: {outcome.status}" for outcome in outcomes if outcome.status in (*PROBLEMS, GONE)]
-            + [f"{outcome.page_id}: front matter {', '.join(outcome.front_matter)}"
-               for outcome in outcomes if outcome.front_matter]
-            + [f"{outcome.page_id}: anchors not kept {', '.join(outcome.lost_anchors)}"
-               for outcome in outcomes if outcome.lost_anchors]
-            + [f"{path}: another file changed" for path in others]
-            + [f"{page_id}: not built as taken in" for page_id in check if page_id not in lost])
-
-
-def accept_code(commit: str, problems: Sequence[str]) -> str:
-    """The code that accepts exactly these problems of a run on THEIRS ``commit`` at the publish
-    check (``""``: there are none)."""
-    return _digest("\n".join([commit, *sorted(problems)]))[:8] if problems else ""
-
-
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def _text(docs_file: str, file: str) -> str:
+    """The text compared of the docs file ``file``: an own page's (``repo_own.own_text``), or a
+    wiki page's (``agent_hook.read_docs_page``)."""
+    return own_text(docs_file, file) if docs_file in OWN_FILES else read_docs_page(file, TWINS.labels_dir, docs_file).text
 
 
 def _same(edits: RepoEdits, commit: str, given: bool) -> bool:
@@ -318,13 +325,18 @@ def _same(edits: RepoEdits, commit: str, given: bool) -> bool:
     return False
 
 
-def _taken_in(edits: RepoEdits, since: str, commit: str, apply: bool) -> dict[str, Any]:
+def _taken_in(edits: RepoEdits, since: str, commit: str, apply: bool, taken: Mapping[str, Any]) -> dict[str, Any]:
     """The pages, the other files, the check after ``apply`` and the problems (see ``run``)."""
-    outcomes, others = edits.outcomes(since, commit, apply)
+    outcomes, others = edits.outcomes(since, commit, apply, taken)
     for path in others:
-        logger.warning(f"{path} changed and is not a wiki page's docs file: not taken in; the next publish writes it "
-                       "over as the pipeline's branch has it (step 12 makes it from config.json and the plan): make "
-                       "the change there")
+        logger.warning(f"{path} changed and is not a page's docs file whose text is taken in: not taken in; the next "
+                       "publish writes it over as the pipeline's branch has it (step 12 makes it from config.json and "
+                       "the plan): make the change there")
+    sources = edits.sources_changed(since, commit)
+    for path in sources:
+        logger.warning(f"{path} changed on the published branch itself: not taken in, the next publish writes it over: "
+                       f"make the change in the page under {edits.docs}/, or on the pipeline's branch")
+    others = [*others, *sources]
     taken = [outcome for outcome in outcomes if outcome.status == TAKEN]
     check = edits.checked(taken, commit) if taken else {}
     for page_id, differs in check.items():
@@ -346,8 +358,17 @@ def _built(pages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """``{page id: digest of its text}`` of the pages the run looked at and found no problem
     with: the store's text after the run, which the docs file must hold at ``HEAD`` before the
     publish."""
-    return {page["page_id"]: _digest(page["expected"]) for page in pages
+    return {page["page_id"]: digest(page["expected"]) for page in pages
             if page["status"] in (TAKEN, IN_STORE, UP_TO_DATE, LEFT_OUT) and page["expected"]}
+
+
+def _own_record(taken: Mapping[str, Any], since: str | None, commit: str, pages: Sequence[Mapping[str, Any]]
+                ) -> dict[str, Any]:
+    """Per own page, the BASE and the commit of THEIRS of its latest take-in: those of the earlier
+    record while BASE is the same (all of them when the run found no BASE), and this run's."""
+    kept = {page_id: entry for page_id, entry in taken.items() if since is None or entry["base"] == since}
+    return {**kept, **{page["page_id"]: {"base": since, "commit": commit} for page in pages
+                       if page["source"] and page["save"]}}
 
 
 def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
@@ -364,6 +385,7 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
     edits = edits or RepoEdits(PageFiles())
     ref = theirs or REPO_CONFIG["published_ref"]
     commit = edits.git.commit(ref)
+    taken = (read_json_if_present(record_path) or {}).get("own") or {}
     result: dict[str, Any] = {"base": None, "commit": commit, "applied": apply, "stopped": False, "pages": [],
                               "other_files": [], "check": {}, "counted": {}, "problems": 0, "accept": ""}
     try:
@@ -386,11 +408,12 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
         if since == commit:
             result["stopped"] = _same(edits, commit, given=bool(base))
         else:
-            result.update(_taken_in(edits, since, commit, apply))
+            result.update(_taken_in(edits, since, commit, apply, taken))
     if apply:
         write_json_file({"published_ref": ref, "theirs": commit, "base": since, "at": utc_now_z(),
                          "stopped": result["stopped"], "pages": result["counted"], "problems": result["problems"],
-                         "accept": result["accept"], "built": _built(result["pages"])}, record_path)
+                         "accept": result["accept"], "built": _built(result["pages"]),
+                         "own": _own_record(taken, since, commit, result["pages"])}, record_path)
     return result
 
 
@@ -419,6 +442,11 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: str =
                      + (", and --accepted is not the code of that run" if accepted else "")
                      + ": deal with them (its log says how) and run the command again; when each of them is one you "
                      "decided to lose on the site, check again with the --accepted code its closing line gives.")
+        return False
+    uncommitted = edits.git.uncommitted(list(SOURCES.values()))
+    if uncommitted:
+        logger.error(f"The working tree's {', '.join(uncommitted)} is not what HEAD holds: the edits taken in were not "
+                     "committed. Run step 12, commit it with the sources, then check again.")
         return False
     if edits.git.show("HEAD", edits.index_path) is None:
         logger.error(f"HEAD holds no {edits.index_path}: run step 12 and commit it, then check again.")

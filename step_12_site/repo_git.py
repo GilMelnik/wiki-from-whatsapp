@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -87,6 +88,13 @@ class Git:
         gave ``path``."""
         lines = self._run("log", "--format=", "--raw", "--no-abbrev", "-m", f"{one}..{two}", "--", path).stdout
         return {line.split()[3] for line in lines.splitlines() if line.startswith(":")}
+
+    def uncommitted(self, paths: Sequence[str]) -> list[str]:
+        """Those of ``paths`` whose file in the working tree is not what ``HEAD`` holds (changed,
+        deleted, or not in ``HEAD``)."""
+        changed = self._run("diff", "--name-only", "HEAD", "--", *paths).stdout.split("\n")
+        new = self._run("ls-files", "--others", "--", *paths).stdout.split("\n")
+        return [path for path in paths if path in {*changed, *new}]
 
     def show(self, commit: str, path: str) -> str | None:
         """The file ``path`` at ``commit``, read as mkdocs reads it (``None``: it has none)."""
