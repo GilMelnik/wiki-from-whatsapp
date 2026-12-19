@@ -1,6 +1,6 @@
 """Take in the edits the owner made to the wiki pages' docs files in the git repository:
-``python -m step_12_site.repo_edits [--base REF] [--theirs REF] [--apply]`` (not run by step 12
-by itself).
+``python -m step_12_site.repo_edits [--base REF] [--theirs REF] [--apply | --check-publish]``
+(not run by step 12 by itself).
 
 The owner may edit a page on GitHub, also from a phone and with the pipeline's computer off:
 the commit on the published branch is built and deployed as it is (the mkdocs hook makes the
@@ -22,13 +22,21 @@ Each wiki page published at BASE (BASE's ``wiki_index.json``) whose docs file di
 BASE and THEIRS is taken in by a three-way merge of its texts (``step_12_site.repo_take``); a
 page whose file THEIRS no longer has (deleted or renamed) is named as such; any other changed
 file under ``docs/`` is named and not taken in (step 12 writes it). What one page raises is
-reported under it (``failed``) and the others go on. Every page that ends ``failed``,
-``refused`` or ``not placed`` is logged as a warning or an error, the log ends with the pages
-counted by status, and the exit status is 1 when any page ended so (or the run stopped).
+reported under it (``failed``) and the others go on. A PROBLEM is what of the owner's the next
+publish (which makes the published branch's ``docs/`` exactly step 12's) would undo on the site:
+a page ``failed``, ``refused``, ``not placed`` or ``gone``, a front matter change, an owner's
+anchor not kept, a changed file under ``docs/`` that is no wiki page's (``problems_of``). Each is
+logged as a warning or an error with what to do, the log ends with the pages counted by status
+and the problems, and the exit status is 1 when there is a problem (or the run stopped): 0 means
+the next publish loses nothing the owner did.
 
 Without ``--apply`` nothing is written: it logs, page by page, what an apply would do. With it,
-it saves, and then checks that a step 12 build on the data now writes each page taken in with
-the text it took in and THEIRS' anchors, naming any page where that does not hold.
+it saves, checks that a step 12 build on the data now writes each page taken in with the text it
+took in and THEIRS' anchors (naming any page where that does not hold), and records what it read
+and how it ended in ``site.repo_edits.record_file`` (step 12's data folder). ``--check-publish``,
+read only, right before the publish: whether the published ref is NOW still the commit that run
+took in and the run ended with no problem (exit status 1 and a plain sentence when not: an edit
+pushed since would be lost by the publish).
 """
 
 from __future__ import annotations

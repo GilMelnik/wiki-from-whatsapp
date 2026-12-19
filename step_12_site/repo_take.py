@@ -12,7 +12,12 @@ never makes an edit twice and never reads the pipeline's own changes since BASE 
 
 - a clean merge equal to OURS takes nothing in (``already in the store`` when THEIRS is OURS,
   else ``nothing to take in``: THEIRS lacks only what the pipeline changed since BASE);
-- a clean merge that differs: the replacements from OURS to the merged text (``page_engine.
+- a clean merge that differs is accepted only when each of its sentences (as
+  ``checks.sentence_spans`` cuts them: a heading line and a list item too) stands, marks
+  included, in OURS or in THEIRS: a word merge can put one side's words into the other side's
+  sentence (the owner moves a sentence the pipeline changed), and such a page is ``not placed``,
+  its lines showing the sentence and both sides' versions;
+- then the replacements from OURS to the merged text (``page_engine.
   model.body_diff``) are made on the stored body, each ``old`` found there exactly once, and the
   new body, built and read back, must be the merged text; then it is the owner's edit, checked
   and saved by the Editor's engine (``page_engine.runs.editor_store``: what it refuses is
@@ -23,15 +28,19 @@ never makes an edit twice and never reads the pipeline's own changes since BASE 
   with both sides' passages.
 
 One exception, the owner's later decision in the Editor: when the page's last save made by the
-command was undone or restored since, and THEIRS' text of the page is still the text of that
-save's commit (a commit git no longer has counts as no record), the page is ``left out``; when
-THEIRS changed since, it is ``not placed`` (the newer edit is to be made in the Editor).
+command was undone or restored since, and no publish moved BASE since (the save's
+``repository.base`` is this run's BASE; a commit git no longer has counts as no record), the
+page is ``left out`` while THEIRS' text is still that save's commit's; when THEIRS changed
+since, the merge starts from that commit's text instead of BASE's, so what the owner undid
+stays out and THEIRS' newer edits come in.
 
 The owner's anchors (``## כותרת {#my-anchor}``): every heading of THEIRS with an anchor that
 the page's text holds after the take-in (taken now, or already in the store) and whose anchor
 the stored record does not give it is stored in ``heading_anchors.json``
 (``heading_anchors.with_owner_anchors``, checked before the save: an anchor in use refuses the
-page) after the text is saved; when that fails the page is ``failed`` ("text saved, anchors NOT
+page) after the text is saved; an anchor on a heading whose text holds a link is never
+matched (the docs file and the page's text write the link differently): it is said, not kept,
+and the heading gets a model's anchor at the next step 12; when storing fails the page is ``failed`` ("text saved, anchors NOT
 stored: run again") and the next run stores them. A heading without an anchor is reported (the
 next step 12 asks the model for one). A front matter change is reported and not taken in.
 """
