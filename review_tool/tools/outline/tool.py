@@ -101,7 +101,11 @@ from page_engine.model.paragraphs import Paragraph
 from page_engine.model.sections import Place, SectionError, UnitRef
 from review_tool.registry import ToolSpec
 from review_tool.stores import StoreHandle
-from review_tool.tools.outline.fix_reviews import FixReviewScreens, ReviewedFixDesk
+from review_tool.tools.outline.fix_reviews import (
+    REFINE_SCREENS,
+    FixReviewScreens,
+    ReviewedFixDesk,
+)
 from review_tool.tools.outline.highlights import highlights
 from review_tool.tools.outline.last_asks import NEW, RECORD_PATHS, UpdateAsks
 from review_tool.tools.outline.proposals import UndoBody, as_http_errors
@@ -109,7 +113,7 @@ from review_tool.tools.outline.suggestions import STATES, WAITING, item_state
 from review_tool.tools.outline.view import OutlineView
 from step_9_review.section_move import MoveRequest, SectionMover
 from step_9_review.section_store import SectionStore
-from page_engine.fixes.fixes_file import FIXES, REFINE
+from page_engine.fixes.fixes_file import FIXES
 from step_9_review.suggestions_file import (
     DISMISSED,
     Key,
@@ -198,8 +202,8 @@ class OutlineTool:
         router.add_api_route("/suggestions/restore", self.restore, methods=["POST"])
         ReviewedFixDesk(self.store_handle, mover, FixReviewScreens(reviews)).add_routes(
             router, "/fixes")
-        ReviewedFixDesk(self.store_handle, mover,
-                        FixReviewScreens(refine_reviews, kind=REFINE)).add_routes(router, "/refine")
+        ReviewedFixDesk(self.store_handle, mover, FixReviewScreens(
+            refine_reviews, kind=REFINE_SCREENS)).add_routes(router, "/refine")
         self.spec = ToolSpec(name=self.NAME, title=self.TITLE, router=router,
                              reads=self.READS, writes=self.WRITES)
 

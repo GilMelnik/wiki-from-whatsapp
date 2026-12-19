@@ -67,7 +67,9 @@ class Setup:
         outline = OutlineTool(graph.files(*OutlineTool.READS), root / "section_suggestions.json",
                               ws.moves_path, mover=ws.mover, **ws.update_paths())
         self.outline = outline
-        tools = (outline.spec, ProofreadingTool(outline.store_handle, outline.mover).spec)
+        self.reviews = root / "proofread_reviews.json"
+        tools = (outline.spec, ProofreadingTool(outline.store_handle, outline.mover,
+                                                reviews=self.reviews).spec)
         self.client = TestClient(build_app(root, specs=tools, graph=graph), base_url=BASE_URL)
         proposals = {"clinics": [edit(*THE_QUEUE), edit(*OPENING, "calque"),
                                  edit(*CHECKS, "other")],

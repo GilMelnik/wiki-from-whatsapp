@@ -88,6 +88,9 @@ REFINE_RECORD = step_path(STEP_10, "refine.json")
 REFINE_REVIEWS_PATH = step_path(STEP_10, "refine_reviews.json")
 # What the last proofreading pass did (``step_11_proofread.run``; the text is in the pages).
 PROOFREAD_RECORD = step_path(STEP_11, "proofread.json")
+# What the orchestrator and readers say of each language edit before the owner decides it
+# (``page_engine.fixes.reviews_file``, ``"kind": "language"``); private.
+PROOFREAD_REVIEWS_PATH = step_path(STEP_11, "proofread_reviews.json")
 
 # ponytail: named aliases for call-site readability
 ORIGINAL_THREADS_PATH = THREADS.original
