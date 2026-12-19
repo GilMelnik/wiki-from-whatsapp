@@ -1,0 +1,132 @@
+"""Helpers of the Editor's tests (task 127b): the synthetic wiki of ``section_fixtures`` and the
+store that saves the owner's edits of it (``page_engine.runs.editor_store``), and the review
+server with the Outline, the Proofreading and the Editor tools over it. Nothing here comes from
+real data.
+
+The pages (``section_fixtures.BODIES``): ``clinics`` tells claims 2, 6 and 10 (all main; claim 6
+contradicts claim 3 of ``hospital``, so it must stay cited); ``costs`` tells claims 1, 5 and 9
+(main and disputed) and mentions claim 4 (``agencies``' claim).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from page_engine.fixes.fixes_file import EDITOR, page_proposals, read_fixes
+from page_engine.fixes.owner_edit import EditCheck
+from page_engine.runs.editor_store import EditorStore, edit_check
+from page_engine.runs.fix_store import page_digest
+from review_tool.artifacts import ArtifactGraph, ArtifactNode
+from review_tool.events import EventBus
+from review_tool.jobs import JOB_SETTINGS, JobRunner
+from review_tool.steps import StepRegistry
+from review_tool.tools.editor.tool import EditorTool
+from review_tool.tools.outline.tool import OutlineTool
+from review_tool.tools.proofreading.tool import ProofreadingTool
+from step_11_proofread.run import run
+from tests.pages_fixtures import IDS, FakeProofreader
+from tests.review_tool_support import BASE_URL, build_app, new_bus
+from tests.section_fixtures import SectionWorkspace
+from utils.json_io import read_json_file
+from utils.paths import resolve
+
+TOR = f"משפט על תורים.[^{IDS[10]}]"
+CHECKS = f"משפט על בדיקות.[^{IDS[6]}]"
+
+
+class Owner:
+    """The workspace and the store of the owner's edits."""
+
+    def __init__(self, root: Path) -> None:
+        self.ws = SectionWorkspace(root)
+        self.files = self.ws.mover()
+        self.store = EditorStore(self.files)
+
+    def page(self, page_id: str) -> dict[str, Any]:
+        """The effective page now."""
+        return read_json_file(resolve(self.ws.artifact))["pages"][page_id]
+
+    def body(self, page_id: str) -> str:
+        return self.page(page_id)["body_md"]
+
+    def saves(self, page_id: str) -> list[dict[str, Any]]:
+        return page_proposals(read_fixes(self.ws.fixes_path), page_id, EDITOR)
+
+    def check(self, page_id: str) -> EditCheck:
+        wiki = self.files.load()
+        return edit_check(wiki, self.files.runner(wiki, wiki.corpus)[1].get(page_id), page_id)
+
+    def digest(self, page_id: str) -> str:
+        return page_digest(self.page(page_id), self.saves(page_id))
+
+    def save(self, page_id: str, body: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        """Save ``body`` (or ``restores``) on the page as it is now, the warnings seen."""
+        return self.store.save(page_id, self.digest(page_id), body=body,
+                               **{"warnings_seen": True, **kwargs})
+
+    def replaced(self, page_id: str, old: str, new: str) -> str:
+        """The page's body with ``old`` (found once) made ``new``."""
+        body = self.body(page_id)
+        assert body.count(old) == 1
+        return body.replace(old, new)
+
+    def step_11(self, **kwargs: Any) -> dict[str, Any]:
+        """Step 11 on the workspace with a proofreader that proposes ``edits`` per page (none by
+        default)."""
+        edits = kwargs.pop("edits", {})
+        return run(**self.ws.step_record(11), pages_artifact=self.ws.artifact,
+                   record_path=self.ws.root / "proofread.json", sources=self.ws.sources,
+                   plan_path=self.ws.plan_path, fixes_path=self.ws.fixes_path,
+                   assignments_path=resolve(self.ws.assignments_artifact),
+                   llm=FakeProofreader(lambda page_id, body: edits.get(page_id, [])), **kwargs)
+
+    def files_now(self) -> dict[str, bytes | None]:
+        paths = (self.ws.artifact.original, self.ws.artifact.edited, self.ws.fixes_path)
+        return {path.name: path.read_bytes() if path.is_file() else None for path in paths}
+
+
+class EditorSetup(Owner):
+    """The Outline, the Proofreading and the Editor tools of one server over the workspace (the
+    Editor and the Proofreading tool read the Outline's snapshot); ``runner``: the server's
+    jobs, to say a step runs."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        ws = self.ws
+        graph = ArtifactGraph((
+            ArtifactNode("claims", "Claims", ws.sources.claims),
+            ArtifactNode("entities", "Entities", ws.sources.entities, upstream=("claims",)),
+            ArtifactNode("plan", "Plan", ws.plan_path, upstream=("claims",)),
+            ArtifactNode("assignments", "Assignments", ws.assignments_artifact.original,
+                         ws.assignments_artifact.edited, upstream=("plan",)),
+            ArtifactNode("pages", "Pages", ws.artifact.original, ws.artifact.edited,
+                         upstream=("assignments",)),
+            ArtifactNode("page_fixes", "Proposed page fixes", ws.fixes_path),
+            ArtifactNode("proofread", "Proofreading", root / "proofread.json",
+                         upstream=("pages",)),
+        ))
+        outline = OutlineTool(graph.files(*OutlineTool.READS), root / "section_suggestions.json",
+                              ws.moves_path, mover=ws.mover, **ws.update_paths())
+        bus: EventBus = new_bus()
+        self.runner = JobRunner(StepRegistry((), graph), bus, cwd=root, data_dir=root,
+                                settings=JOB_SETTINGS)
+        tools = (outline.spec,
+                 ProofreadingTool(outline.store_handle, outline.mover,
+                                  reviews=root / "proofread_reviews.json").spec,
+                 EditorTool(outline.store_handle, outline.mover).spec)
+        self.client = TestClient(build_app(root, specs=tools, graph=graph, bus=bus,
+                                           jobs=self.runner), base_url=BASE_URL)
+
+    def get(self, path: str, status: int = 200, tool: str = "editor", **params: Any) -> Any:
+        response = self.client.get(f"/api/{tool}{path}", params=params)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    def post(self, path: str, body: dict[str, Any], status: int = 200,
+             tool: str = "editor") -> Any:
+        response = self.client.post(f"/api/{tool}{path}", json=body)
+        assert response.status_code == status, response.text
+        return response.json()

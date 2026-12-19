@@ -78,6 +78,11 @@ def cited_ids(body: str) -> list[str]:
     return list(dict.fromkeys(CITATION.findall(body)))
 
 
+def any_marks(body: str) -> list[str]:
+    """The ids of every ``[^…]`` mark in ``body``, a claim's or not, in order of first use."""
+    return list(dict.fromkeys(_ANY_MARK.findall(body)))
+
+
 def strip_definitions(body: str) -> str:
     """The body without footnote definition lines (the form the model reads and writes)."""
     return _DEFINITION.sub("", body).rstrip() + "\n"
@@ -224,7 +229,7 @@ def _latin_first(body: str, rules: AnswerRules) -> list[str]:
 
 def _body_problems(body: str, rules: AnswerRules) -> list[str]:
     found: list[str] = []
-    marks = list(dict.fromkeys(_ANY_MARK.findall(body)))
+    marks = any_marks(body)
     withheld = [mark for mark in marks if mark in rules.withheld]
     if withheld:
         found.append(f"cites claims that may appear on no page: {', '.join(withheld)}; delete "

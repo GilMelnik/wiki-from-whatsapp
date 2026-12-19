@@ -5,7 +5,9 @@ for the language edits, task 107); no model is called.
 There are three kinds of proposal, decided by ONE store (``FixStore``): the FIXES the update
 call proposed (``CONTENT``, this module), the LANGUAGE EDITS step 11 proposed
 (``page_engine.runs.language_store.LANGUAGE_EDITS``) and the REFINED SECTIONS step 10 proposed
-(``page_engine.runs.refine_store.REFINED_SECTIONS``). The store's code is the same for all:
+(``page_engine.runs.refine_store.REFINED_SECTIONS``); the owner's own edits in the review
+site's Editor are SAVED through it too, as a fourth kind that the owner accepts by saving
+(``page_engine.runs.editor_store``, task 127b). The store's code is the same for all:
 the locks, the check that the owner's screen is current, the choice of the proposals, the
 accept record and its undo. A kind (``Proposals``) says only what differs: where its
 proposals are in the fixes file, how one is checked and applied on the page as it stands
@@ -42,7 +44,8 @@ edited copy, the fixes file) and works on the files as they are then. For fixes:
 - ``undo(accept_id)`` puts the pages' files of the LAST accept that is not undone (of either
   kind) back exactly as they were before it, only when nothing changed them since and the page
   was not asked again since (by an ask of the accept's kind), and sets its proposals back to
-  proposed (a fix accepted in a reviewer's version gets the model's fields back).
+  proposed (a fix accepted in a reviewer's version gets the model's fields back); an owner's
+  save it undoes is marked ``undone`` (``undone_at``), never proposed.
 
 ``fix_ids`` ``None``: every still-proposed proposal of the page (a kind may hold some back:
 language edits with a warning are decided one by one, ``Proposals.held_back``), or with
@@ -64,6 +67,7 @@ from page_engine.fixes.fix import PageParts, base_page, checked
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
     ACCEPTED_FROM,
+    EDITOR,
     FIXES,
     LANGUAGE,
     MADE,
@@ -71,6 +75,7 @@ from page_engine.fixes.fixes_file import (
     PROPOSED,
     REFINE,
     REJECTED,
+    UNDONE,
     finished_parts,
     finished_state,
     last_accept,
@@ -85,6 +90,7 @@ from page_engine.fixes.fixes_file import (
 from page_engine.fixes.reviews_file import VERSIONS, Versions
 from page_engine.model.inputs import rebased
 from page_engine.model.text import current_text
+from page_engine.runs.planner import Job
 from page_engine.runs.page_files import (
     PageFiles,
     Refused,
@@ -98,7 +104,8 @@ from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z
 
 # How the messages name the proposals of each kind.
-PLURALS = {FIXES: "fixes", LANGUAGE: "language edits", REFINE: "refined sections"}
+PLURALS = {FIXES: "fixes", LANGUAGE: "language edits", REFINE: "refined sections",
+           EDITOR: "saves"}
 
 
 class FixRefused(Refused):
@@ -177,7 +184,8 @@ class Proposals:
 
 
 class ContentDecision(Decision):
-    """Fixes applied to the page after what needs no model (``fix.base_page``)."""
+    """Fixes applied to the page after what needs no model (``fix.base_page``;
+    ``first_parts``)."""
 
     def __init__(self, files: PageFiles, wiki: Wiki, page_id: str) -> None:
         self.files = files
@@ -187,7 +195,11 @@ class ContentDecision(Decision):
         if job is None or job.source is None:
             raise FixRefused(f"The page {page_id} has no text or no claims now.")
         self.job = job
-        self.parts: PageParts = base_page(current_text(job.source), job.context).page
+        self.parts: PageParts = self.first_parts(job)
+
+    def first_parts(self, job: Job) -> PageParts:
+        """The page the proposals are taken on: after what needs no model."""
+        return base_page(current_text(job.source), job.context).page
 
     def take(self, proposal: dict[str, Any]) -> str:
         result = checked(self.parts, proposal, self.job.context, self.wiki.corpus.plan)
@@ -324,11 +336,13 @@ class FixStore:
             return self._accepted(wiki, payload, page_id, [fix])
 
     def _accepted(self, wiki: Wiki, payload: dict[str, Any], page_id: str,
-                  chosen: Sequence[dict[str, Any]]) -> dict[str, Any]:
-        """Take ``chosen`` in order on the page as it stands and store what was taken with the
-        accept's record (the caller holds the locks); see ``accept``."""
+                  chosen: Sequence[dict[str, Any]], decision: Decision | None = None
+                  ) -> dict[str, Any]:
+        """Take ``chosen`` in order on the page as it stands (``decision``: the page opened
+        already, else opened here) and store what was taken with the accept's record (the
+        caller holds the locks); see ``accept``."""
         kind = self.kind
-        decision = kind.open(self.files, wiki, payload, page_id)
+        decision = decision or kind.open(self.files, wiki, payload, page_id)
         accepted, refused, left = [], {}, list(chosen)
         while left:
             refused = {}
@@ -396,13 +410,18 @@ class FixStore:
                 raise FixRefused(f"{changed} since the accept, so it cannot be undone; its "
                                  f"backups are listed in {Path(self.path).name}.")
             restore_written(entry)
+            now = utc_now_z()
             for fix in page_proposals(payload, page_id, kind):
-                if fix["id"] in entry["fixes"]:
-                    fix.update(status=PROPOSED, decided_at=None, **fix.pop(MODEL, {}))
-                    fix.pop(MADE, None)
-                    fix.pop(ACCEPTED_FROM, None)
-            entry["undone"] = utc_now_z()
+                if fix["id"] not in entry["fixes"]:
+                    continue
+                if kind == EDITOR:
+                    fix.update(status=UNDONE, undone_at=now)
+                    continue
+                fix.update(status=PROPOSED, decided_at=None, **fix.pop(MODEL, {}))
+                fix.pop(MADE, None)
+                fix.pop(ACCEPTED_FROM, None)
+            entry["undone"] = now
             write_fixes(self.path, payload)
         self.logger.info(f"Undid accept {accept_id}: {PLURALS[kind]} {entry['fixes']} of "
-                         f"{page_id} are proposed again")
+                         f"{page_id} are " + ("undone" if kind == EDITOR else "proposed again"))
         return entry
