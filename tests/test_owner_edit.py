@@ -8,6 +8,7 @@ proposal that stops fitting, restore, and the store's undo. Synthetic pages
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,9 +18,11 @@ from page_engine.fixes.owner_edit import GONE, UNTOLD, EditCheck, saved_parts
 from page_engine.model.checks import problems
 from page_engine.model.points import EDITOR_REASON, account
 from page_engine.runs.fix_store import FixRefused, FixStore
+from step_10_refine.run import run as refine
 from step_12_site.process_numbers import NothingToShow, PipelineCounts, PipelineFiles
 from tests.editor_support import CHECKS, TOR, Owner
 from tests.pages_fixtures import IDS
+from tests.refine_support import FakeRefiner
 from utils.paths import resolve
 
 NEW_TOR = "משפט חדש על התורים בעיר."
@@ -150,6 +153,21 @@ def test_the_typed_sentences_are_proofread_and_step_11_does_not_send_the_page(
     # the same change typed into the pages file by hand is never proofread: step 11 sends it
     owner.ws.edit_page("costs", "פתיח על עלויות.", "פתיח חדש על עלויות.")
     assert [row["page"] for row in owner.step_11(estimate=True)["estimate"]] == ["costs"]
+
+
+def test_step_10_does_not_send_a_page_again_for_the_owners_typing(owner: Owner) -> None:
+    record = owner.ws.root / "refine.json"
+
+    def step_10(**kwargs: Any) -> dict[str, Any]:
+        return refine(files=owner.files, record_path=record, llm=FakeRefiner(), **kwargs)
+
+    step_10()
+    assert step_10(estimate=True)["estimate"] == []
+    owner.save("clinics", owner.replaced("clinics", TOR, f"{NEW_TOR}[^{IDS[10]}]"))
+    assert step_10(estimate=True)["estimate"] == []
+    # the same change typed into the pages file by hand is new text: step 10 reads the page
+    owner.ws.edit_page("hospital", "פתיח על בית חולים.", "פתיח חדש על בית החולים.")
+    assert [row["page"] for row in step_10(estimate=True)["estimate"]] == ["hospital"]
 
 
 def test_the_about_pages_numbers_do_not_count_an_owners_edit(owner: Owner) -> None:

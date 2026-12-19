@@ -79,20 +79,22 @@ class _Bodies:
                                       for text in (self.old(run), self.new(run)))
 
     def grown(self, run: _Run, floor: _Run | None, ceiling: _Run | None) -> _Run:
-        """``run`` grown by one unchanged unit at a time, after it, then before it, in turn,
-        until it is ``readable`` or meets the run before (``floor``), the run after
-        (``ceiling``) or the bodies' ends."""
-        right = True
-        while not self.readable(run):
-            can_right = run.last < len(self.olds) and (ceiling is None or run.last < ceiling.first)
-            can_left = run.first > 0 and (floor is None or run.first > floor.last)
-            if not (can_right or can_left):
-                break
-            if (right and can_right) or not can_left:
-                run = _Run(run.first, run.last + 1, run.start, run.end + 1)
-            else:
-                run = _Run(run.first - 1, run.last, run.start - 1, run.end)
-            right = not right
+        """``run`` grown by one unchanged unit, when it is not ``readable`` and can grow: after
+        it or before it, in turn (by its length), a line break crossed last (a replacement keeps
+        to its line while it can), never into the run before (``floor``) or after
+        (``ceiling``) or past the bodies' ends."""
+        if self.readable(run):
+            return run
+        can_right = run.last < len(self.olds) and (ceiling is None or run.last < ceiling.first)
+        can_left = run.first > 0 and (floor is None or run.first > floor.last)
+        right = (run.last - run.first) % 2 == 0
+        if can_right and can_left:
+            breaks = ("\n" in self.olds[run.last], "\n" in self.olds[run.first - 1])
+            right = not breaks[0] if breaks[0] != breaks[1] else right
+        if can_right and (right or not can_left):
+            return _Run(run.first, run.last + 1, run.start, run.end + 1)
+        if can_left:
+            return _Run(run.first - 1, run.last, run.start - 1, run.end)
         return run
 
 
@@ -123,7 +125,7 @@ def replacements(before: str, after: str) -> list[Edit]:
     ``[]`` when they are the same."""
     bodies = _Bodies(before, after)
     runs = _changed_runs(bodies)
-    while True:
+    while True:  # every run grows one unit at a time, so close runs meet before they spread
         grown = [bodies.grown(run, runs[index - 1] if index else None,
                               runs[index + 1] if index + 1 < len(runs) else None)
                  for index, run in enumerate(runs)]

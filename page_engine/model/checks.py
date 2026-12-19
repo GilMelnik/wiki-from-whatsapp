@@ -31,8 +31,9 @@ claim cannot be repaired; it is recorded. ``new_problems`` says which problems o
 new to it after a change (a fix, a proofreading pass, a section move): a problem whose list
 only shrank is not. A page body holds the marks only: step 12 renders the
 references from the claims. A mark is ``[^<short id>]``, the short id's prefix from the
-``claim_records`` section of ``config.json``. ``strip_definitions`` takes the definitions out of a body stored
-before that change.
+``claim_records`` section of ``config.json``; ``any_marks`` lists every ``[^…]`` mark of a body, a
+claim's or not (the review site's Editor refuses one the page did not hold).
+``strip_definitions`` takes the definitions out of a body stored before that change.
 """
 
 from __future__ import annotations
