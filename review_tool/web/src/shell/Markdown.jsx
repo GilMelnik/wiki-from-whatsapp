@@ -9,7 +9,8 @@ import { blocks, inline } from "./markdown.js";
 // plain text; in a proposed fix, the words it takes out and the words it puts in; in a
 // reviewer's version drawn over the model's fix, also what it changes in the model's version.
 // A reference mark inside a change shows as "ref" even when the marks are hidden, so a change
-// that only puts in, takes out or moves a mark is still seen.
+// that only puts in, takes out or moves a mark is still seen. A tool may draw the marks that are
+// in no change its own way (`markView(id)`: the Editor's numbered chips).
 
 const HEADING_SIZES = { 1: "text-xl", 2: "text-lg", 3: "text-base", 4: "text-base", 5: "text-sm", 6: "text-sm" };
 
@@ -47,8 +48,9 @@ export function ChangeLabel({ change }) {
   );
 }
 
-function Piece({ piece, marks }) {
+function Piece({ piece, marks, markView }) {
   if (piece.type === "label") return <ChangeLabel change={piece.change} />;
+  if (piece.type === "mark" && markView && !piece.changes?.length) return markView(piece.id);
   if (piece.type === "mark") {
     if (piece.changes?.includes("gone")) {
       return (
@@ -83,10 +85,10 @@ function Piece({ piece, marks }) {
   return <span>{piece.text}</span>;
 }
 
-function Inline({ text, titles, marks, looks }) {
+function Inline({ text, titles, marks, looks, markView }) {
   return inline(text, titles).map((piece, index) => {
     const look = looks[piece.changes?.[0]];
-    if (!look || piece.type === "label") return <Piece key={index} piece={piece} marks={marks} />;
+    if (!look || piece.type === "label") return <Piece key={index} piece={piece} marks={marks} markView={markView} />;
     return (
       <span key={index} className={look.text}>
         <Piece piece={piece} marks={marks} />
@@ -97,15 +99,16 @@ function Inline({ text, titles, marks, looks }) {
 
 /** The markdown `text` rendered right to left; `marks`: show the reference marks (small);
  *  `className`: the text's colour (and any other look); `looks`: the look of each kind of
- *  change (default CHANGE_LOOKS; a reviewer's version of a fix draws what it puts in apart). */
-export function Markdown({ text, titles = {}, marks = true, className = "text-slate-900", looks = CHANGE_LOOKS }) {
+ *  change (default CHANGE_LOOKS; a reviewer's version of a fix draws what it puts in apart);
+ *  `markView(id)`: how a mark outside every change is drawn (default: a small dot). */
+export function Markdown({ text, titles = {}, marks = true, className = "text-slate-900", looks = CHANGE_LOOKS, markView = null }) {
   return (
     <div dir="rtl" lang="he" className={`space-y-3 text-[17px] leading-8 ${className}`}>
       {blocks(text).map((block, index) => {
         if (block.type === "heading") {
           return (
             <p key={index} role="heading" aria-level={block.level} className={`pt-2 font-semibold ${HEADING_SIZES[block.level]}`}>
-              <Inline text={block.text} titles={titles} marks={marks} looks={looks} />
+              <Inline text={block.text} titles={titles} marks={marks} looks={looks} markView={markView} />
             </p>
           );
         }
@@ -115,7 +118,7 @@ export function Markdown({ text, titles = {}, marks = true, className = "text-sl
             <List key={index} className={`space-y-1 ps-6 ${block.ordered ? "list-decimal" : "list-disc"}`}>
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex}>
-                  <Inline text={item} titles={titles} marks={marks} looks={looks} />
+                  <Inline text={item} titles={titles} marks={marks} looks={looks} markView={markView} />
                 </li>
               ))}
             </List>
@@ -124,7 +127,7 @@ export function Markdown({ text, titles = {}, marks = true, className = "text-sl
         if (block.type === "quote") {
           return (
             <blockquote key={index} className="border-s-4 border-slate-300 ps-3 text-slate-700">
-              <Inline text={block.text} titles={titles} marks={marks} looks={looks} />
+              <Inline text={block.text} titles={titles} marks={marks} looks={looks} markView={markView} />
             </blockquote>
           );
         }
@@ -137,7 +140,7 @@ export function Markdown({ text, titles = {}, marks = true, className = "text-sl
         }
         return (
           <p key={index}>
-            <Inline text={block.text} titles={titles} marks={marks} looks={looks} />
+            <Inline text={block.text} titles={titles} marks={marks} looks={looks} markView={markView} />
           </p>
         );
       })}
