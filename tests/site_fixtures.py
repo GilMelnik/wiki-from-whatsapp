@@ -26,6 +26,7 @@ from step_6_plan import operations
 from step_6_plan.model import find_node
 from step_5_same_complaint.claim_records import ClaimSources, Record
 from step_12_site.entity_tags import write_decisions
+from step_12_site.link_check import REQUEST, BrowserFactory, Opened, Opener
 from step_12_site.process_numbers import PipelineFiles
 from step_12_site.run import run
 from tests.claim_fixtures import claim_records, write_claim_inputs
@@ -39,6 +40,7 @@ GENERATED_AT = "2026-11-01T10:00:00Z"
 FIRST_MESSAGE, LAST_MESSAGE = "2023-01-15T09:30:00", "2024-06-20T21:05:00"
 SOURCE_RESOURCE_PREFIX = section("pages")["source_resource_prefix"]
 ANCHORS_FILE = "heading_anchors.json"
+LINKS_FILE = "web_links.json"
 # The claim counts of make_site_plan's metadata: 1,000 of 1,234 claims in the prompt, 81 %.
 PLAN_CLAIMS, PLAN_PROMPT_CLAIMS = 1234, 1000
 _ASKED = re.compile(r"^(\d+)\. h\d: (.*)$", re.MULTILINE)
@@ -60,6 +62,11 @@ def auto_anchors(user: str) -> dict[str, Any]:
     valid, distinct, and never one the request lists as taken (the list is in the hash)."""
     return {"anchors": [{"number": number, "anchor": "section-" + hashlib.sha256(f"{user}#{number}".encode()).hexdigest()[:10]}
                         for number in range(1, len(asked_headings(user)) + 1)]}
+
+
+def opens_all(address: str) -> Opened:
+    """A fake plain request of the link check: every address opens where it was written."""
+    return Opened(REQUEST, 200, address, "כותרת")
 
 
 class FakeAnchors:
@@ -204,12 +211,15 @@ def run_site(
     sources: ClaimSources | None = None,
     decisions: dict[str, str] | None = None,
     llm: FakeAnchors | None = None,
+    openers: tuple[Opener, BrowserFactory | None] = (opens_all, None),
 ) -> dict[str, Any]:
     """Write the inputs under ``tmp_path`` and build the site into ``tmp_path/docs``; the
     messages run from ``FIRST_MESSAGE`` to ``LAST_MESSAGE`` unless ``threads`` says otherwise.
     ``sources``: claim inputs already written (then ``claims`` is not used); ``decisions``:
     the owner's entity tag decisions (none by default); ``llm``: the anchors' fake model (a
-    ``FakeAnchors`` by default), the anchors kept in ``tmp_path/ANCHORS_FILE``."""
+    ``FakeAnchors`` by default), the anchors kept in ``tmp_path/ANCHORS_FILE``; ``openers``: the link check's
+    ways to open an address (by default every address opens, and nothing goes to the network),
+    its records kept in ``tmp_path/LINKS_FILE``."""
     plan_path, pages_path = tmp_path / "plan.json", tmp_path / "wiki_pages.json"
     threads_path = tmp_path / "threads.json"
     chat = make_threads(FIRST_MESSAGE, "2023-08-01T12:00:00", LAST_MESSAGE) if threads is None else threads
@@ -232,6 +242,8 @@ def run_site(
         numbers_files=write_count_inputs(tmp_path / "counted"),
         anchors_path=tmp_path / ANCHORS_FILE,
         llm=llm or FakeAnchors(),
+        links_path=tmp_path / LINKS_FILE,
+        openers=openers,
     )
 
 

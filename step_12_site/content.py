@@ -23,10 +23,11 @@ Entities the owner still has to decide on (``waiting``) get no tag.
 
 Wiki links in page bodies are resolved here: ``[[page_id|text]]`` becomes a relative markdown
 link to that page, ``[[label:label_id|text]]`` a link to the label's page; a link to a merged
-id goes to the survivor; a link to anything not published becomes its plain text. The web
-and e-mail addresses a page names in plain text become links in its ``docs/`` file
-(``step_12_site.web_links``). The references under a page are rendered from the claim
-records (``step_12_site.references``).
+id goes to the survivor; a link to anything not published becomes its plain text. The
+e-mail addresses a page names in plain text, and the web addresses the link check has
+opened (``web_opens``, from ``step_12_site.link_check``), become links in its ``docs/``
+file (``step_12_site.web_links``). The references under a page are rendered from the
+claim records (``step_12_site.references``).
 
 A page that cites a withheld claim (``withheld``: a negative statement about a named entity
 that fewer than two members reported, ``step_5_same_complaint.withhold``) is an issue of kind
@@ -129,8 +130,10 @@ class Site:
         entity_names: Mapping[str, Sequence[str]] | None = None,
         tag_decisions: Mapping[str, str] | None = None,
         numbers: ProcessNumbers | None = None,
+        web_opens: Mapping[str, str] | None = None,
     ) -> None:
         self.plan = check_plan(plan)
+        self.web_opens = web_opens or {}
         self.period = period
         unplanned = sorted(set(pages) - set(plan["pages"]))
         if unplanned:
@@ -307,7 +310,7 @@ class Site:
         for page_id in self.order:
             front_matter = self.pages[page_id]["front_matter"]
             source = page_file(page_id)
-            linked = with_web_links(self.resolve_links(page_id, lambda file: _href(source, file)))
+            linked = with_web_links(self.resolve_links(page_id, lambda file: _href(source, file)), self.web_opens)
             body = self.references.with_references(linked)
             files[page_file(page_id)] = render_page(front_matter, body)
         for label_id in self.labels:
