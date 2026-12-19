@@ -6,9 +6,14 @@
 // whether it can be accepted now and, when the numbers it keeps stand in another order, its
 // `warning`. A page's edits show under two headings, the mistakes first; "Accept all mistakes"
 // takes the waiting mistakes but those with a warning (the owner decides those one by one),
-// "Reject all rewordings" every waiting rewording. Nothing takes both groups at once.
+// "Reject all rewordings" every waiting rewording. Nothing takes both groups at once. Under
+// each edit, the reviews the orchestrator and the readers wrote of it (the shell's reviews.js
+// and FixReviews.jsx, as the Outline's fixes have them; GET /edits/page `reviews`), each
+// reviewer's version drawn over the model's change with "Accept this version" (POST
+// /edits/accept_version); the list's rows carry the review badges. No button accepts the edits
+// every reviewer called sound: the orchestrator accepts those before the owner opens the tab.
 
-import { ACCEPT, countText, formatCount, PROPOSED, REJECT, statusText } from "@shell";
+import { ACCEPT, countText, formatCount, PROPOSED, REJECT, reviewBadges, reviewsProblemNotes, statusText } from "@shell";
 
 export const TOOL_ID = "proofreading";
 // The two screens of a phone: the list of pages, or the one page chosen.
@@ -68,6 +73,12 @@ export function languageRowBadges(page) {
   return [MISTAKE, REWORDING]
     .filter((group) => (page.waiting?.[group] ?? 0) > 0)
     .map((group) => ({ key: group, text: groupCount(group, page.waiting[group]), title: GROUP_WORDS[group].rowTitle, tone: GROUP_WORDS[group].tone }));
+}
+
+/** Whether an edit (of GET /edits/page `fixes`) shows its reviews: not before the readers ran
+ *  (no reviews file), unless it was accepted in a reviewer's version. */
+export function showsReviews(page, edit) {
+  return page?.reviews_file !== false || Boolean(edit.model);
 }
 
 /** The still-proposed edits of a page (GET /edits/page) in `group`. */
@@ -155,7 +166,7 @@ export function languageDecisionText(route, result) {
 }
 
 // What the Proofreading tool says and where it asks (GET /edits, /edits/page, POST /edits/accept
-// | reject | undo).
+// | reject | undo | accept_version). The tool adds the reviews under each edit (`FixExtra`).
 export const LANGUAGE_KIND = {
   route: "/edits",
   title: "Language edits",
@@ -163,15 +174,17 @@ export const LANGUAGE_KIND = {
   waitingSection: "Edits to decide",
   waitingTitle: "Pages whose language edits wait for a decision",
   overview:
-    "Step 11 reads the text that was never proofread and proposes language edits; it changes no text. Each page shows its mistakes first: skim them and accept them all at once. Then its rewordings: accept the ones you like one by one, and reject the rest at once. Each edit is checked again on the page as it stands when you accept it. A rejected edit leaves its sentence as it is and is not proposed again.",
+    "Step 11 reads the text that was never proofread and proposes language edits; it changes no text. Each page shows its mistakes first: skim them and accept them all at once. Then its rewordings: accept the ones you like one by one, and reject the rest at once. Under each edit, what the orchestrator and the readers said of it, and any version of it they proposed. Each edit is checked again on the page as it stands when you accept it. A rejected edit leaves its sentence as it is and is not proposed again.",
   openLabel: "Open the first page with edits to decide",
   plainNote: "Each edit shows the paragraph it stands in, under the section it is in; a line at the side marks it. The grey text after it is the start of what follows on the page.",
   stored: { page: "page", item: "edit", doneOpen: "doneOpen" },
   emptyText: languageEmptyText,
   summary: languageSummary,
-  rowBadges: languageRowBadges,
+  rowBadges: (page) => [...languageRowBadges(page), ...reviewBadges(page)],
   kindLabel: languageKindLabel,
   sections: languageSections,
   pageActions: () => [],
   decisionText: languageDecisionText,
+  pageNotes: reviewsProblemNotes,
+  noun: "edit",
 };

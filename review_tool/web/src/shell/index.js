@@ -54,12 +54,14 @@ export { useMessageSelection, useThreadColors } from "./messageHooks.js";
 export { ClaimChange, ClaimFacts, ConversationPart, CorrectedBadge, CorrectionBefore, DroppedNote, Placement, RepairedBadge, Siblings } from "./ClaimConversation.jsx";
 
 // A written page's text with its changes drawn, and the proposals to a page (the Outline's
-// fixes, the Proofreading tool's language edits): their list, one page of them, and the state
-// of a list; their pure helpers come with pure.js (markdown.js, changes.js, proposals.js).
+// fixes, the Proofreading tool's language edits): their list, one page of them, the reviews of
+// a proposal, and the state of a list; their pure helpers come with pure.js (markdown.js,
+// changes.js, proposals.js, reviews.js).
 export { Markdown, VERSION_LOOKS } from "./Markdown.jsx";
 export { ChangeLegend } from "./ChangeLegend.jsx";
 export { Accounting, AccountingLine } from "./Accounting.jsx";
-export { Passage, ProposalsPanel, ProposedEdit } from "./ProposalsPanel.jsx";
+export { NumbersWarning, Passage, ProposalsPanel, ProposedEdit } from "./ProposalsPanel.jsx";
+export { FixReviews } from "./FixReviews.jsx";
 export { ProposalsList, ProposalsOverview } from "./ProposalsList.jsx";
 export { useProposals } from "./useProposals.js";
 export { useNarrow } from "./useNarrow.js";

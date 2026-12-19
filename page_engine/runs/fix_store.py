@@ -28,7 +28,9 @@ edited copy, the fixes file) and works on the files as they are then. For fixes:
 - ``accept_as(page_id, fix_id, version, of, by)`` accepts one fix in a reviewer's version
   (``page_engine.fixes.reviews_file``: a suggestion of a review) the same way: the version's
   fields take the place of the model's, which the fix keeps (``fixes_file.MODEL``), with who
-  proposed the version (``ACCEPTED_FROM``).
+  proposed the version (``ACCEPTED_FROM``). A refined section or a language edit is accepted in
+  a version the same way (task 126); which fields a version replaces and how its ``of`` is
+  taken is the kind's (``Proposals.versions``).
 - ``reject(page_id, fix_ids)`` marks the fixes rejected; the page is not written, unless that
   decided its last fix.
 - When every fix of the page's latest ask is decided, the page is stored with its stored state
@@ -74,14 +76,13 @@ from page_engine.fixes.fixes_file import (
     last_accept,
     latest_ask,
     latest_of,
-    model_version,
     page_fixes,
     page_proposals,
     read_fixes,
     stored_state,
     write_fixes,
 )
-from page_engine.fixes.reviews_file import VERSION_FIELDS, fix_of
+from page_engine.fixes.reviews_file import VERSIONS, Versions
 from page_engine.model.inputs import rebased
 from page_engine.model.text import current_text
 from page_engine.runs.page_files import (
@@ -140,6 +141,11 @@ class Proposals:
     @property
     def plural(self) -> str:
         return PLURALS[self.name]
+
+    @property
+    def versions(self) -> Versions:
+        """What a reviewer's version of one of them is (``reviews_file.VERSIONS``)."""
+        return VERSIONS[self.name]
 
     def held_back(self, waiting: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         """The still-proposed proposals "accept all" leaves for the owner (none)."""
@@ -297,21 +303,24 @@ class FixStore:
     def accept_as(self, page_id: str, fix_id: str, version: Mapping[str, Any], of: str,
                   by: Sequence[str], digest: str | None = None) -> dict[str, Any]:
         """Accept the proposed fix ``fix_id`` in a reviewer's version (``version``: the fields
-        of ``reviews_file.VERSION_FIELDS``) as ``accept`` accepts it, with the same checks; ``of``:
-        the ``reviews_file.fix_of`` the version was proposed for (a fix that changed since is
-        refused), ``by``: who proposed it. The fix keeps the model's fields in
-        ``fixes_file.MODEL`` and ``by`` in ``ACCEPTED_FROM``; a version that does not fit leaves
-        the fix as the model wrote it (``refused``). Returns what ``accept`` returns."""
+        of the kind's ``versions.fields``: a fix's ``reviews_file.VERSION_FIELDS``, a language
+        edit's ``new`` and ``why``) as ``accept`` accepts it, with the same checks; ``of``: the
+        ``reviews_file.fix_of`` the version was proposed for (a proposal that changed since is
+        refused), ``by``: who proposed it. The proposal keeps the model's fields in
+        ``fixes_file.MODEL`` and ``by`` in ``ACCEPTED_FROM`` (a language edit also takes the
+        version's ``warning``); a version that does not fit leaves it as the model wrote it
+        (``refused``). Returns what ``accept`` returns."""
+        versions = self.kind.versions
         with file_locks(*self.locked):
             wiki = self.files.load()
             payload = read_fixes(self.path)
             self._check(wiki, payload, page_id, digest)
             [fix] = self._chosen(payload, page_id, [fix_id])
-            if fix_of(fix) != of:
-                raise FixRefused(f"The fix {fix_id} is not the one that was reviewed: look at it "
-                                 "again.")
-            fix.update({MODEL: model_version(fix), ACCEPTED_FROM: list(by),
-                        **{key: version[key] for key in VERSION_FIELDS}})
+            if versions.of(fix) != of:
+                raise FixRefused(f"The {self.kind.one} {fix_id} is not the one that was "
+                                 "reviewed: look at it again.")
+            fix.update({**versions.in_version(fix, version), MODEL: versions.model_version(fix),
+                        ACCEPTED_FROM: list(by)})
             return self._accepted(wiki, payload, page_id, [fix])
 
     def _accepted(self, wiki: Wiki, payload: dict[str, Any], page_id: str,

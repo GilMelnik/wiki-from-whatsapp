@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { accountingLines } from "../src/shell/proposals.js";
-import { FIX_FILTERS, FIXES_KIND, versionDifferences } from "../src/tools/outline/fixes.js";
+import { versionDifferences } from "../src/shell/reviews.js";
+import { FIX_FILTERS, FIXES_KIND } from "../src/tools/outline/fixes.js";
 import { askFacts, REFINE_KIND, refineEmptyText, refineNotes, sectionHeading } from "../src/tools/outline/refine.js";
 import { DETAIL_SCREEN, LIST_SCREEN, REFINE_VIEW, shownScreen, VIEWS } from "../src/tools/outline/selection.js";
 

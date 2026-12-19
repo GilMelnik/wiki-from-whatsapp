@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { FIXES_ARTIFACT, Layout, ProposalsList, ProposalsOverview, ProposalsPanel, UpdateFilter, useNarrow, useProposals, useStoredState } from "@shell";
+import { FIXES_ARTIFACT, FixReviews, Layout, ProposalsList, ProposalsOverview, ProposalsPanel, UpdateFilter, useNarrow, useProposals, useStoredState } from "@shell";
 import { api } from "./api.js";
-import { DETAIL_SCREEN, LANGUAGE_KIND, LIST_SCREEN, phoneScreen, TOOL_ID } from "./proofreading.js";
+import { DETAIL_SCREEN, LANGUAGE_KIND, LIST_SCREEN, phoneScreen, showsReviews, TOOL_ID } from "./proofreading.js";
 
 // Proofreading: the language edits step 11 proposes, built as the Outline's Fixes list is (the
 // shell's list of proposals): the pages whose edits wait on the left, the chosen page alone in
@@ -13,6 +13,17 @@ import { DETAIL_SCREEN, LANGUAGE_KIND, LIST_SCREEN, phoneScreen, TOOL_ID } from 
 // wait. The choice is remembered in the browser. On a phone the list and the chosen page are
 // two screens, with a way back. "Changed by the last update" keeps the pages step 11 asked in the
 // last update and their edits of those asks, proposed and decided (each marked in every view).
+// Under each edit, its reviews (the shell's FixReviews, as the Outline's fixes): who said what,
+// each reviewer's version drawn over the model's change with "Accept this version"; an edit
+// accepted in a version says whose and shows the model's own. Before the readers ran (no
+// reviews file) an edit shows no reviews.
+
+/** The reviews of one edit, when it shows them (proofreading.showsReviews). */
+function EditReviews(props) {
+  return showsReviews(props.page, props.fix) ? <FixReviews {...props} /> : null;
+}
+
+const LANGUAGE = { ...LANGUAGE_KIND, FixExtra: EditReviews };
 
 // The proofreading record says when step 11 last read the pages: every accept changes a page,
 // so its "out of date, run step 11" notice would follow each decision; this tool keeps quiet
@@ -28,7 +39,7 @@ function ProofreadingTool({ tool }) {
   const [busy, setBusy] = useState(false);
   // The fixes file holds the edits: a change to it reloads the list.
   const watch = useMemo(() => [...tool.reads, FIXES_ARTIFACT], [tool.reads]);
-  const shown = useProposals(LANGUAGE_KIND, { api, toolId: TOOL_ID, watch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), updated });
+  const shown = useProposals(LANGUAGE, { api, toolId: TOOL_ID, watch, narrow, busy, onOpen: () => setScreen(DETAIL_SCREEN), updated });
 
   const back = narrow ? (
     <button type="button" className="btn btn-sm" onClick={() => setScreen(LIST_SCREEN)}>
@@ -38,7 +49,7 @@ function ProofreadingTool({ tool }) {
   const main = shown.page ? (
     <ProposalsPanel
       key={shown.pageId}
-      kind={LANGUAGE_KIND}
+      kind={LANGUAGE}
       api={api}
       toolId={TOOL_ID}
       pageId={shown.pageId}

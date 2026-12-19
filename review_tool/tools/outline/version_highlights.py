@@ -245,13 +245,17 @@ def version_marked(body: str, model_edits: Sequence[Mapping[str, str]],
 
 
 def version_passages(body: str, model_edits: Sequence[Mapping[str, str]],
-                     version_edits: Sequence[Mapping[str, str]], visible: Visible
-                     ) -> dict[str, Any]:
+                     version_edits: Sequence[Mapping[str, str]], visible: Visible, *,
+                     around: bool = True) -> dict[str, Any]:
     """A reviewer's version where it stands on ``body``, drawn over the model's fix (see the
-    module docstring): ``{passages, undrawn, against_model}``."""
+    module docstring): ``{passages, undrawn, against_model}``; ``around``: as
+    ``fix_highlights.fix_passages`` (``False``: a language edit's paragraph and the start of
+    what follows)."""
     found = version_marked(body, model_edits, version_edits)
     if found is None:
-        return {**fix_passages(body, version_edits, visible), "against_model": False}
+        return {**fix_passages(body, version_edits, visible, around=around),
+                "against_model": False}
     spans, undrawn = found
-    return {"passages": marked_passages(body, spans, visible, reads=(READS["P"], READS["R"])),
+    return {"passages": marked_passages(body, spans, visible, around=around,
+                                        reads=(READS["P"], READS["R"])),
             "undrawn": undrawn, "against_model": True}

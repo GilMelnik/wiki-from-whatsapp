@@ -8,7 +8,10 @@ stored with its proofreading record (``stored_page``, which step 11's run uses t
   copy when there is one), by the rules the run kept it by (``page_engine.fixes.language``:
   ``page_check``, ``LanguageCheck.alone``), one after another when several are accepted at
   once. One that no longer fits (its text changed under it: a move, a hand edit, a fix) or
-  breaks a rule now cannot be accepted, and the answer says why.
+  breaks a rule now cannot be accepted, and the answer says why. An edit accepted in a
+  reviewer's version (``FixStore.accept_as``, task 126: another ``new`` and ``why`` for the
+  same ``old``, ``reviews_file.EditVersions``) is checked and applied the same way with the
+  version's text; one that does not pass stays as the model wrote it.
 - What is stored on the page: its body with the accepted edits made, its summary and
   ``entities`` taken again from it (``page_engine.model.front_matter``: ``lead_summary``,
   ``page_entities``), and its ``language_edits`` record: each accepted edit is added to

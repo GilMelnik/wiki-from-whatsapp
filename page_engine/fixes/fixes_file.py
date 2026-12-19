@@ -14,7 +14,7 @@ written under its lock::
         "language": {
             "asks": [{ask, at, model, new_sentences, edits: n, dropped: {reason: n}}],
             "edits": [{id, ask, old, new, kind, why, warning, sentences: [fingerprint],
-                       status, problem, decided_at, made?}]},
+                       status, problem, decided_at, made?, model?, accepted_from?}]},
         "refine": {
             "asks": [{ask, at, model, sections, proposals, unchanged, words: {now, target},
                       dropped_language, odd: [text]}],
@@ -55,8 +55,11 @@ reason) and one entry per edit: the editor's fields, a stable ``id``
 (``<page_id>:L<ask>.<n>``), ``warning`` (``language.number_warning``, ``null``: none),
 ``sentences`` (the fingerprints of the sentences its ``old`` stood in at the run), ``status``,
 ``problem``, ``decided_at`` and, once accepted, ``made`` (the fingerprints of the sentences its
-new text stands in). A page step 11 reads again, or that step 8 or step 9 asks (``record_ask``)
-or writes in full, drops its still-proposed language edits; the decided ones and every ask stay.
+new text stands in). An edit accepted in a reviewer's version (task 126) holds that version's
+``new``, ``why`` and ``warning``, the model's ``old, new, kind, why, warning`` in ``model`` and
+``accepted_from``, as a fix does. A page step 11 reads again, or that step 8 or step 9 asks
+(``record_ask``) or writes in full, drops its still-proposed language edits; the decided ones
+and every ask stay.
 A file written before task 106 has no ``language`` lists and is read as it is.
 
 ``refine`` holds the REFINED SECTIONS step 10 proposed for the page (task 120,
@@ -182,10 +185,10 @@ def fix_key(fix: Mapping[str, Any]) -> str:
     return fingerprint({key: fix[key] for key in FIX_FIELDS})
 
 
-def model_version(fix: Mapping[str, Any]) -> dict[str, Any]:
-    """The fix as the model proposed it (``FIX_FIELDS``), also once it was accepted in a
-    reviewer's version."""
-    return dict(fix.get(MODEL) or {key: fix[key] for key in FIX_FIELDS})
+def model_version(fix: Mapping[str, Any], fields: Sequence[str] = FIX_FIELDS) -> dict[str, Any]:
+    """The proposal as the model proposed it (its ``fields``: a fix's by default), also once
+    it was accepted in a reviewer's version."""
+    return dict(fix.get(MODEL) or {key: fix[key] for key in fields})
 
 
 def asked_moves(payload: Mapping[str, Any], *, settled: bool = False) -> dict[str, set[int]]:
