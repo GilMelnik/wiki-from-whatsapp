@@ -47,6 +47,7 @@ from urllib.parse import urljoin
 
 import yaml
 from mkdocs.config.defaults import MkDocsConfig
+from mkdocs.exceptions import PluginError
 from mkdocs.structure.files import Files
 from mkdocs.structure.pages import Page
 
@@ -130,12 +131,7 @@ def _dropped(match: re.Match[str]) -> str:
 
 def strip_marks(body: str) -> str:
     """``body`` without its reference marks (and the space before them)."""
-
-    def drop(match: re.Match[str]) -> str:
-        following = match.string[match.end():match.end() + 1]
-        return "" if not following or following in _CLOSES else " "
-
-    return _MARKS.sub(drop, body)
+    return _MARKS.sub(_dropped, body)
 
 
 def without_orphans(body: str) -> str:
@@ -264,7 +260,11 @@ def on_post_build(config: MkDocsConfig) -> None:
                 target = site / source.relative_to(twins_dir)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
-    twins = Twins.of(config.extra["agent_markdown"])
+    try:
+        twins = Twins.of(config.extra["agent_markdown"])
+    except KeyError as exc:
+        raise PluginError(f"mkdocs.yml has no extra.agent_markdown.{exc.args[0]}: run step 12 "
+                          "(python -m step_12_site.run) to write it") from exc
     index_path = Path(config.docs_dir) / twins.index_file
     if not index_path.is_file():
         return

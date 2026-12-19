@@ -9,6 +9,7 @@ on:
       - "overrides/**"
       - "step_12_site/hebrew_search.py"
       - "step_12_site/agent_hook.py"
+      - "step_12_site/heading_hook.py"
       - "wrangler.jsonc"
       - "worker/**"
       - "config.json"
