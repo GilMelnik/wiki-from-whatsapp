@@ -75,9 +75,24 @@ page-wide list for the main claims whose marks stood in the section, each with t
 10 sends again, or that step 8 or step 9 asks or writes in full, drops its still-proposed
 refined sections; a page step 10 sends drops its still-proposed language edits.
 
+``editor`` holds the OWNER'S OWN EDITS of the page, made in the review site's Editor (task
+127b, ``page_engine.fixes.owner_edit``, ``page_engine.runs.editor_store``): one SAVE per
+"Save", never a proposal (nothing reads it as one: the planner, ``summary``, ``proposed`` and
+the Outline and Proofreading screens read only the other lists): ``{id: "<page_id>:E<n>",
+kind: "edit" | "restore", note, edits: [{old, new}], claims: [{claim, role, mark, from, to}],
+warnings: [text], sentences: [fingerprint], restores: save id | null, status, problem,
+decided_at, undone_at?}``. ``edits`` is the save's record of what changed, the fewest
+replacements (``page_engine.model.body_diff``); ``claims`` how the save moved each claim
+whose marks or point it changed (``mark``: ``gone``, ``back``, ``untold``, ``told``; ``from``
+/ ``to``: ``{"point": {kind, statement}}``, ``{"left_out": reason}`` or ``null``);
+``sentences`` the sentences the owner typed or changed, recorded proofread on the page;
+``restores`` the save a restore puts back. ``status`` is ``accepted`` (the save is on the
+page) or ``undone`` (the store's undo put the files back, ``undone_at``); ``decided_at`` is
+when it was saved. A page that only has saves has empty ``asks`` and ``fixes``.
+
 ``accepts`` is the record each accept leaves for its undo (``page_engine.runs.fix_store``), of
-fixes or (``kind``: ``language``) of language edits. Short ids, ids and the model's edits only;
-the file is private like the pages.
+fixes or (``kind``: ``language``, ``refine`` or ``editor``) of the other kinds. Short ids, ids
+and the edits only; the file is private like the pages.
 """
 
 from __future__ import annotations
@@ -104,12 +119,14 @@ from utils.reconcile import fingerprint
 from utils.timestamps import utc_now_z
 
 PROPOSED, ACCEPTED, REJECTED = "proposed", "accepted", "rejected"
+# The status of an owner's save the store's undo took back (``editor``).
+UNDONE = "undone"
 STATE_KEYS = ("writer", "brief", "claims")
-# The three kinds of proposal (an accept of language edits or refined sections records its
-# kind; one of fixes none).
-FIXES, LANGUAGE, REFINE = "fixes", "language", "refine"
-# Where a page keeps the proposals of a kind other than the fixes: its own list of them.
-SIDE_LISTS = {LANGUAGE: "edits", REFINE: "proposals"}
+# The three kinds of proposal and the owner's own edits (an accept of any but the fixes records
+# its kind).
+FIXES, LANGUAGE, REFINE, EDITOR = "fixes", "language", "refine", "editor"
+# Where a page keeps the items of a kind other than the fixes: its own list of them.
+SIDE_LISTS = {LANGUAGE: "edits", REFINE: "proposals", EDITOR: "saves"}
 MADE = "made"
 # A fix's model fields; a fix accepted in a reviewer's version keeps the model's in ``MODEL``.
 FIX_FIELDS = ("kind", "why", "edits", "joins", "points", "left_out")
@@ -241,7 +258,8 @@ def _side(payload: Mapping[str, Any], page_id: str, kind: str) -> Mapping[str, A
 
 
 def side_proposals(payload: Mapping[str, Any], page_id: str, kind: str) -> list[dict[str, Any]]:
-    """The page's proposals of ``kind`` (``LANGUAGE`` or ``REFINE``), in order."""
+    """The page's proposals of ``kind`` (``LANGUAGE`` or ``REFINE``), or its saves
+    (``EDITOR``), in order."""
     return list(_side(payload, page_id, kind).get(SIDE_LISTS[kind]) or [])
 
 
@@ -262,7 +280,8 @@ def proposed_language(payload: Mapping[str, Any], page_id: str) -> list[dict[str
 
 
 def page_proposals(payload: Mapping[str, Any], page_id: str, kind: str) -> list[dict[str, Any]]:
-    """The page's proposals of ``kind`` (``FIXES``, ``LANGUAGE`` or ``REFINE``), in order."""
+    """The page's proposals of ``kind`` (``FIXES``, ``LANGUAGE`` or ``REFINE``), or its saves
+    (``EDITOR``), in order."""
     return page_fixes(payload, page_id) if kind == FIXES else side_proposals(payload, page_id, kind)
 
 

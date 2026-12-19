@@ -384,6 +384,9 @@
       "suggestions_file": "section_suggestions.json",
       "move_mode": "section_move"
     },
+    "owner_edits": {
+      "diff_max_unit_pairs": 1000000
+    },
     "fixes": {
       "file": "page_fixes.json",
       "reviews_file": "fix_reviews.json",
