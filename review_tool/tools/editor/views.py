@@ -17,8 +17,9 @@
 - ``history``: every save of the page, the newest first, with its record (``note``,
   ``edits``, ``claims``, ``warnings``, ``restores``, ``status``, ``decided_at``), whether it can
   be restored (``restorable``, ``why_not``) and its differences drawn as a fix is drawn
-  (``fix_highlights.fix_passages``: ``passages``, ``undrawn``): on the page as it is with the
-  save put back, when it can be; else each replacement alone (``alone``: no place on the page
+  (``fix_highlights.fix_passages``: ``passages``, ``undrawn``), passage by passage
+  (``owner_edit.passage_edits``): on the page as it is with the save put back, when it can be;
+  else each passage alone (``alone``: no place on the page
   to name).
 - ``edit_answer``: what a new body (or a restore) does, nothing stored: its ``edits`` drawn on
   the page as it is (``passages``, ``undrawn``), ``refused``, ``warnings``, ``leaving`` (the
@@ -26,7 +27,7 @@
   brings back), ``stopped`` (the waiting proposals it
   would leave unfit, each with its kind in words and the tab it is decided in: ``worded``, which
   words a save's answer the same way) and ``sentences`` (how many sentences the owner typed or
-  changed).
+  changed), and ``warnings_digest``, which the save sends back (``OwnerEdit.warnings_digest``).
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from page_engine.fixes.fixes_file import (
     REFINE,
     page_proposals,
 )
-from page_engine.fixes.owner_edit import WAITING_KINDS, EditCheck, OwnerEdit
+from page_engine.fixes.owner_edit import WAITING_KINDS, EditCheck, OwnerEdit, passage_edits
 from page_engine.model.checks import cited_ids, prose_words
 from page_engine.model.names_in_text import link_text
 from page_engine.model.sections import TOP, outline
@@ -125,11 +126,11 @@ def claims_of(view: OutlineView, check: EditCheck | None, body: str,
 
 def _drawn(check: EditCheck, save: Mapping[str, Any], visible: Visible) -> dict[str, Any]:
     """A save's differences drawn (see the module docstring)."""
-    before = check.restore_body(save)
+    before, edits = check.restore_body(save), passage_edits(save) or save["edits"]
     if before is not None:
-        return {**fix_passages(before, save["edits"], visible), "alone": False}
+        return {**fix_passages(before, edits, visible), "alone": False}
     drawn: dict[str, Any] = {"passages": [], "undrawn": [], "alone": True}
-    for edit in save["edits"]:
+    for edit in edits:
         alone = fix_passages(edit["old"], [edit], visible, around=False)
         drawn["passages"] += alone["passages"]
         drawn["undrawn"] += alone["undrawn"]
@@ -185,4 +186,4 @@ def edit_answer(view: OutlineView, check: EditCheck, found: OwnerEdit) -> dict[s
     return {"edits": found.edits, **drawn, "refused": found.refused, "warnings": found.warnings,
             **worded(view, {"leaving": found.leaving, "returning": found.returning,
                             "stopped": found.stopped}),
-            "sentences": len(found.sentences)}
+            "sentences": len(found.sentences), "warnings_digest": found.warnings_digest}

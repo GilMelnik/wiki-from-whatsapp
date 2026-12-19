@@ -40,10 +40,10 @@ export function PageEditor({ pageId, list, back, busy, onBusy, onSaved, titles }
     if (answer.page?.page_id === pageId) loaded.setData(answer.page);
     onSaved(answer);
   };
-  const save = async (note, warned) => {
+  const save = async (note) => {
     onBusy(true);
     try {
-      const answer = await api.post("/save", { page_id: pageId, digest: page.digest, ...review, note, warnings_seen: warned });
+      const answer = await api.post("/save", { page_id: pageId, digest: page.digest, ...review, note, warnings_digest: check.data?.warnings_digest ?? null });
       toast.success(savedText(answer.result));
       setStored((previous) => {
         const { [pageId]: dropped, ...rest } = previous;

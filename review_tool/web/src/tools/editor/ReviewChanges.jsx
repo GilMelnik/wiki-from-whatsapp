@@ -21,7 +21,7 @@ export function ReviewChanges({ title, check, restore, busy, onBack, onSave, tit
         ‹ Back to editing
       </button>
       {label && (
-        <button type="button" className={`btn min-h-[2.75rem] ${warned ? "btn-danger" : "btn-primary"} ms-auto`} disabled={busy || check.loading} onClick={() => onSave(note, warned)}>
+        <button type="button" className={`btn min-h-[2.75rem] ${warned ? "btn-danger" : "btn-primary"} ms-auto`} disabled={busy || check.loading} onClick={() => onSave(note)}>
           {label}
         </button>
       )}

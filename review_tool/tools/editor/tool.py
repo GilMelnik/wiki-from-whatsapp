@@ -11,14 +11,14 @@ page bodies). Endpoints, under ``/api/editor`` (the answers: ``views``):
   (``views.page_view``); 404 when it has no text
 - ``POST /check``   ``{page_id, body | restores, digest?}`` → what the new body (or the
   restore of the save ``restores``) does, nothing stored (``views.edit_answer``): the
-  differences drawn, ``refused``, ``warnings``, ``leaving``, ``stopped``; 409 when ``digest``
-  is given and the page changed since
-- ``POST /save``    ``{page_id, digest, body | restores, note, warnings_seen}`` → ``{result,
+  differences drawn, ``refused``, ``warnings`` and their ``warnings_digest``, ``leaving``,
+  ``returning``, ``stopped``; 409 when ``digest`` is given and the page changed since
+- ``POST /save``    ``{page_id, digest, body | restores, note, warnings_digest}`` → ``{result,
   list, page}``: the save (``EditorStore.save``: its id, the claims it took off the page, its
   warnings and the waiting proposals it left unfit), then the list and the page as they are
   now. A RESTORE is a save with ``restores``. Refused (409) when the page changed since the
-  ``digest`` was read, when the check refuses the change, or when it has warnings and
-  ``warnings_seen`` is false
+  ``digest`` was read, when the check refuses the change, or when its warnings are not the
+  ones the screen showed (``warnings_digest`` of ``/check``; none sent: no warning)
 - ``POST /undo``    ``{id}`` → ``{result, list, page}``: the store's last accept put back
   (``FixStore.undo``; the screen offers it when that accept is an owner's save)
 
@@ -56,7 +56,7 @@ class CheckBody(BaseModel):
 
 class SaveBody(CheckBody):
     note: str = ""
-    warnings_seen: bool = False
+    warnings_digest: str | None = None
 
 
 class EditorTool:
@@ -120,7 +120,7 @@ class EditorTool:
         with as_http_errors():
             result = EditorStore(self.files()).save(
                 body.page_id, body.digest, body=body.body, restores=body.restores,
-                note=body.note, warnings_seen=body.warnings_seen)
+                note=body.note, warnings_digest=body.warnings_digest)
         return self._done(result, body.page_id)
 
     def undo(self, body: UndoBody) -> dict[str, Any]:
