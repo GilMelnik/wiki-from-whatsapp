@@ -51,7 +51,8 @@ a heading and BASE's did not) that is neither stored so nor in the stored record
 said as not kept: its heading is not in the page's text after the take-in (the pipeline renamed
 it, or the edit was not taken in), or the heading's text holds a link (the docs file and the
 page's text write a link differently, so it is never matched). A heading without an anchor is reported (the
-next step 12 asks the model for one). A front matter change is reported and not taken in.
+next step 12 asks the model for one). A front matter change is reported and not taken in, until a build writes the
+key as THEIRS has it (the change was made in the plan).
 """
 
 from __future__ import annotations
@@ -120,8 +121,9 @@ def _text_headings(text: str) -> set[tuple[int, str]]:
 @dataclass(frozen=True)
 class PageEdit:
     """One page's docs file at BASE (``base``, the commit) and at THEIRS (``commit``; ``theirs``,
-    the file): their texts, the front matter keys that differ, THEIRS' headings without an
-    anchor and the owner's anchors (the anchored headings of THEIRS that BASE's file lacks)."""
+    the file): their texts, the front matter keys the owner changed (they differ between the
+    two, and a build now writes them otherwise than THEIRS has them), THEIRS' headings without
+    an anchor and the owner's anchors (the anchored headings of THEIRS that BASE's file lacks)."""
 
     page_id: str
     base: str
@@ -134,14 +136,17 @@ class PageEdit:
     owner_anchors: list[StoredHeading]
 
     @staticmethod
-    def of(page_id: str, commits: tuple[str, str], before: str, theirs: str) -> PageEdit:
+    def of(page_id: str, commits: tuple[str, str], before: str, theirs: str, built: str | None) -> PageEdit:
+        """``built``: the page's docs file as a build writes it now (``None``: it writes none)."""
         name = page_file(page_id)
         old = read_docs_page(before, TWINS.labels_dir, f"{name} at BASE")
         new = read_docs_page(theirs, TWINS.labels_dir, f"{name} at THEIRS")
+        now = None if built is None else read_docs_page(built, TWINS.labels_dir, f"{name} as built").front_matter
         keys = sorted({*old.front_matter, *new.front_matter})
         was = anchored(before)
         return PageEdit(page_id, *commits, theirs, old.text, new.text,
-                        [key for key in keys if old.front_matter.get(key) != new.front_matter.get(key)],
+                        [key for key in keys if old.front_matter.get(key) != new.front_matter.get(key)
+                         and (now is None or now.get(key) != new.front_matter.get(key))],
                         [heading.text for heading, carries in _headings(theirs) if not carries],
                         [heading for heading in anchored(theirs) if heading not in was])
 
@@ -176,10 +181,9 @@ def _misfit(body: str, edits: Sequence[Mapping[str, str]]) -> str:
 
 
 def taken_since(saves: Sequence[Mapping[str, Any]], base: str) -> Mapping[str, Any] | None:
-    """The page's latest save made by the command when that run's BASE was ``base`` (``None``:
-    its latest such save had another BASE, or it has none)."""
-    save = next((save for save in reversed(saves) if save.get("repository")), None)
-    return save if save is not None and save["repository"].get("base") == base else None
+    """The page's latest save made by the command in a run whose BASE was ``base`` (``None``:
+    it has none)."""
+    return next((save for save in reversed(saves) if (save.get("repository") or {}).get("base") == base), None)
 
 
 @dataclass(frozen=True)

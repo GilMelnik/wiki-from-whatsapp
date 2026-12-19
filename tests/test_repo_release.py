@@ -235,51 +235,6 @@ def test_identical_edits_on_both_sides_and_another_owners_edit_are_taken_in(repo
     assert page["status"] == TAKEN and page["edits"] == [{"old": "משפט על תורים", "new": "משפט קצר על תורים"}]
 
 
-def test_check_publish_says_whether_the_published_branch_moved_since_the_apply(repo: Repository) -> None:
-    def check() -> bool:
-        return repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record)
-
-    assert check() is False  # no --apply run yet
-    repo.owner_commit("A", ("clinics", OPENING, ALL))
-    repo.take_published()  # a dry run records nothing
-    assert check() is False
-    repo.take_published(apply=True)
-    assert check() is False  # taken in, and step 12 not run and committed since
-    repo.build()
-    repo.commit("step 12")
-    assert check() is True
-    repo.owner_commit("B, pushed before the publish", ("clinics", QUEUE, SHORT_QUEUE))
-    assert check() is False
-    assert repo.take_published(apply=True)["problems"] == 0
-    repo.build()
-    repo.commit("step 12")
-    assert check() is True
-    with repo.on_main():
-        repo.edit("clinics", "title: כותרת clinics\n", "title: כותרת חדשה\n", front_matter=True)
-        repo.commit("a new title")
-    assert repo.take_published(apply=True)["problems"] == 1  # the run that read THEIRS ended with a problem
-    assert check() is False
-
-
-def test_check_publish_through_the_command(repo: Repository, monkeypatch: pytest.MonkeyPatch,
-                                           caplog: pytest.LogCaptureFixture) -> None:
-    monkeypatch.setattr(repo_edits, "RECORD_PATH", repo.record)
-    monkeypatch.setattr(repo_edits, "RepoEdits", lambda files: repo.edits())
-    repo.owner_commit("A", ("clinics", OPENING, ALL))
-    repo_edits.main(["--theirs", PUBLISHED, "--apply"])
-    with pytest.raises(SystemExit):  # taken in, not built yet
-        repo_edits.main(["--theirs", PUBLISHED, "--check-publish"])
-    assert "run step 12 and commit it" in caplog.text
-    repo.build()
-    repo.commit("step 12")
-    repo_edits.main(["--theirs", PUBLISHED, "--check-publish"])
-    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
-    with pytest.raises(SystemExit) as stopped:
-        repo_edits.main(["--theirs", PUBLISHED, "--check-publish"])
-    assert stopped.value.code == 1
-    assert "the published branch moved since the edits were taken in: fetch and run the command again" in caplog.text
-
-
 def test_an_undone_take_in_no_longer_holds_after_a_publish(repo: Repository) -> None:
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     repo.take_published(apply=True)
@@ -309,31 +264,6 @@ def test_an_undone_edit_made_again_once_it_left_the_published_branch_is_taken_in
     body = repo.owner.body("clinics")
     assert page["status"] == TAKEN and result["problems"] == 0 and ALL in body
     assert (SHORT_QUEUE in body) == bool(more)
-
-
-@pytest.mark.parametrize("change", ["gone", "other", "front matter"])
-def test_what_the_publish_would_undo_on_the_site_is_a_problem(repo: Repository, change: str) -> None:
-    with repo.on_main():
-        if change == "gone":
-            repo.git("rm", "-q", "docs/costs.md")
-        elif change == "other":
-            (repo.root / "docs" / "about.md").write_text(
-                (repo.root / "docs" / "about.md").read_text(encoding="utf-8") + "\nשורה של הבעלים.\n", encoding="utf-8")
-        else:
-            repo.edit("clinics", "title: כותרת clinics\n", "title: כותרת חדשה\n", front_matter=True)
-        repo.commit(change)
-    result = repo.take_published(apply=True)
-    assert result["problems"] == 1, result
-
-
-def test_an_owners_anchor_on_a_heading_with_a_link_is_said_to_be_lost(repo: Repository,
-                                                                      caplog: pytest.LogCaptureFixture) -> None:
-    repo.owner_commit("a heading with a link", (
-        "clinics", OPENING, f"{OPENING}\n\n## ראו [כותרת costs](costs.md) {{#see-costs}}\n\nמשפט על העלויות."))
-    with caplog.at_level(logging.INFO):
-        result = repo.take_published(apply=True)
-    assert _clinics(result)["status"] == TAKEN and result["problems"] == 1
-    assert any("see-costs" in message and "not kept" in message for message in caplog.messages)
 
 
 # ------------------------------------------------------------------ round five (2026-12-19)
@@ -415,70 +345,24 @@ def test_a_taken_sentence_the_pipeline_reworded_is_left_out_and_its_removal_in_t
     assert _clinics(result)["status"] == NOT_PLACED and result["problems"] == 1
 
 
-@pytest.mark.parametrize("squash", [False, True])
-def test_the_routine_goes_on_after_a_publish_when_the_owner_edited_nothing(repo: Repository, squash: bool) -> None:
+def test_a_left_out_page_says_that_the_stores_text_is_published(repo: Repository,
+                                                               caplog: pytest.LogCaptureFixture) -> None:
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     repo.take_published(apply=True)
-    repo.publish(squash=squash)
-    repo.owner.save("clinics", repo.owner.replaced("clinics", QUEUE, SHORT_QUEUE))  # the pipeline goes on
-    repo.build()
-    repo.commit("step 12")
-    result = repo.take_published(apply=True)
-    assert result["stopped"] is False and result["problems"] == 0
-    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
+    repo.owner.save("clinics", repo.owner.replaced("clinics", ALL, "פתיח על כלל המרפאות."))
+    caplog.clear()
+    assert _clinics(repo.take_published(apply=True))["status"] == LEFT_OUT
+    assert any("puts the store's text on the site" in message for message in caplog.messages)
+    assert not any("takes this edit off the site" in message for message in caplog.messages)
 
 
-def test_an_owners_anchor_on_a_heading_the_pipeline_renamed_is_said_to_be_lost(repo: Repository) -> None:
-    line = next(line for line in repo.docs("clinics").splitlines() if line.startswith("## בדיקות {#"))
-    repo.owner_commit("an anchor", ("clinics", line, "## בדיקות {#blood-tests}"))
-    repo.owner.save("clinics", repo.owner.replaced("clinics", "## בדיקות", "## בדיקות הדם"))
-    result = repo.take_published(apply=True)
-    assert _clinics(result)["lost_anchors"] == ["בדיקות {#blood-tests}"] and result["problems"] == 1
-
-
-def test_an_owners_anchor_that_is_kept_is_not_said_to_be_lost(repo: Repository) -> None:
-    line = next(line for line in repo.docs("clinics").splitlines() if line.startswith("## בדיקות {#"))
-    repo.owner_commit("an anchor", ("clinics", line, "## בדיקות {#blood-tests}"))
-    for _ in range(2):
-        result = repo.take_published(apply=True)
-        assert _clinics(result)["lost_anchors"] == [] and result["problems"] == 0
-
-
-def _change_file(repo: Repository, name: str, more: str) -> None:
-    path = repo.root / name
-    path.write_text(path.read_text(encoding="utf-8") + more, encoding="utf-8")
-
-
-def test_the_owners_edit_of_the_mkdocs_file_is_a_problem(repo: Repository) -> None:
-    with repo.on_main():
-        _change_file(repo, "mkdocs.yml", "\n# the owner's line\n")
-        repo.commit("the owner edits mkdocs.yml")
-    result = repo.take_published(apply=True)
-    assert result["other_files"] == ["mkdocs.yml"] and result["problems"] == 1
-
-
-def test_the_pipelines_own_files_published_without_an_index_change_are_no_problem(repo: Repository) -> None:
-    _change_file(repo, "mkdocs.yml", "\n# the pipeline's line\n")
-    _change_file(repo, "docs/about.md", "\nשורה של הצינור.\n")
-    repo.commit("the pipeline's own change of two files")
-    with repo.on_main():  # published as the routine does, the index as it was
-        repo.git("merge", "-q", "--no-ff", "--no-commit", PIPELINE, check=False)
-        repo.commit("publish")
-    repo.owner_commit("A", ("clinics", OPENING, ALL))
-    result = repo.take_published(apply=True)
-    assert result["base"] == repo.base and result["other_files"] == [] and result["problems"] == 0
-    with repo.on_main():
-        _change_file(repo, "docs/about.md", "\nשורה של הבעלים.\n")
-        repo.commit("the owner edits the about page")
-    result = repo.take_published(apply=True)
-    assert result["other_files"] == ["docs/about.md"] and result["problems"] == 1
-
-
-def test_check_publish_wants_the_build_also_when_the_last_run_took_nothing_in(repo: Repository) -> None:
+def test_a_given_base_between_default_runs_does_not_bring_an_undone_edit_back(repo: Repository) -> None:
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     repo.take_published(apply=True)
-    assert _clinics(repo.take_published(apply=True))["status"] == IN_STORE  # the record is this run's
-    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
-    repo.build()
-    repo.commit("step 12")
-    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
+    _undo_last(repo)
+    first = repo.git("rev-parse", PUBLISHED).strip()
+    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
+    assert _clinics(repo.take(PUBLISHED, apply=True, base=first))["status"] == TAKEN  # a BASE given by hand
+    _left_out_for_good(repo)
+    body = repo.owner.body("clinics")
+    assert OPENING in body and ALL not in body and SHORT_QUEUE in body

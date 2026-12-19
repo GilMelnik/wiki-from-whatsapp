@@ -1,5 +1,5 @@
 """Take in the edits the owner made to the wiki pages' docs files in the git repository:
-``python -m step_12_site.repo_edits [--base REF] [--theirs REF] [--apply | --check-publish]``
+``python -m step_12_site.repo_edits [--base REF] [--theirs REF] [--apply | --check-publish [--accepted N]]``
 (not run by step 12 by itself).
 
 The owner may edit a page on GitHub, also from a phone and with the pipeline's computer off:
@@ -40,7 +40,9 @@ and how it ended in ``site.repo_edits.record_file`` (step 12's data folder). ``-
 read only, right before the publish: whether the published ref is NOW still the commit that run
 took in, the run ended with no problem, and ``docs/`` at ``HEAD`` holds each page the run
 looked at with the store's text after the run (exit status 1 and a plain sentence when not: an
-edit pushed since, or one taken in and not built, would be lost by the publish).
+edit pushed since, or one taken in and not built, would be lost by the publish). ``--accepted N``
+lets it pass when that run ended with exactly ``N`` problems, each of which the publisher decided
+to lose on the site.
 """
 
 from __future__ import annotations
@@ -169,7 +171,10 @@ class RepoEdits:
             path = f"{self.docs}/{page_file(page_id)}"
             try:
                 after = self.git.show(theirs, path)
-                if after is None:
+                if after is None and page_file(page_id) not in take.site.files:
+                    outcome = Outcome(page_id, UP_TO_DATE, reasons=[f"THEIRS has no {path}, and a build would "
+                                                                    "not publish the page either."])
+                elif after is None:
                     moved = changes[path].to if path in changes else None
                     outcome = Outcome(page_id, GONE, reasons=[f"THEIRS has no {path} ("
                                                               + (f"renamed to {moved}" if moved else "deleted")
@@ -178,7 +183,8 @@ class RepoEdits:
                     before = self.git.show(base, path)
                     if before is None:
                         raise RepoError(f"{path} is not in BASE {base[:12]}")
-                    edit = PageEdit.of(page_id, (base, theirs), before, after)
+                    edit = PageEdit.of(page_id, (base, theirs), before, after,
+                                       take.site.files.get(page_file(page_id)))
                     outcome = take.take(edit, page_proposals(payload, page_id, EDITOR), apply)
             except PAGE_ERRORS as exc:
                 outcome = Outcome(page_id, FAILED, reasons=[f"{type(exc).__name__}: {exc}"])
@@ -189,14 +195,16 @@ class RepoEdits:
     def _others(self, changed: Sequence[str], base: str, theirs: str) -> list[str]:
         """The files that are no wiki page's and that the owner changed since BASE: ``changed``
         (under the docs folder) and the mkdocs file when it differs between BASE and THEIRS,
-        without those THEIRS holds exactly as the pipeline's branch (``HEAD``) does: such a file
-        is the pipeline's own, published since BASE by a publish that left the index alone, and
-        the next publish keeps it. (When ``HEAD`` holds THEIRS itself, the published branch
-        merged back or checked out, nothing is left out.)"""
+        without the pipeline's own: a file THEIRS holds as the pipeline's branch (``HEAD``) holds
+        it now, or as a commit of that branch since BASE gave it. Such a file was published
+        since BASE by a publish that left the index alone, and the next publish writes it as
+        ``HEAD`` has it. (When ``HEAD`` holds THEIRS itself, the published branch merged back
+        or checked out, nothing is left out.)"""
         found = [*changed, *([self.mkdocs] if self.git.differ(base, theirs, self.mkdocs) else [])]
         if self.git.is_ancestor(theirs, "HEAD"):
             return found
-        return [path for path in found if self.git.differ("HEAD", theirs, path)]
+        return [path for path in found if self.git.differ("HEAD", theirs, path)
+                and self.git.blob(theirs, path) not in self.git.blobs_since(base, "HEAD", path)]
 
     def unbuilt(self, built: dict[str, str]) -> list[str]:
         """The pages of ``built`` (``{page id: digest of the store's text}``) whose docs file at
@@ -246,6 +254,8 @@ def _log(outcome: Outcome) -> None:
     lines += [f"  {why}" for why in outcome.reasons]
     if outcome.status == GONE:
         lines.append("  the next publish puts the file back: a page is removed or renamed in the plan")
+    elif outcome.status == LEFT_OUT:
+        lines.append("  the next publish puts the store's text on the site")
     elif outcome.status in NOT_TAKEN and outcome.save is None:
         lines.append("  the next publish takes this edit off the site unless it is made in the Editor first")
     lines += [f"  warning: {warning}" for warning in outcome.warnings]
@@ -321,7 +331,7 @@ def _built(pages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     with: the store's text after the run, which the docs file must hold at ``HEAD`` before the
     publish."""
     return {page["page_id"]: _digest(page["expected"]) for page in pages
-            if page["status"] in (TAKEN, IN_STORE, UP_TO_DATE, LEFT_OUT)}
+            if page["status"] in (TAKEN, IN_STORE, UP_TO_DATE, LEFT_OUT) and page["expected"]}
 
 
 def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
@@ -361,11 +371,12 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
     return result
 
 
-def check_publish(ref: str, edits: RepoEdits, record_path: Path) -> bool:
+def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: int = 0) -> bool:
     """Whether the published ``ref`` is NOW still the commit the last ``--apply`` run (recorded
-    in ``record_path``) took in, that run ended with no problem, and ``HEAD`` holds a step 12
-    build made since (each page the run looked at stands at ``HEAD`` with the store's text after
-    the run); says so in a plain sentence either way. Read only."""
+    in ``record_path``) took in, that run ended with no problem (or with exactly the ``accepted``
+    ones: those the publisher decided to lose on the site), and ``HEAD`` holds a step 12 build
+    made since (each page the run looked at stands at ``HEAD`` with the store's text after the
+    run); says so in a plain sentence either way. Read only."""
     record = read_json_if_present(record_path)
     if record is None:
         logger.error("No --apply run of the command is recorded: run it with --apply first.")
@@ -376,10 +387,15 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path) -> bool:
                      f"{edits.git.describe(now)}, so the published branch moved since the edits were taken in: fetch "
                      "and run the command again.")
         return False
-    if record["stopped"] or record["problems"]:
+    if record["stopped"]:
+        logger.error(f"The --apply run of {record['at']} stopped: its log says why. Run the command again before "
+                     "you publish.")
+        return False
+    if record["problems"] != accepted:
         logger.error(f"The --apply run of {record['at']} ended with {record['problems']} problems"
-                     + (" and stopped" if record["stopped"] else "")
-                     + ": deal with them (its log says how) and run the command again before you publish.")
+                     + (f", and --accepted says {accepted}" if accepted else "")
+                     + ": deal with them (its log says how) and run the command again; when each of them is one you "
+                     f"decided to lose on the site, check again with --accepted {record['problems']}.")
         return False
     unbuilt = edits.unbuilt(record.get("built", {}))
     if unbuilt:
@@ -388,7 +404,8 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path) -> bool:
                      "command with --apply again (the store changed since).")
         return False
     logger.info(f"The published branch is still {now[:12]}, which the --apply run of {record['at']} took in "
-                "with no problem, and HEAD holds a build made since: you may publish.")
+                + (f"with {accepted} problems, accepted" if accepted else "with no problem")
+                + ", and HEAD holds a build made since: you may publish.")
     return True
 
 
@@ -402,11 +419,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--check-publish", action="store_true",
                         help="right before the publish: say whether the published branch is still what the last "
                              "--apply run took in, with no problem (read only)")
+    parser.add_argument("--accepted", type=int, default=0, metavar="N",
+                        help="with --check-publish: the problems of the last --apply run, all of which you "
+                             "decided to lose on the site (it must be their exact number)")
     args = parser.parse_args(argv)
     setup_step_logging(STEP_12)
     edits = RepoEdits(PageFiles())
     if args.check_publish:
-        if not check_publish(args.theirs or REPO_CONFIG["published_ref"], edits, RECORD_PATH):
+        if not check_publish(args.theirs or REPO_CONFIG["published_ref"], edits, RECORD_PATH, args.accepted):
             raise SystemExit(1)
         return
     result = run(base=args.base, theirs=args.theirs, apply=args.apply, edits=edits, record_path=RECORD_PATH)
