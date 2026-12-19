@@ -5,13 +5,17 @@ no real data."""
 
 from __future__ import annotations
 
+import random
 import re
+import time
+from collections.abc import Callable
 
 import pytest
 
 from page_engine.fixes.fix import edited_body
 from page_engine.model.body_diff import applied, replacements, reversed_edits
 from page_engine.model.edits import find_once
+from tests.editor_support import long_body
 
 MARK = re.compile(r"\[\^[^\]\s]+\]")
 LINK = re.compile(r"\[\[[^\]]*\]\]")
@@ -44,7 +48,7 @@ def test_the_same_body_has_no_difference() -> None:
 
 def test_a_word_put_in_is_one_short_replacement() -> None:
     after = BEFORE.replace("פתיח על מרפאות", "פתיח קצר על מרפאות")
-    assert check(BEFORE, after) == [{"old": "פתיח ", "new": "פתיח קצר "}]
+    assert check(BEFORE, after) == [{"old": "פתיח על ", "new": "פתיח קצר על "}]
 
 
 def test_a_heading_changed_and_a_list_item_removed_are_two_replacements() -> None:
@@ -98,3 +102,71 @@ def test_a_deleted_mark_comes_with_a_word_so_that_it_reads_alone() -> None:
 def test_an_empty_body_has_no_replacements() -> None:
     with pytest.raises(ValueError, match="empty body"):
         replacements(BEFORE, "")
+
+
+VOCABULARY = "אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר מילה דף טקסט שורה".split()
+
+
+def _one_line(words: int, seed: int) -> str:
+    chosen = random.Random(seed)
+    return " ".join(chosen.choice(VOCABULARY) for _ in range(words)) + "\n"
+
+
+@pytest.mark.parametrize("change", [
+    lambda body: body.replace("\n\n", "\n\n\n\n"),             # every blank line doubled
+    lambda body: _one_line(8000, 1),                           # 8,000 words on one line
+    lambda body: body.replace("\n\n", " ", 30),                # 30 paragraphs joined
+])
+def test_any_change_of_a_long_page_answers_fast(change: Callable[[str], str]) -> None:
+    before = long_body()
+    after = change(before)
+    start = time.perf_counter()
+    check(before, after)
+    assert time.perf_counter() - start < 1.0
+
+
+def test_a_long_line_with_a_few_words_changed_answers_fast() -> None:
+    before = _one_line(8000, 2)
+    words = before.split()
+    words[100], words[5000] = "חדשה", "אחרת"
+    start = time.perf_counter()
+    check(before, " ".join(words) + "\n")
+    assert time.perf_counter() - start < 1.0
+
+
+def _mutated(lines: list[str], chosen: random.Random) -> str:
+    """``lines`` with a few changes: characters put in, taken out or replaced, lines moved,
+    doubled or deleted, white space at line ends."""
+    lines = list(lines)
+    for _ in range(chosen.randint(1, 4)):
+        kind, at = chosen.randrange(6), chosen.randrange(len(lines))
+        if kind == 0 and lines[at]:
+            spot = chosen.randrange(len(lines[at]))
+            piece = chosen.choice(["א", " ", ".", "\n", f"[^{A}]", "מילה "])
+            lines[at] = lines[at][:spot] + chosen.choice(["", piece]) + lines[at][spot + 1:]
+        elif kind == 1:
+            lines.insert(chosen.randrange(len(lines)), lines.pop(at))
+        elif kind == 2:
+            lines.insert(at, lines[at])
+        elif kind == 3 and len(lines) > 1:
+            lines.pop(at)
+        elif kind == 4:
+            lines[at] = lines[at] + chosen.choice([" ", "  ", "\t"])
+        elif kind == 5:
+            spot = chosen.randrange(len(lines[at]) + 1)
+            lines[at] = lines[at][:spot] + chosen.choice(VOCABULARY) + lines[at][spot:]
+    return "\n".join(lines)
+
+
+def test_random_changes_always_apply_exactly_both_ways() -> None:
+    chosen = random.Random(127)
+    lines = long_body(2).split("\n")
+    tried = 0
+    for _ in range(300):
+        after = _mutated(lines, chosen)
+        before = "\n".join(lines)
+        if not after or after == before:
+            continue
+        check(before, after)
+        tried += 1
+    assert tried > 250

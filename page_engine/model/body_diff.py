@@ -4,7 +4,9 @@
 ``replacements(before, after)`` compares the bodies line by line, then unit by unit inside the
 lines that differ (``_UNIT``: a reference mark ``[^…]`` and a wiki link ``[[…]]`` are each one
 unit, then words, runs of white space and single other characters, so no replacement cuts a mark
-or a link in two; comparing lines first keeps a long page with a few changes fast), and gives one
+or a link in two; comparing lines first keeps a long page with a few changes fast; a comparison
+that would weigh more than ``pages.owner_edits.diff_max_unit_pairs`` pairs gives its whole stretch
+as one coarser replacement, so any change of a long page answers fast), and gives one
 replacement per changed run, grown by whole units of the unchanged text around it until
 
 - its ``old`` is not empty and stands exactly once in ``before`` (``edits.find_once``: the rule
@@ -25,14 +27,18 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from typing import Any
 from difflib import SequenceMatcher
 
 from page_engine.model.edits import Located, find_once, locate, spliced, touching
+from page_engine.model.inputs import PAGES_CONFIG
 
 # One unit of a body: a mark, a wiki link, a word, a run of white space, any other character.
 _UNIT = re.compile(r"\[\^[^\]\s]+\]|\[\[[^\]\n]*\]\]|\w+|\s+|[^\w\s]")
 _MARK = re.compile(r"\[\^[^\]\s]+\]")
 _WORD = re.compile(r"\w")
+# The most pairs of items one comparison may weigh; past it, the stretch is one change.
+MAX_PAIRS = PAGES_CONFIG["owner_edits"]["diff_max_unit_pairs"]
 Edit = dict[str, str]
 
 
@@ -117,27 +123,44 @@ def _edge(chunks: Sequence[tuple[int, int]], index: int, size: int) -> int:
     return chunks[index][0] if index < len(chunks) else size
 
 
+def _compared(olds: Sequence[Any], news: Sequence[Any]) -> list[tuple[int, int, int, int]]:
+    """Where ``olds`` and ``news`` differ (``(first, last, start, end)``: ``olds[first:last]``
+    became ``news[start:end]``): compared item by item when that costs no more than
+    ``pages.owner_edits.diff_max_unit_pairs`` pairs, else the whole of both as one change."""
+    if len(olds) * len(news) > MAX_PAIRS:
+        return [(0, len(olds), 0, len(news))]
+    matcher = SequenceMatcher(None, olds, news, autojunk=False)
+    return [(first, last, start, end)
+            for tag, first, last, start, end in matcher.get_opcodes() if tag != "equal"]
+
+
 def _changed_runs(bodies: _Bodies) -> list[_Run]:
-    """The changed runs of units: the chunks (lines) are compared first, then the units of each
-    stretch of chunks that differ, so the comparison stays small on a long page with a few
-    changes."""
+    """The changed runs of units: the units both bodies start and end with are set aside, then
+    the chunks (lines) of what is left are compared, then the units of each stretch of chunks
+    that differ; a comparison that would cost too much gives its whole stretch as one run
+    (``_compared``), so any change of a long page is worked out fast, more coarsely."""
     olds, news = bodies.olds, bodies.news
+    head = 0
+    while head < min(len(olds), len(news)) and olds[head] == news[head]:
+        head += 1
+    tail = 0
+    while (tail < min(len(olds), len(news)) - head
+           and olds[len(olds) - 1 - tail] == news[len(news) - 1 - tail]):
+        tail += 1
+    olds, news = olds[head:len(olds) - tail], news[head:len(news) - tail]
     old_chunks, new_chunks = _chunks(olds), _chunks(news)
-    lines = SequenceMatcher(None, [tuple(olds[start:end]) for start, end in old_chunks],
-                            [tuple(news[start:end]) for start, end in new_chunks],
-                            autojunk=False)
     runs = []
-    for tag, first, last, start, end in lines.get_opcodes():
-        if tag == "equal":
-            continue
+    for first, last, start, end in _compared(
+            [tuple(olds[one:two]) for one, two in old_chunks],
+            [tuple(news[one:two]) for one, two in new_chunks]):
         old_from = _edge(old_chunks, first, len(olds))
         old_to = _edge(old_chunks, last, len(olds))
         new_from = _edge(new_chunks, start, len(news))
         new_to = _edge(new_chunks, end, len(news))
-        units = SequenceMatcher(None, olds[old_from:old_to], news[new_from:new_to],
-                                autojunk=False)
-        runs += [_Run(old_from + one, old_from + two, new_from + three, new_from + four)
-                 for kind, one, two, three, four in units.get_opcodes() if kind != "equal"]
+        runs += [_Run(head + old_from + one, head + old_from + two,
+                      head + new_from + three, head + new_from + four)
+                 for one, two, three, four in _compared(olds[old_from:old_to],
+                                                       news[new_from:new_to])]
     return runs
 
 

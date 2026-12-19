@@ -47,7 +47,7 @@ def test_a_typed_sentence_is_saved_with_its_record_and_the_backups(owner: Owner)
     [save] = fixes["pages"]["clinics"]["editor"]["saves"]
     assert fixes["pages"]["clinics"]["asks"] == [] and fixes["pages"]["clinics"]["fixes"] == []
     assert save["kind"] == "edit" and save["note"] == "a shorter opening"
-    assert save["edits"] == [{"old": "פתיח ", "new": "פתיח קצר ",
+    assert save["edits"] == [{"old": "פתיח על ", "new": "פתיח קצר על ",
                               "passage": f"פתיח קצר על מרפאות.[^{IDS[2]}]"}]
     assert save["claims"] == [] and save["warnings"] == [] and save["restores"] is None
     assert save["status"] == "accepted" and save["decided_at"] and len(save["sentences"]) == 1
