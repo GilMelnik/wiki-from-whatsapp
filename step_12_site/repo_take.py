@@ -185,8 +185,8 @@ def taken_since(saves: Sequence[Mapping[str, Any]], base: str) -> Mapping[str, A
 @dataclass(frozen=True)
 class Before:
     """The page's latest take-in since BASE: the page's ``text`` at its commit (the merge starts
-    from it), whether the store still holds all it took in (``held``), the save as said and
-    what became of it since (``how``)."""
+    from it), whether the store still holds all of that text (``held``), the save as said and
+    how the store came to differ (``how``)."""
 
     text: str
     held: bool
@@ -257,7 +257,8 @@ class PageTake:
             return None
         restored = next((other["id"] for other in saves if other.get("restores") == save["id"]), None)
         how = ("undone in the Editor" if save["status"] == UNDONE
-               else f"restored by {restored} in the Editor" if restored else "changed in the store")
+               else f"restored by {restored} in the Editor" if restored
+               else "changed in the Editor or by the pipeline since")
         return Before(text, held, f"save {save['id']} (commit {commit[:12]})", how)
 
     def _text_at(self, page_id: str, commit: str) -> str | None:
@@ -304,7 +305,9 @@ class PageTake:
         done = TAKEN if apply else WOULD_TAKE
         if merged.text == ours:
             if before is not None and not before.held:
-                status, reasons = LEFT_OUT, [f"Taken in before by {before.said} and {before.how} since: left out."]
+                status, reasons = LEFT_OUT, [
+                    f"The published branch holds nothing newer than the page's latest take-in ({before.said}), and "
+                    f"the store does not hold all of that text ({before.how}): left out."]
             elif edit.theirs_text == ours:
                 status, reasons = IN_STORE, []
             else:
@@ -321,8 +324,9 @@ class PageTake:
                                                     "branch has: " + "; ".join(strange)])
         outcome = self._save(edit, ours, merged.text, (record, anchors), apply)
         if before is not None and not before.held:
-            outcome.reasons.insert(0, f"Merged from the text taken in by {before.said}: what was {before.how} since "
-                                      "stays out, the published branch's newer edits come in.")
+            outcome.reasons.insert(0, f"Merged from the page's latest take-in ({before.said}): what the store does "
+                                      f"not hold of that text ({before.how}) stays out, the published branch's newer "
+                                      "edits come in.")
         return outcome
 
     def _save(self, edit: PageEdit, ours: str, text: str, anchors: tuple[PageAnchors | None, list[str]],
