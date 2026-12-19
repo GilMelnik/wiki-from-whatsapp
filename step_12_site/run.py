@@ -61,8 +61,9 @@ of the latest one), then writes:
 
 The step owns ``docs/``: files it did not write are removed, except the top-level entries in
 ``site.keep``. A wiki page edited in its docs file in the git repository (on GitHub, say) would
-be written over from the store: ``python -m step_12_site.repo_edits`` (``--apply``) takes such
-edits into the store first, as the owner's edits (``step_12_site.repo_edits``). A file whose content is unchanged is not rewritten, so a re-run on unchanged
+be written over from the store, and an own page (about, terms, accessibility, the home page's
+opening) from its md source: ``python -m step_12_site.repo_edits`` (``--apply``) takes such
+edits into the store, as the owner's edits, or into the source first (``step_12_site.repo_edits``). A file whose content is unchanged is not rewritten, so a re-run on unchanged
 inputs changes nothing. Problems (a planned page nobody wrote, a link to a page that is not
 published, a label nobody carries, a page that links to itself or names itself among its
 related pages: ``self_page_link``, ``related_to_itself``...) are logged and returned under

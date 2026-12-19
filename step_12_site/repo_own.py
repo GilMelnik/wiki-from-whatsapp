@@ -45,7 +45,8 @@ from pathlib import Path
 from typing import Any
 
 from page_engine.model.body_diff import applied, replacements
-from step_12_site.agent_hook import opening, split_page, without_anchors
+from step_12_site.agent_hook import opening, read_docs_page, split_page, without_anchors
+from step_12_site.agent_pages import TWINS
 from step_12_site.content import Site, front_matter_block
 from step_12_site.heading_anchors import store_records
 from step_12_site.info_pages import HOME_FILE, INFO_FILES, SOURCES, split_source
@@ -79,6 +80,12 @@ def own_text(docs_file: str, text: str) -> str:
     """The text compared of an own page's docs file ``text`` (see the module docstring)."""
     body = without_anchors(split_page(text, docs_file)[1])
     return opening(body)[0] + "\n" if docs_file == HOME_FILE else body
+
+
+def compared_text(docs_file: str, file: str) -> str:
+    """The text compared of the docs file ``file``: an own page's (``own_text``), or a wiki
+    page's (``agent_hook.read_docs_page``)."""
+    return own_text(docs_file, file) if docs_file in OWN_FILES else read_docs_page(file, TWINS.labels_dir, docs_file).text
 
 
 def _tree(text: str) -> str:

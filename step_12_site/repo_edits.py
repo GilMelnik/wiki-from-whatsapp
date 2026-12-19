@@ -1,12 +1,13 @@
-"""Take in the edits the owner made to the wiki pages' docs files in the git repository:
+"""Take in the edits the owner made to the docs files of the wiki pages and of the site's own
+pages (about, terms, accessibility, the home page's opening) in the git repository:
 ``python -m step_12_site.repo_edits [--base REF] [--theirs REF] [--apply | --check-publish [--accepted CODE]]``
 (not run by step 12 by itself).
 
 The owner may edit a page on GitHub, also from a phone and with the pipeline's computer off:
 the commit on the published branch is built and deployed as it is (the mkdocs hook makes the
 agents' copies from the edited docs file, ``step_12_site.agent_hook``). The next step 12 would
-write the page over again from the store; this command takes the edits into the store first,
-so they stay.
+write the page over again from the store, or from the own page's md source; this command takes
+the edits into the store, or the source (``step_12_site.repo_own``), first, so they stay.
 
 It reads this repository's git, read only (``step_12_site.repo_git``): THEIRS, the published
 branch as edited (default ``site.repo_edits.published_ref``, ``origin/main``: fetch it first),
@@ -21,26 +22,33 @@ run stops when ``docs/`` at ``HEAD`` differs from THEIRS' ``docs/``.
 Each wiki page published at BASE (BASE's ``wiki_index.json``) whose docs file differs between
 BASE and THEIRS, or that was taken in since BASE (the owner may have taken the edit back), is
 taken in by a three-way merge of its texts (``step_12_site.repo_take``); a
-page whose file THEIRS no longer has (deleted or renamed) is named as such; any other file the
-owner changed, under ``docs/`` or the mkdocs file, is named and not taken in (step 12 writes
-it, or the pipeline's branch holds it). What one page raises is
+page whose file THEIRS no longer has (deleted or renamed) is named as such. Each own page whose
+docs file differs between BASE and THEIRS, or that the last ``--apply`` run's record says was
+taken in since BASE, is taken into its md source (``step_12_site.repo_own``). Any other file the
+owner changed, under ``docs/`` (a label page, a redirect page) or the mkdocs file, is named and not
+taken in (step 12 writes it, or the pipeline's branch holds it); so is an own page's source the
+published branch changed itself (``sources_changed``). What one page raises is
 reported under it (``failed``) and the others go on. A PROBLEM is what of the owner's the next
 publish (which makes the published branch's ``docs/`` exactly step 12's) would undo on the site:
 a page ``failed``, ``refused``, ``not placed`` or ``gone``, a front matter change, an owner's
-anchor not kept, another file the owner changed, a page taken in that a build would not write
-as taken in (``problems_of``). Each is
+anchor not kept, a part of an own page's edit not taken in, another file the owner changed, a
+page taken in that a build would not write as taken in (``repo_report.problems_of``). Each is
 logged as a warning or an error with what to do, the log ends with the pages counted by status
 and the problems, and the exit status is 1 when there is a problem (or the run stopped): 0 means
 the next publish loses nothing the owner did.
 
 Without ``--apply`` nothing is written: it logs, page by page, what an apply would do. With it,
-it saves, checks that a step 12 build on the data now writes each page taken in with the text it
-took in and THEIRS' anchors (naming any page where that does not hold), and records what it read
-and how it ended in ``site.repo_edits.record_file`` (step 12's data folder). ``--check-publish``,
+it saves (an own page: writes its source in the working tree), checks that a step 12 build on the
+data now writes each page taken in with the text it took in and THEIRS' anchors (naming any page
+where that does not hold), and records what it read and how it ended in
+``site.repo_edits.record_file`` (step 12's data folder; ``own``: per own page, the BASE and the
+commit of THEIRS of its latest whole take-in, carried over while BASE is the same). ``--check-publish``,
 read only, right before the publish: whether the published ref is NOW still the commit that run
-took in, the run ended with no problem, and ``docs/`` at ``HEAD`` holds each page the run
-looked at with the store's text after the run (exit status 1 and a plain sentence when not: an
-edit pushed since, or one taken in and not built, would be lost by the publish). ``--accepted CODE``
+took in, the run ended with no problem, the own pages' sources in the working tree are what
+``HEAD`` holds (the take-in committed), and ``docs/`` at ``HEAD`` holds each page the run
+looked at with the store's (or the source's) text after the run (exit status 1 and a plain
+sentence when not: an edit pushed since, or one taken in and not committed or not built, would
+be lost by the publish). ``--accepted CODE``
 lets it pass with that run's problems, each of which the publisher decided to lose on the site:
 the code is in the run's closing line and names exactly those problems on that commit.
 """
@@ -58,7 +66,6 @@ from typing import Any
 
 from page_engine.fixes.fixes_file import EDITOR, page_proposals
 from page_engine.runs.page_files import PageFiles, Refused
-from step_12_site.agent_hook import read_docs_page
 from step_12_site.agent_pages import TWINS
 from step_12_site.content import Site, page_file
 from step_12_site.heading_anchors import HEADING_ANCHORS_PATH, HeadingAnchors
@@ -66,7 +73,7 @@ from step_12_site.info_pages import SOURCES, OwnSources
 from step_12_site.link_check import WEB_LINKS_PATH, LinkChecks
 from step_12_site.process_numbers import MissingNumber, PipelineFiles
 from step_12_site.repo_git import Git, RepoError
-from step_12_site.repo_own import OWN_FILES, OwnTake, own_text
+from step_12_site.repo_own import OWN_FILES, OwnTake, compared_text
 from step_12_site.repo_report import accept_code, digest, log_outcome, problems_of
 from step_12_site.repo_take import (
     FAILED,
@@ -273,7 +280,7 @@ class RepoEdits:
         for page_id, wanted in built.items():
             name = page_file(page_id)
             file = self.git.show("HEAD", f"{self.docs}/{name}")
-            if file is None or digest(_text(name, file)) != wanted:
+            if file is None or digest(compared_text(name, file)) != wanted:
                 found.append(page_id)
         return found
 
@@ -287,7 +294,7 @@ class RepoEdits:
             if docs_file not in site.files:
                 found[outcome.page_id] = ["A build would not publish the page."]
                 continue
-            built = _text(docs_file, site.files[docs_file])
+            built = compared_text(docs_file, site.files[docs_file])
             differs = differences(built, outcome.expected, "the text taken in") if built != outcome.expected else []
             given = {heading.text: heading.anchor
                      for heading in anchored(self.git.show(theirs, f"{self.docs}/{docs_file}") or "---\n---\n")}
@@ -301,12 +308,6 @@ class RepoEdits:
             if differs:
                 found[outcome.page_id] = differs
         return found
-
-
-def _text(docs_file: str, file: str) -> str:
-    """The text compared of the docs file ``file``: an own page's (``repo_own.own_text``), or a
-    wiki page's (``agent_hook.read_docs_page``)."""
-    return own_text(docs_file, file) if docs_file in OWN_FILES else read_docs_page(file, TWINS.labels_dir, docs_file).text
 
 
 def _same(edits: RepoEdits, commit: str, given: bool) -> bool:
@@ -380,8 +381,8 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
     ``record_path`` (``check_publish``). Returns ``base`` (``None`` also when the pipeline has
     not published on THEIRS yet: nothing to take in, not stopped) and ``commit`` (the two
     commits), ``applied``, ``stopped`` (no BASE, or nothing to compare while ``docs/`` at ``HEAD``
-    differs from THEIRS'), ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files
-    under the docs folder, not taken in), ``check`` (``{page id: what differs}`` after
+    differs from THEIRS'), ``pages`` (each page's ``Outcome``, the own pages' last), ``other_files``
+    (the other changed files, not taken in, the own pages' sources changed on THEIRS last), ``check`` (``{page id: what differs}`` after
     ``apply``), ``counted`` (the pages by status), ``problems`` (how many: ``problems_of``) and
     ``accept`` (``accept_code``)."""
     edits = edits or RepoEdits(PageFiles())
@@ -422,9 +423,10 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
 def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: str = "") -> bool:
     """Whether the published ``ref`` is NOW still the commit the last ``--apply`` run (recorded
     in ``record_path``) took in, that run ended with no problem (or ``accepted`` is the code of
-    exactly its problems: the publisher decided to lose them on the site), and ``HEAD`` holds a step 12 build
-    made since (each page the run looked at stands at ``HEAD`` with the store's text after the
-    run); says so in a plain sentence either way. Read only."""
+    exactly its problems: the publisher decided to lose them on the site), the own pages' sources
+    in the working tree are ``HEAD``'s, and ``HEAD`` holds a step 12 build made since (each page
+    the run looked at stands at ``HEAD`` with the store's or the source's text after the run);
+    says so in a plain sentence either way. Read only."""
     record = read_json_if_present(record_path)
     if record is None:
         logger.error("No --apply run of the command is recorded: run it with --apply first.")
@@ -466,7 +468,8 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: str =
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Take in the edits of the wiki pages made in the git repository.")
+    parser = argparse.ArgumentParser(description="Take in the edits of the wiki pages and the site's own pages made "
+                                                 "in the git repository.")
     parser.add_argument("--base", help="the pipeline's last publish (default: the newest commit of --theirs that "
                                        "changed the index file)")
     parser.add_argument("--theirs", help=f"the published branch as edited (default {REPO_CONFIG['published_ref']}; "
