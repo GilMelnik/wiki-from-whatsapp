@@ -16,7 +16,7 @@ import { ACCEPT_VERSION, namesText, reviewerName, suggestionGroups, VERDICTS, ve
 // page alone (all it puts in violet) and a line says so. A version whose text is the model's
 // says that its difference is in the claim lines; a claim line the model's fix does not have
 // is violet with a badge, and the model's lines the version drops follow, struck through in
-// violet. A language edit's version whose numbers stand in another order shows the warning
+// violet. A language edit's version that fits and whose numbers stand in another order shows the warning
 // about numbers. A version that fits the page now has "Accept this version" (the proposal is
 // accepted as the reviewer wrote it; undo gives back the model's); one that does not says why
 // it cannot be accepted (it does not fit the page as it is now, or brings new problems). A
@@ -108,7 +108,7 @@ function Version({ group, fix, page, busy, send, titles, marks, noun }) {
           This version cannot be accepted: {suggestion.problem}
         </p>
       )}
-      {proposed && suggestion.warning && <NumbersWarning warning={suggestion.warning} />}
+      {proposed && suggestion.acceptable && suggestion.warning && <NumbersWarning warning={suggestion.warning} />}
       {drawing.passages.map((passage, index) => (
         <Passage key={index} passage={passage} titles={titles} marks={marks} looks={overModel ? undefined : VERSION_LOOKS} />
       ))}
