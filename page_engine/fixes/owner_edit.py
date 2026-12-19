@@ -41,9 +41,10 @@ the owner edits the text they see), its claims now, the plan and the fixes file.
 A RESTORE puts an earlier save back where the save made it: each replacement's ``new`` is put
 back to its ``old`` inside its ``passage``, offered only for a save that is on the page and whose
 every passage stands exactly once in the page now (``restorable`` says why not;
-``restore_body``). ``restored(save)`` is the edit of that body. It records no sentence. It may
-bring marks back, never one of a claim withheld now or no longer a claim of the page (refused,
-naming it); it makes the save's claim moves backwards where each claim still is where the save
+``restore_body``). ``restored(save)`` is the edit of that body. It records no typed sentence
+(``sentences``) and, as an edit does, the sentences whose marks alone it changed (``marked``:
+they keep the state they had). It may bring marks back, never one of a claim withheld now or no
+longer a claim of the page (refused, naming it); it makes the save's claim moves backwards where each claim still is where the save
 put it, and a main claim whose mark comes back goes back to the point an owner's save took it
 from; one left out now for another reason (a model's fix left it out since, with its own) makes
 the restore refused, with that reason. So after a save or a restore no claim the body cites is
@@ -399,6 +400,8 @@ class EditCheck:
         found = new_problems(problems(self.parts.answer(), rules), problems(after.answer(), rules))
         warnings = [owner_warning(problem, before, body) for problem in found]
         title = title_warning(before, body)
-        typed, marked = ([], []) if restoring is not None else self._typed(body)
+        typed, marked = self._typed(body)
+        if restoring is not None:  # a restore types nothing; its ``marked`` keep their state
+            typed = []
         return OwnerEdit(edits, [], [*warnings, *([title] if title else [])], claims,
                          self._stopped(body), typed, marked, after)

@@ -114,7 +114,7 @@ def test_only_the_words_the_owner_typed_are_recorded_as_proofread(owner: Owner) 
     owner.save("clinics", owner.replaced("clinics", CHECKS, "משפט על בדיקות."))
     assert fingerprint("משפט על בדיקות.") in proofread(owner, "clinics")
     assert owner.step_11(estimate=True)["estimate"] == []
-    # two sentences joined are typed; a restore records nothing
+    # two sentences joined are typed; a restore types nothing
     joined = owner.replaced("clinics", "משפט על בדיקות.\n\n## תורים\n\nמשפט על תורים.",
                             "משפט על בדיקות ועל תורים.")
     owner.save("clinics", joined)
@@ -122,6 +122,24 @@ def test_only_the_words_the_owner_typed_are_recorded_as_proofread(owner: Owner) 
     owner.save("clinics", restores=owner.saves("clinics")[-1]["id"])
     restore = owner.saves("clinics")[-1]
     assert restore["sentences"] == [] and restore["marked"] == []
+
+
+def test_a_restore_keeps_the_proofread_state_of_a_sentence_whose_mark_alone_comes_back(
+        owner: Owner) -> None:
+    owner.step_11()
+    owner.save("clinics", owner.replaced("clinics", TOR, "משפט על תורים."))
+    hand = "משפט שהוקלד ביד."
+    owner.ws.edit_page("clinics", "משפט על תורים.", f"משפט על תורים. {hand}")
+    owner.step_11()  # it reads the page again: the record holds its sentences now only
+    assert fingerprint(TOR) not in proofread(owner, "clinics")
+    owner.save("clinics", owner.replaced("clinics", f" {hand}", ""))
+    assert owner.step_11(estimate=True)["estimate"] == []
+    owner.save("clinics", restores="clinics:E1")
+    restore = owner.saves("clinics")[-1]
+    assert restore["sentences"] == [] and restore["marked"] == [
+        [fingerprint("משפט על תורים."), fingerprint(TOR)]]
+    assert fingerprint(TOR) in proofread(owner, "clinics")
+    assert owner.step_11(estimate=True)["estimate"] == []
 
 
 def test_a_restore_of_a_restore_moves_each_claim_once(owner: Owner) -> None:
