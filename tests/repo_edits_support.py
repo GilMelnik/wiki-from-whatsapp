@@ -42,6 +42,7 @@ class Repository:
     def __init__(self, owner: Owner, root: Path) -> None:
         self.owner = owner
         self.root = root / "repo"
+        self.record = root / "repo_edits.json"  # what the last --apply run read
         self.root.mkdir()
         self.git("init", "-q", "-b", PIPELINE)
         plan = owner.ws.plan()  # the claim counts the about page shows
@@ -92,11 +93,11 @@ class Repository:
 
     def take(self, theirs: str, apply: bool = False, base: str | None = None) -> dict[str, Any]:
         """The command with BASE ``base`` (default: the first build)."""
-        return run(base=base or self.base, theirs=theirs, apply=apply, edits=self.edits())
+        return run(base=base or self.base, theirs=theirs, apply=apply, edits=self.edits(), record_path=self.record)
 
     def take_published(self, apply: bool = False) -> dict[str, Any]:
         """The command as the routine runs it: THEIRS the published branch, the default BASE."""
-        return run(theirs=PUBLISHED, apply=apply, edits=self.edits())
+        return run(theirs=PUBLISHED, apply=apply, edits=self.edits(), record_path=self.record)
 
     @contextmanager
     def on_main(self) -> Iterator[None]:

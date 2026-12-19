@@ -545,6 +545,7 @@
     "keep": ["stylesheets"],
     "repo_edits": {
       "published_ref": "origin/main",
+      "record_file": "repo_edits_last_apply.json",
       "note": "Edited in the git repository: commit {commit}, taken in against {base}."
     },
     "labels_dir": "labels",

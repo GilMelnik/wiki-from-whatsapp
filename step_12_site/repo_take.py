@@ -38,6 +38,8 @@ next step 12 asks the model for one). A front matter change is reported and not 
 
 from __future__ import annotations
 
+import difflib
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +48,7 @@ from typing import Any
 from page_engine.fixes.fixes_file import UNDONE
 from page_engine.fixes.owner_edit import normalized
 from page_engine.model.body_diff import applied, replacements
+from page_engine.model.checks import sentences
 from page_engine.model.edits import find_once
 from page_engine.runs.editor_store import EditorStore, edit_check
 from page_engine.runs.fix_store import page_digest
@@ -72,6 +75,8 @@ TAKEN, WOULD_TAKE, IN_STORE, UP_TO_DATE = "taken", "would take", "already in the
 LEFT_OUT, REFUSED, NOT_PLACED, GONE, FAILED = "left out", "refused", "not placed", "gone", "failed"
 # The outcomes that leave an owner's edit out of the store; the command's exit status says so.
 PROBLEMS = (FAILED, REFUSED, NOT_PLACED)
+# A link in a heading's text as a docs file writes it.
+_LINKED = re.compile(r"\]\([^()\s]*\.md\)")
 
 
 def _headings(text: str) -> list[tuple[StoredHeading, bool]]:
@@ -138,6 +143,7 @@ class Outcome:
     leaving: list[str] = field(default_factory=list)
     save: str | None = None
     expected: str = ""
+    lost_anchors: list[str] = field(default_factory=list)
 
     def as_json(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -149,6 +155,24 @@ def _misfit(body: str, edits: Sequence[Mapping[str, str]]) -> str:
     if missing:
         return "These are not found exactly once in the page's text as it is stored now: " + ", ".join(missing)
     return "Two of its replacements touch the same text in the page as it is stored now."
+
+
+def unwritten(merged: str, ours: str, theirs: str) -> list[str]:
+    """The sentences of ``merged`` (as ``checks.sentence_spans`` cuts them: a heading line and a
+    list item are sentences too) that stand, marks included, in neither ``ours`` nor
+    ``theirs``, each said with the nearest sentence of both sides."""
+    mine, their, made = sentences(ours), sentences(theirs), sentences(merged)
+    written = {*mine, *their}
+
+    def aligned(side: list[str], index: int) -> str:
+        """The sentences of ``side`` that stand where the merged sentence ``index`` stands."""
+        for _, first, last, start, end in difflib.SequenceMatcher(None, made, side, autojunk=False).get_opcodes():
+            if first <= index < last:
+                return " ".join(side[start:end])
+        return ""
+
+    return [f"«{sentence}» stands in neither side: the store has «{aligned(mine, index)}», the published "
+            f"branch «{aligned(their, index)}»" for index, sentence in enumerate(made) if sentence not in written]
 
 
 def differences(built: str, wanted: str, what: str) -> list[str]:
@@ -168,13 +192,24 @@ class PageTake:
 
     def _outcome(self, edit: PageEdit, status: str, reasons: Sequence[str] = (), **found: Any) -> Outcome:
         return Outcome(edit.page_id, status, front_matter=edit.front_matter, unanchored=edit.unanchored,
-                       reasons=list(reasons), **found)
+                       reasons=list(reasons), lost_anchors=self._lost(edit), **found)
 
-    def _undone(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]]) -> Outcome | None:
-        """The page's outcome when its last save made by the command was undone or restored
-        in the Editor since (see the module docstring); ``None`` otherwise."""
+    def _lost(self, edit: PageEdit) -> list[str]:
+        """The owner's anchors on THEIRS' headings whose text holds a link, which the stored record
+        does not give them: never kept (the heading's text is not the page text's), so the next
+        step 12 gives the heading a model's anchor."""
+        stored = {heading.text: heading.anchor
+                  for heading in load_records(self.anchors_path).get(edit.page_id, PageAnchors()).headings}
+        return [f"{heading.text} {{#{heading.anchor}}}" for heading in anchored(edit.theirs)
+                if _LINKED.search(heading.text) and stored.get(heading.text) != heading.anchor]
+
+    def _undone(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]]) -> tuple[str, str] | None:
+        """When the page's last save made by the command was undone or restored in the Editor
+        since and no publish moved BASE since (its ``repository.base`` is this run's BASE): the
+        page's text at that save's commit, and the save said; ``None`` otherwise (also when git no
+        longer has the commit)."""
         save = next((save for save in reversed(saves) if save.get("repository")), None)
-        if save is None:
+        if save is None or save["repository"].get("base") != edit.base:
             return None
         restored = next((other["id"] for other in saves if other.get("restores") == save["id"]), None)
         if save["status"] != UNDONE and restored is None:
@@ -184,12 +219,8 @@ class PageTake:
         if then is None:
             return None
         how = f"restored by {restored}" if restored else "undone"
-        if read_docs_page(then, TWINS.labels_dir, f"{page_file(edit.page_id)} at {commit[:12]}").text == edit.theirs_text:
-            return self._outcome(edit, LEFT_OUT, [f"Taken in before (save {save['id']}, commit {commit[:12]}) and "
-                                                  f"{how} in the Editor since: left out."])
-        return self._outcome(edit, NOT_PLACED, [
-            f"An edit taken in before (save {save['id']}, commit {commit[:12]}) was {how} in the Editor, and the "
-            "published branch holds a newer edit of the page since: make the newer edit in the Editor."])
+        text = read_docs_page(then, TWINS.labels_dir, f"{page_file(edit.page_id)} at {commit[:12]}").text
+        return text, f"save {save['id']} (commit {commit[:12]}), {how} in the Editor since"
 
     def _anchors(self, edit: PageEdit, text: str) -> tuple[PageAnchors | None, list[str]]:
         """The page's anchors record with the owner's anchors that ``text`` (the page's text
@@ -208,14 +239,16 @@ class PageTake:
 
     def take(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]], apply: bool) -> Outcome:
         """The page's outcome; with ``apply`` the edit is saved and its anchors stored."""
-        undone = self._undone(edit, saves)
-        if undone is not None:
-            return undone
         site, page_id = self.site, edit.page_id
         if page_file(page_id) not in site.files:
             return self._outcome(edit, NOT_PLACED, ["A build would not publish the page now."])
+        undone = self._undone(edit, saves)
+        if undone is not None and undone[0] == edit.theirs_text:
+            return self._outcome(edit, LEFT_OUT, [f"Taken in before by {undone[1]}: left out."])
         ours = body_text(site.docs_body(page_id), TWINS.labels_dir)
-        merged = merge_texts(ours, edit.base_text, edit.theirs_text)
+        # after an undone take-in, the merge starts from what it took in: what the owner undid
+        # in the Editor stays out, what the published branch changed since comes in
+        merged = merge_texts(ours, edit.base_text if undone is None else undone[0], edit.theirs_text)
         if merged.text is None:
             return self._outcome(edit, NOT_PLACED, [
                 "The owner and the pipeline changed the same words differently: "
@@ -236,7 +269,15 @@ class PageTake:
                 store_records(self.anchors_path, {page_id: record})
             return self._outcome(edit, done, [f"Its text is {status}; its anchors are taken in."],
                                  anchors=anchors, expected=ours)
-        return self._save(edit, ours, merged.text, (record, anchors), apply)
+        strange = unwritten(merged.text, ours, edit.theirs_text)
+        if strange:
+            return self._outcome(edit, NOT_PLACED, ["The merge writes a sentence neither the store nor the published "
+                                                    "branch has: " + "; ".join(strange)])
+        outcome = self._save(edit, ours, merged.text, (record, anchors), apply)
+        if undone is not None:
+            outcome.reasons.insert(0, f"Merged from the text taken in by {undone[1]}: what the owner undid there "
+                                      "stays out, the published branch's newer edits come in.")
+        return outcome
 
     def _save(self, edit: PageEdit, ours: str, text: str, anchors: tuple[PageAnchors | None, list[str]],
               apply: bool) -> Outcome:

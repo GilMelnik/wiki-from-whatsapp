@@ -121,7 +121,7 @@ def test_a_rewound_published_branch_with_a_again_and_b(repo: Repository) -> None
     assert body.count("כל") == 1 and SHORT_QUEUE in body
 
 
-def test_an_edit_undone_in_the_editor_is_left_out_until_a_newer_edit_says_why_not(repo: Repository) -> None:
+def test_an_edit_undone_in_the_editor_is_left_out_and_a_newer_edit_comes_in_without_it(repo: Repository) -> None:
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     repo.take_published(apply=True)
     repo.owner.store.undo(read_fixes(repo.owner.ws.fixes_path)["accepts"][-1]["id"])
@@ -129,11 +129,13 @@ def test_an_edit_undone_in_the_editor_is_left_out_until_a_newer_edit_says_why_no
     page = _clinics(repo.take_published(apply=True))
     assert page["status"] == LEFT_OUT and "undone in the Editor" in page["reasons"][0]
     assert repo.owner.files_now() == files and OPENING in repo.owner.body("clinics")
-    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
+    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))  # A still on the published branch
     result = repo.take_published(apply=True)
     page = _clinics(result)
-    assert page["status"] == NOT_PLACED and "newer edit" in page["reasons"][0] and "Editor" in page["reasons"][0]
-    assert repo.owner.files_now() == files and result["problems"] == 1
+    assert page["status"] == TAKEN and "stays out" in page["reasons"][0] and result["problems"] == 0
+    assert page["edits"] == [{"old": "משפט על תורים", "new": "משפט קצר על תורים"}]
+    body = repo.owner.body("clinics")
+    assert OPENING in body and ALL not in body and SHORT_QUEUE in body
 
 
 def test_a_conflict_between_the_owner_and_the_pipeline_is_not_placed(repo: Repository) -> None:
@@ -189,3 +191,114 @@ def test_the_exit_status_and_the_counting_line(repo: Repository, monkeypatch: py
                for record in caplog.records)
     assert "the next publish takes this edit off the site" in "\n".join(caplog.messages)
     assert caplog.messages[-1].startswith("pages by status: {'refused': 1}")
+
+
+# ------------------------------------------------------------------ round four (2026-12-19)
+
+TESTS, QUEUE_MARKED = f"משפט על בדיקות.[^{IDS[6]}]", f"משפט על תורים.[^{IDS[10]}]"
+
+
+def test_a_merge_that_moves_the_pipelines_words_into_another_sentence_is_not_placed(repo: Repository) -> None:
+    """The owner swaps two sentences; the pipeline had changed the first: a clean word merge would
+    put the pipeline's words into the other sentence."""
+    repo.owner.save("clinics", repo.owner.replaced("clinics", "משפט על בדיקות.", "משפט חשוב מאוד על בדיקות."))
+    repo.owner_commit("swapped", ("clinics", TESTS, "@@"), ("clinics", QUEUE_MARKED, TESTS), ("clinics", "@@", QUEUE_MARKED))
+    files = repo.owner.files_now()
+    result = repo.take_published(apply=True)
+    page = _clinics(result)
+    assert page["status"] == NOT_PLACED and result["problems"] == 1
+    assert "neither" in page["reasons"][0] and "משפט חשוב מאוד על בדיקות." in page["reasons"][0]
+    assert repo.owner.files_now() == files
+
+
+def test_a_fact_moved_into_the_wrong_sentence_is_not_placed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("step_12_site.index.utc_now_z", clock())
+    owner = Owner(tmp_path)
+    first = f"בבית החולים איכילוב התור לבדיקה לוקח שבועיים.[^{IDS[6]}]"
+    second = f"בבית החולים שיבא התור לבדיקה לוקח חודש.[^{IDS[10]}]"
+    owner.set_page("clinics", body_md=owner.body("clinics").replace("משפט על בדיקות.", first.split("[")[0])
+                   .replace("משפט על תורים.", second.split("[")[0]))
+    repo = Repository(owner, tmp_path)
+    owner.save("clinics", owner.replaced("clinics", "איכילוב התור", "איכילוב בתל אביב התור"))
+    repo.owner_commit("swapped", ("clinics", first, "@@"), ("clinics", second, first), ("clinics", "@@", second))
+    files = owner.files_now()
+    page = _clinics(repo.take_published(apply=True))
+    assert page["status"] == NOT_PLACED and "שיבא בתל אביב" in page["reasons"][0]
+    assert owner.files_now() == files
+
+
+def test_identical_edits_on_both_sides_and_another_owners_edit_are_taken_in(repo: Repository) -> None:
+    repo.owner.save("clinics", repo.owner.replaced("clinics", OPENING, ALL))
+    repo.owner_commit("the same and more", ("clinics", OPENING, ALL), ("clinics", QUEUE, SHORT_QUEUE))
+    page = _clinics(repo.take_published(apply=True))
+    assert page["status"] == TAKEN and page["edits"] == [{"old": "משפט על תורים", "new": "משפט קצר על תורים"}]
+
+
+def test_check_publish_says_whether_the_published_branch_moved_since_the_apply(repo: Repository) -> None:
+    check = repo_edits.check_publish
+    assert check(PUBLISHED, repo.edits().git, repo.record) is False  # no --apply run yet
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published()  # a dry run records nothing
+    assert check(PUBLISHED, repo.edits().git, repo.record) is False
+    repo.take_published(apply=True)
+    assert check(PUBLISHED, repo.edits().git, repo.record) is True
+    repo.owner_commit("B, pushed before the publish", ("clinics", QUEUE, SHORT_QUEUE))
+    assert check(PUBLISHED, repo.edits().git, repo.record) is False
+    assert repo.take_published(apply=True)["problems"] == 0
+    assert check(PUBLISHED, repo.edits().git, repo.record) is True
+    with repo.on_main():
+        repo.edit("clinics", "title: כותרת clinics\n", "title: כותרת חדשה\n", front_matter=True)
+        repo.commit("a new title")
+    assert repo.take_published(apply=True)["problems"] == 1  # the run that read THEIRS ended with a problem
+    assert check(PUBLISHED, repo.edits().git, repo.record) is False
+
+
+def test_check_publish_through_the_command(repo: Repository, monkeypatch: pytest.MonkeyPatch,
+                                           caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(repo_edits, "RECORD_PATH", repo.record)
+    monkeypatch.setattr(repo_edits, "RepoEdits", lambda files: repo.edits())
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo_edits.main(["--theirs", PUBLISHED, "--apply"])
+    repo_edits.main(["--theirs", PUBLISHED, "--check-publish"])
+    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
+    with pytest.raises(SystemExit) as stopped:
+        repo_edits.main(["--theirs", PUBLISHED, "--check-publish"])
+    assert stopped.value.code == 1
+    assert "the published branch moved since the edits were taken in: fetch and run the command again" in caplog.text
+
+
+def test_an_undone_take_in_no_longer_holds_after_a_publish(repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    repo.owner.store.undo(read_fixes(repo.owner.ws.fixes_path)["accepts"][-1]["id"])
+    repo.publish()  # A leaves the site
+    with repo.on_main():
+        assert ALL not in repo.docs("clinics")
+    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
+    page = _clinics(repo.take_published(apply=True))
+    assert page["status"] == TAKEN and SHORT_QUEUE in repo.owner.body("clinics")
+
+
+@pytest.mark.parametrize("change", ["gone", "other", "front matter"])
+def test_what_the_publish_would_undo_on_the_site_is_a_problem(repo: Repository, change: str) -> None:
+    with repo.on_main():
+        if change == "gone":
+            repo.git("rm", "-q", "docs/costs.md")
+        elif change == "other":
+            (repo.root / "docs" / "about.md").write_text(
+                (repo.root / "docs" / "about.md").read_text(encoding="utf-8") + "\nשורה של הבעלים.\n", encoding="utf-8")
+        else:
+            repo.edit("clinics", "title: כותרת clinics\n", "title: כותרת חדשה\n", front_matter=True)
+        repo.commit(change)
+    result = repo.take_published(apply=True)
+    assert result["problems"] == 1, result
+
+
+def test_an_owners_anchor_on_a_heading_with_a_link_is_said_to_be_lost(repo: Repository,
+                                                                      caplog: pytest.LogCaptureFixture) -> None:
+    repo.owner_commit("a heading with a link", (
+        "clinics", OPENING, f"{OPENING}\n\n## ראו [כותרת costs](costs.md) {{#see-costs}}\n\nמשפט על העלויות."))
+    with caplog.at_level(logging.INFO):
+        result = repo.take_published(apply=True)
+    assert _clinics(result)["status"] == TAKEN and result["problems"] == 1
+    assert any("see-costs" in message and "not kept" in message for message in caplog.messages)

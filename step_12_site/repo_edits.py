@@ -66,10 +66,14 @@ from step_12_site.run import build_site
 from step_12_site.web_links import find_addresses
 from utils.config import PROJECT_ROOT, section
 from utils.logging_setup import setup_step_logging
-from utils.paths import DOCS_DIR, ENTITY_TAG_DECISIONS_PATH, STEP_12, resolve
+from utils.json_io import read_json_if_present, write_json_file
+from utils.paths import DOCS_DIR, ENTITY_TAG_DECISIONS_PATH, STEP_12, resolve, step_path
+from utils.timestamps import utc_now_z
 
 logger = logging.getLogger(__name__)
 REPO_CONFIG = section("site")["repo_edits"]
+# What the last --apply run read and how it ended (``check_publish``).
+RECORD_PATH = step_path(STEP_12, REPO_CONFIG["record_file"])
 # What one page may raise; it is reported under the page and the others go on.
 PAGE_ERRORS = (Refused, RepoError, ValueError, KeyError, OSError)
 # The pages whose owner's edit is not in the store after the run.
@@ -190,13 +194,16 @@ class RepoEdits:
 
 def _log(outcome: Outcome) -> None:
     """What became of one page, line by line: a warning (an error for ``failed``) for a page
-    whose edit is not taken in."""
-    level = (logging.ERROR if outcome.status == FAILED else logging.WARNING if outcome.status in NOT_TAKEN
+    whose edit, or part of it, the next publish would undo on the site."""
+    level = (logging.ERROR if outcome.status == FAILED
+             else logging.WARNING if outcome.status in NOT_TAKEN or outcome.front_matter or outcome.lost_anchors
              else logging.INFO)
     logger.log(level, f"{outcome.page_id}: {outcome.status}" + (f" (save {outcome.save})" if outcome.save else ""))
     lines = [f"  replace «{edit['old']}» with «{edit['new']}»" for edit in outcome.edits]
     lines += [f"  {why}" for why in outcome.reasons]
-    if outcome.status in NOT_TAKEN and outcome.save is None:
+    if outcome.status == GONE:
+        lines.append("  the next publish puts the file back: a page is removed or renamed in the plan")
+    elif outcome.status in NOT_TAKEN and outcome.save is None:
         lines.append("  the next publish takes this edit off the site unless it is made in the Editor first")
     lines += [f"  warning: {warning}" for warning in outcome.warnings]
     lines += [f"  the claim {claim} leaves the page (its last mark is deleted)" for claim in outcome.leaving]
@@ -205,10 +212,21 @@ def _log(outcome: Outcome) -> None:
                      "change in the plan (the Plan tool), or the next publish puts the line back on the published "
                      "branch")
     lines += [f"  the owner's anchor is kept: {anchor}" for anchor in outcome.anchors]
+    lines += [f"  the owner's anchor is not kept: {anchor} (the heading's text holds a link, which the anchors "
+              "cannot follow; the heading gets a model's anchor at the next step 12)" for anchor in outcome.lost_anchors]
     lines += [f"  a heading without an anchor (the next step 12 asks the model for one): «{heading}»"
               for heading in outcome.unanchored]
     for line in lines:
         logger.log(level, line)
+
+
+def problems_of(outcomes: Sequence[Outcome], others: Sequence[str]) -> int:
+    """What of the owner's the next publish would undo on the site: the pages ``failed``,
+    ``refused``, ``not placed`` or ``gone``, each front matter change, each page with an
+    owner's anchor not kept, and each other changed file under the docs folder."""
+    return (sum(outcome.status in (*PROBLEMS, GONE) for outcome in outcomes)
+            + sum(bool(outcome.front_matter) for outcome in outcomes)
+            + sum(bool(outcome.lost_anchors) for outcome in outcomes) + len(others))
 
 
 def _same(edits: RepoEdits, commit: str) -> bool:
@@ -222,43 +240,85 @@ def _same(edits: RepoEdits, commit: str) -> bool:
     return False
 
 
-def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
-        edits: RepoEdits | None = None) -> dict[str, Any]:
-    """Take in the edits between BASE and THEIRS (see the module docstring); with ``apply``
-    they are saved and checked. Returns ``base`` and ``commit`` (the two commits), ``applied``,
-    ``stopped`` (no BASE, or nothing to compare while ``docs/`` at ``HEAD`` differs from
-    THEIRS'), ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files
-    under the docs folder, not taken in), ``check`` (``{page id: what differs}`` after
-    ``apply``) and ``problems`` (the pages that ended ``failed``, ``refused`` or ``not placed``)."""
-    edits = edits or RepoEdits(PageFiles())
-    commit = edits.git.commit(theirs or REPO_CONFIG["published_ref"])
-    result: dict[str, Any] = {"base": None, "commit": commit, "applied": apply, "stopped": False, "pages": [],
-                              "other_files": [], "check": {}, "problems": 0}
-    try:
-        since = edits.git.commit(base) if base else edits.default_base(commit)
-    except NoBase as exc:
-        logger.error(f"THEIRS: {edits.git.describe(commit)}; {exc.args[0]}")
-        return {**result, "stopped": True}
-    how = "given with --base" if base else f"the newest commit of THEIRS that changed {edits.index_path}"
-    logger.info(f"BASE:   {edits.git.describe(since)} ({how})")
-    logger.info(f"THEIRS: {edits.git.describe(commit)}"
-                + ("" if apply else " (nothing is written: --apply takes the edits in)"))
-    result["base"] = since
-    if since == commit:
-        return {**result, "stopped": _same(edits, commit)}
+def _taken_in(edits: RepoEdits, since: str, commit: str, apply: bool) -> dict[str, Any]:
+    """The pages, the other files, the check after ``apply`` and the problems (see ``run``)."""
     outcomes, others = edits.outcomes(since, commit, apply)
     for path in others:
-        logger.warning(f"{path} changed and is not a wiki page's docs file: not taken in (step 12 writes it)")
+        logger.warning(f"{path} changed and is not a wiki page's docs file: not taken in; the next publish writes it "
+                       "over as step 12 makes it (from config.json and the plan): make the change there")
     taken = [outcome for outcome in outcomes if outcome.status == TAKEN]
     check = edits.checked(taken, commit) if taken else {}
     for page_id, differs in check.items():
         logger.warning(f"{page_id}: a step 12 build would not write the text taken in: {'; '.join(differs)}")
     counted = Counter(outcome.status for outcome in outcomes)
-    problems = sum(counted[status] for status in PROBLEMS)
+    problems = problems_of(outcomes, others)
     logger.log(logging.WARNING if problems else logging.INFO,
-               f"pages by status: {dict(counted) or 'none changed'}; other files changed: {len(others)}")
-    return {**result, "pages": [outcome.as_json() for outcome in outcomes], "other_files": others, "check": check,
-            "problems": problems}
+               f"pages by status: {dict(counted) or 'none changed'}; other files changed: {len(others)}; "
+               f"front matter changes: {sum(bool(outcome.front_matter) for outcome in outcomes)}; "
+               f"problems (what the next publish would undo on the site): {problems}")
+    return {"pages": [outcome.as_json() for outcome in outcomes], "other_files": others, "check": check,
+            "problems": problems, "counted": dict(counted)}
+
+
+def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
+        edits: RepoEdits | None = None, record_path: Path = RECORD_PATH) -> dict[str, Any]:
+    """Take in the edits between BASE and THEIRS (see the module docstring); with ``apply``
+    they are saved and checked, and what the run read and how it ended is recorded in
+    ``record_path`` (``check_publish``). Returns ``base`` and ``commit`` (the two commits),
+    ``applied``, ``stopped`` (no BASE, or nothing to compare while ``docs/`` at ``HEAD`` differs
+    from THEIRS'), ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files
+    under the docs folder, not taken in), ``check`` (``{page id: what differs}`` after
+    ``apply``), ``counted`` (the pages by status) and ``problems`` (``problems_of``)."""
+    edits = edits or RepoEdits(PageFiles())
+    ref = theirs or REPO_CONFIG["published_ref"]
+    commit = edits.git.commit(ref)
+    result: dict[str, Any] = {"base": None, "commit": commit, "applied": apply, "stopped": False, "pages": [],
+                              "other_files": [], "check": {}, "counted": {}, "problems": 0}
+    try:
+        since = edits.git.commit(base) if base else edits.default_base(commit)
+    except NoBase as exc:
+        logger.error(f"THEIRS: {edits.git.describe(commit)}; {exc.args[0]}")
+        since = None
+        result["stopped"] = True
+    if since is not None:
+        how = "given with --base" if base else f"the newest commit of THEIRS that changed {edits.index_path}"
+        logger.info(f"BASE:   {edits.git.describe(since)} ({how})")
+        logger.info(f"THEIRS: {edits.git.describe(commit)}"
+                    + ("" if apply else " (nothing is written: --apply takes the edits in)"))
+        result["base"] = since
+        if since == commit:
+            result["stopped"] = _same(edits, commit)
+        else:
+            result.update(_taken_in(edits, since, commit, apply))
+    if apply:
+        write_json_file({"published_ref": ref, "theirs": commit, "base": since, "at": utc_now_z(),
+                         "stopped": result["stopped"], "pages": result["counted"], "problems": result["problems"]},
+                        record_path)
+    return result
+
+
+def check_publish(ref: str, git: Git, record_path: Path) -> bool:
+    """Whether the published ``ref`` is NOW still the commit the last ``--apply`` run (recorded
+    in ``record_path``) took in, and that run ended with no problem; says so in a plain
+    sentence either way. Read only."""
+    record = read_json_if_present(record_path)
+    if record is None:
+        logger.error("No --apply run of the command is recorded: run it with --apply first.")
+        return False
+    now = git.commit(ref)
+    if now != record["theirs"]:
+        logger.error(f"The --apply run of {record['at']} took in {record['theirs'][:12]}; {ref} is now "
+                     f"{git.describe(now)}, so the published branch moved since the edits were taken in: fetch and "
+                     "run the command again.")
+        return False
+    if record["stopped"] or record["problems"]:
+        logger.error(f"The --apply run of {record['at']} ended with {record['problems']} problems"
+                     + (" and stopped" if record["stopped"] else "")
+                     + ": deal with them (its log says how) and run the command again before you publish.")
+        return False
+    logger.info(f"The published branch is still {now[:12]}, which the --apply run of {record['at']} took in "
+                "with no problem: you may publish.")
+    return True
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -268,9 +328,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--theirs", help=f"the published branch as edited (default {REPO_CONFIG['published_ref']}; "
                                          "fetch it first)")
     parser.add_argument("--apply", action="store_true", help="save the edits (without it nothing is written)")
+    parser.add_argument("--check-publish", action="store_true",
+                        help="right before the publish: say whether the published branch is still what the last "
+                             "--apply run took in, with no problem (read only)")
     args = parser.parse_args(argv)
     setup_step_logging(STEP_12)
-    result = run(base=args.base, theirs=args.theirs, apply=args.apply)
+    edits = RepoEdits(PageFiles())
+    if args.check_publish:
+        if not check_publish(args.theirs or REPO_CONFIG["published_ref"], edits.git, RECORD_PATH):
+            raise SystemExit(1)
+        return
+    result = run(base=args.base, theirs=args.theirs, apply=args.apply, edits=edits, record_path=RECORD_PATH)
     if result["stopped"] or result["problems"]:
         raise SystemExit(1)
 
