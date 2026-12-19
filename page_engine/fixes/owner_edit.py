@@ -194,11 +194,14 @@ class OwnerEdit:
     def warnings_digest(self) -> str:
         return warnings_digest(self.warnings)
 
-    def record(self, note: str, restores: str | None = None) -> dict[str, Any]:
-        """The save's record in the fixes file (``fixes_file``, ``editor``)."""
+    def record(self, note: str, restores: str | None = None,
+               repository: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """The save's record in the fixes file (``fixes_file``, ``editor``); ``repository``:
+        the commits of an edit made in the git repository (``step_12_site.repo_edits``)."""
         return {"kind": RESTORE if restores else EDIT, "note": note, "edits": self.edits,
                 "claims": self.claims, "warnings": [warning["text"] for warning in self.warnings],
-                "sentences": self.sentences, "marked": self.marked, "restores": restores}
+                "sentences": self.sentences, "marked": self.marked, "restores": restores,
+                **({"repository": dict(repository)} if repository else {})}
 
 
 def warnings_digest(warnings: Sequence[Mapping[str, Any]]) -> str:

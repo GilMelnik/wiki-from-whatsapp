@@ -23,6 +23,10 @@ list as the save's record makes them (``owner_edit.saved_parts``), its stored st
 a sentence whose marks alone changed is proofread when it was before (the save's ``marked``). It
 works for every page with text and claims, asked before or not.
 
+The same save is made from the command line for an edit of a page's docs file in the git
+repository (``step_12_site.repo_edits``): its record also names the two commits it was taken
+between (``repository``: ``{base, commit}``), and its note names the commit.
+
 A save the check refuses is refused with its reasons; one whose warnings are not the ones the
 screen showed (``warnings_digest``) is refused, so the screen shows them again. A RESTORE is a
 save (``restores``: the save it puts back, ``owner_edit.EditCheck.restored``). ``digest``: the
@@ -161,14 +165,16 @@ class EditorStore(FixStore):
         super().__init__(files, OWNER_EDITS)
 
     def save(self, page_id: str, digest: str | None, *, body: str | None = None,
-             restores: str | None = None, note: str = "", warnings_digest: str | None = None
-             ) -> dict[str, Any]:
+             restores: str | None = None, note: str = "", warnings_digest: str | None = None,
+             repository: Mapping[str, str] | None = None) -> dict[str, Any]:
         """Save the new ``body`` of ``page_id``, or restore its save ``restores`` (see the
         module docstring); returns the accept's answer (``FixStore.accept``) with ``save``
         (the save's id) and what the check found: ``leaving`` (the claims the save takes off
         the page), ``returning`` (those a restore brings back), ``warnings`` and
         ``stopped``. ``warnings_digest``: ``OwnerEdit.warnings_digest`` of the warnings the
-        screen showed (``None``: it showed none)."""
+        screen showed (``None``: it showed none). ``repository``: ``{base, commit}`` of an
+        edit made in the git repository (``step_12_site.repo_edits``), kept in the save's
+        record."""
         wiki = self.files.load()
         self._check(wiki, wiki.fixes, page_id, digest)
         check = edit_check(wiki, self.files.runner(wiki, wiki.corpus)[1].get(page_id), page_id)
@@ -187,7 +193,7 @@ class EditorStore(FixStore):
             if now.basis != check.basis:
                 raise FixRefused(f"The page {page_id}, its claims or its proposals changed "
                                  "while it was saved: look at it again.")
-            save = add_save(payload, page_id, found.record(note.strip(), restores))
+            save = add_save(payload, page_id, found.record(note.strip(), restores, repository))
             answer = self._accepted(wiki, payload, page_id, [save], decision)
             if not answer["accepted"]:
                 raise FixRefused(" ".join(answer["refused"].values()))

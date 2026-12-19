@@ -29,7 +29,11 @@ of the latest one), then writes:
 - ``docs/<agent_markdown.dir>/…/index.md`` (a markdown twin of every content page, shipped by the
   hook ``agent_hook.py``) and ``docs/llms.txt``: the site for AI agents (``agent_pages.py``);
 - a redirect stub at the old id of every merged page / label;
-- ``docs/wiki_index.json``: the MCP index (contract C11);
+- ``docs/wiki_index.json``: the MCP index (contract C11). Its pages' ``text`` and
+  ``out_links`` and the twins of the wiki pages are made from the docs files just written, by
+  the functions the mkdocs hook ``agent_hook.py`` makes them with again at every build
+  (``index.agent_files``), so a docs file edited in the git repository reaches the agents' copy
+  in the deploy that publishes it;
 - ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``;
   every section heading carries a copy-link icon (the ``toc`` permalink, named by
   ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link);
@@ -53,7 +57,9 @@ of the latest one), then writes:
   no known ending (``unlinked_names``).
 
 The step owns ``docs/``: files it did not write are removed, except the top-level entries in
-``site.keep``. A file whose content is unchanged is not rewritten, so a re-run on unchanged
+``site.keep``. A wiki page edited in its docs file in the git repository (on GitHub, say) would
+be written over from the store: ``python -m step_12_site.repo_edits`` (``--apply``) takes such
+edits into the store first, as the owner's edits (``step_12_site.repo_edits``). A file whose content is unchanged is not rewritten, so a re-run on unchanged
 inputs changes nothing. Problems (a planned page nobody wrote, a link to a page that is not
 published, a label nobody carries...) are logged and returned under ``issues``; a page citing a
 withheld claim (``withheld_reference``) is logged as an error: re-run step 8 before publishing.
@@ -72,7 +78,7 @@ import dataclasses
 import functools
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -291,6 +297,35 @@ def latin_first_texts(files: Mapping[str, str], names: Sequence[str]) -> list[st
     return found
 
 
+def build_site(
+    *,
+    plan_path: Path | None,
+    pages_path: Path | None,
+    sources: ClaimSources,
+    threads_path: Path | None,
+    decisions_path: Path,
+    numbers_files: PipelineFiles | None,
+    links: Callable[[Mapping[str, Mapping[str, Any]]], LinkChecks],
+) -> tuple[Site, dict[str, dict[str, Any]], LinkChecks]:
+    """The site of the files given (default: the pipeline's plan, effective pages and
+    conversations), in memory, with the written pages and the link check ``links`` makes for
+    them. The about page's numbers are counted from ``numbers_files`` (``None``: the page shows
+    none, for a build that is not written), whose plan, pages, conversations and claim sources
+    are always the ones this build reads."""
+    plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
+    threads_path = threads_path or resolve_threads_path()
+    plan = read_input(plan_path, "step 12", "plan (step 6)")
+    pages = read_input(pages_path, "step 12", "written pages (step 8)")["pages"]
+    claims = load_claim_records(sources)
+    period = messages_period(read_input(threads_path, "step 12", "conversations (step 1)"))
+    numbers = None if numbers_files is None else ProcessNumbers(dataclasses.replace(
+        numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources), strict=True)
+    checks = links(pages)
+    site = Site(plan, pages, claims, period, withheld_ids(claims, sources), load_entity_names(sources),
+                load_decisions(decisions_path), numbers, checks.opens)
+    return site, pages, checks
+
+
 def run(
     *,
     plan_path: Path | None = None,
@@ -317,7 +352,7 @@ def run(
 
     The about page's numbers are counted from ``numbers_files`` (strict: ``MissingNumber`` when
     a file is missing), whose plan, pages, conversations and claim sources are always the ones
-    this build reads.
+    this build reads (``build_site``).
 
     The web addresses of the pages are opened first (``_link_checks``: ``links_path``,
     ``check_links``, ``recheck_links``, ``openers``), since only an address that opens becomes
@@ -333,17 +368,10 @@ def run(
     (``latin_first_texts`` of the site's own pages: the home, about, terms and accessibility
     pages and the label and tag pages).
     """
-    plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
-    threads_path = threads_path or resolve_threads_path()
-    plan = read_input(plan_path, "step 12", "plan (step 6)")
-    pages = read_input(pages_path, "step 12", "written pages (step 8)")["pages"]
-    claims = load_claim_records(sources)
-    period = messages_period(read_input(threads_path, "step 12", "conversations (step 1)"))
-    names = load_entity_names(sources)
-    counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
-    links = _link_checks(pages, links_path, check_links, recheck_links, openers)
-    site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
-                load_decisions(decisions_path), ProcessNumbers(counted, strict=True), links.opens)
+    site, pages, links = build_site(
+        plan_path=plan_path, pages_path=pages_path, sources=sources, threads_path=threads_path,
+        decisions_path=decisions_path, numbers_files=numbers_files,
+        links=lambda pages: _link_checks(pages, links_path, check_links, recheck_links, openers))
     docs = _anchored(site.files, anchors_path, llm, use_batch)
     files = {**docs, **AgentPages(site).files(), **agent_files(site, docs, docs_dir / WIKI_INDEX_FILE)}
     config = build_config(

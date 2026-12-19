@@ -543,6 +543,10 @@
     "docs_dir": "docs",
     "mkdocs_file": "mkdocs.yml",
     "keep": ["stylesheets"],
+    "repo_edits": {
+      "published_ref": "origin/main",
+      "note": "Edited in the git repository: commit {commit}, taken in against {base}."
+    },
     "labels_dir": "labels",
     "home_nav_title": "בית",
     "home": {

@@ -80,13 +80,15 @@ refined sections; a page step 10 sends drops its still-proposed language edits.
 "Save", never a proposal (nothing reads it as one: the planner, ``summary``, ``proposed`` and
 the Outline and Proofreading screens read only the other lists): ``{id: "<page_id>:E<n>",
 kind: "edit" | "restore", note, edits: [{old, new}], claims: [{claim, role, mark, from, to}],
-warnings: [text], sentences: [fingerprint], restores: save id | null, status, problem,
-decided_at, undone_at?}``. ``edits`` is the save's record of what changed, the fewest
+warnings: [text], sentences: [fingerprint], marked: [[fingerprint, fingerprint]], restores:
+save id | null, repository?: {base, commit}, status, problem, decided_at, undone_at?}``. ``edits`` is the save's record of what changed, the fewest
 replacements (``page_engine.model.body_diff``); ``claims`` how the save moved each claim
 whose marks or point it changed (``mark``: ``gone``, ``back``, ``untold``, ``told``; ``from``
 / ``to``: ``{"point": {kind, statement}}``, ``{"left_out": reason}`` or ``null``);
 ``sentences`` the sentences the owner typed or changed, recorded proofread on the page;
-``restores`` the save a restore puts back. ``status`` is ``accepted`` (the save is on the
+``restores`` the save a restore puts back; ``repository`` (only on a save made by
+``step_12_site.repo_edits``) the commits between which the owner edited the page's docs file in
+the git repository. ``status`` is ``accepted`` (the save is on the
 page) or ``undone`` (the store's undo put the files back, ``undone_at``); ``decided_at`` is
 when it was saved. A page that only has saves has empty ``asks`` and ``fixes``.
 
