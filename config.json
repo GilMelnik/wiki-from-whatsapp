@@ -662,6 +662,9 @@
         "participants_many": "{count} משתתפים",
         "in_conversation": "{participants} בשיחה"
       },
+      "web_links": {
+        "domain_endings": ["com", "org", "net", "gov", "edu", "il", "me", "ai", "io", "guru", "info", "uk"]
+      },
       "about": {
         "file": "about.md",
         "title": "אודות - כך נוצר הוויקי הזה",

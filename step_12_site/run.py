@@ -8,8 +8,9 @@ effective conversations of step 1
 of the latest one), then writes:
 
 - ``docs/<page_id>.md``: each planned page that has a written page, OKF front matter (hidden by
-  mkdocs) + body with its wiki links resolved and its references (short id, when, how many
-  people took part) rendered as footnotes from the claim records;
+  mkdocs) + body with its wiki links resolved, the web and e-mail addresses it names made
+  links (``web_links``) and its references (short id, when, how many people took part)
+  rendered as footnotes from the claim records;
 - ``docs/<labels_dir>/<label_id>.md``: one page per label that a published page carries, and
   one per entity tag (``entity_tags``: an entity named often that the plan does not cover; the
   owner's decisions in ``ENTITY_TAG_DECISIONS_PATH``; entities still waiting for one are
