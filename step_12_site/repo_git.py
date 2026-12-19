@@ -57,6 +57,11 @@ class Git:
         """The newest commit in ``ref``'s history that changed ``path`` (``None``: none)."""
         return self._run("log", "-1", "--format=%H", ref, "--", path).stdout.strip() or None
 
+    def line_since(self, one: str, two: str) -> list[str]:
+        """The commits of ``two``'s own line (first parents only: the states the branch itself
+        was in) that ``one`` does not reach, newest first."""
+        return self._run("rev-list", "--first-parent", f"{one}..{two}").stdout.split()
+
     def parent(self, commit: str) -> str | None:
         """The first parent of ``commit`` (``None``: it has none)."""
         return self._run("rev-parse", "--verify", "-q", f"{commit}^1", check=False).stdout.strip() or None

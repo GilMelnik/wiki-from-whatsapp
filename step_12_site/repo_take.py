@@ -28,11 +28,15 @@ never makes an edit twice and never reads the pipeline's own changes since BASE 
   with both sides' passages.
 
 One exception, the owner's later decision in the Editor: when the page's last save made by the
-command was undone or restored since, and no publish moved BASE since (the save's
-``repository.base`` is this run's BASE; a commit git no longer has counts as no record), the
-page is ``left out`` while THEIRS' text is still that save's commit's; when THEIRS changed
-since, the merge starts from that commit's text instead of BASE's, so what the owner undid
-stays out and THEIRS' newer edits come in.
+command was undone or restored since, and the published branch still holds what that save took
+in (the save's ``repository.base`` is this run's BASE, and at no commit of the published
+branch's own line after the save's commit was the page's text BASE's again; a commit git no
+longer has counts as no record), the page is ``left out`` while THEIRS' text is still that
+save's commit's; when THEIRS changed since, the merge starts from that commit's text instead
+of BASE's, so what the owner undid stays out and THEIRS' newer edits come in. Once the
+published branch went back to BASE's text (a publish took the undone edit off the site, or the
+owner did by hand), the exception is over: what THEIRS holds now is the owner's newer word,
+taken in as any edit (also the same edit made again).
 
 The owner's anchors (``## כותרת {#my-anchor}``): every heading of THEIRS with an anchor that
 the page's text holds after the take-in (taken now, or already in the store) and whose anchor
@@ -214,9 +218,9 @@ class PageTake:
 
     def _undone(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]]) -> tuple[str, str] | None:
         """When the page's last save made by the command was undone or restored in the Editor
-        since and no publish moved BASE since (its ``repository.base`` is this run's BASE): the
-        page's text at that save's commit, and the save said; ``None`` otherwise (also when git no
-        longer has the commit)."""
+        since and the published branch still holds what it took in (see the module docstring):
+        the page's text at that save's commit, and the save said; ``None`` otherwise (also when
+        git no longer has the commit)."""
         save = next((save for save in reversed(saves) if save.get("repository")), None)
         if save is None or save["repository"].get("base") != edit.base:
             return None
@@ -224,12 +228,21 @@ class PageTake:
         if save["status"] != UNDONE and restored is None:
             return None
         commit = save["repository"]["commit"]
-        then = self.git.show(commit, f"{self.folder}/{page_file(edit.page_id)}")
-        if then is None:
+        text = self._text_at(edit.page_id, commit)
+        if text is None or any(self._text_at(edit.page_id, later) == edit.base_text
+                               for later in self.git.line_since(commit, edit.commit)):
             return None
         how = f"restored by {restored}" if restored else "undone"
-        text = read_docs_page(then, TWINS.labels_dir, f"{page_file(edit.page_id)} at {commit[:12]}").text
         return text, f"save {save['id']} (commit {commit[:12]}), {how} in the Editor since"
+
+    def _text_at(self, page_id: str, commit: str) -> str | None:
+        """The page's text at ``commit`` (``None``: no such file there, or one that is no page file)."""
+        name = page_file(page_id)
+        file = self.git.show(commit, f"{self.folder}/{name}")
+        try:
+            return None if file is None else read_docs_page(file, TWINS.labels_dir, f"{name} at {commit[:12]}").text
+        except ValueError:
+            return None
 
     def _anchors(self, edit: PageEdit, text: str) -> tuple[PageAnchors | None, list[str]]:
         """The page's anchors record with the owner's anchors that ``text`` (the page's text

@@ -279,6 +279,25 @@ def test_an_undone_take_in_no_longer_holds_after_a_publish(repo: Repository) -> 
     assert page["status"] == TAKEN and SHORT_QUEUE in repo.owner.body("clinics")
 
 
+@pytest.mark.parametrize("off_the_site", ["a publish", "the owner's hand"])
+@pytest.mark.parametrize("more", [(), (("clinics", QUEUE, SHORT_QUEUE),)])
+def test_an_undone_edit_made_again_once_it_left_the_published_branch_is_taken_in(
+        repo: Repository, off_the_site: str, more: tuple[tuple[str, str, str], ...]) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    repo.owner.store.undo(read_fixes(repo.owner.ws.fixes_path)["accepts"][-1]["id"])
+    if off_the_site == "a publish":
+        repo.publish()  # the index does not change, so BASE does not move
+    else:
+        repo.owner_commit("A out", ("clinics", ALL, OPENING))
+    repo.owner_commit("A again", ("clinics", OPENING, ALL), *more)
+    result = repo.take_published(apply=True)
+    page = _clinics(result)
+    body = repo.owner.body("clinics")
+    assert page["status"] == TAKEN and result["problems"] == 0 and ALL in body
+    assert (SHORT_QUEUE in body) == bool(more)
+
+
 @pytest.mark.parametrize("change", ["gone", "other", "front matter"])
 def test_what_the_publish_would_undo_on_the_site_is_a_problem(repo: Repository, change: str) -> None:
     with repo.on_main():
