@@ -8,13 +8,14 @@ import { changeDrawing, leavingText, warningPlaces } from "./editor.js";
 // it leaves unfit. Shown by the review of a change (POST /check) and by each save of the
 // history.
 
-/** The passages of a change (`change`: {passages, undrawn}). */
+/** The passages of a change (`change`: {passages, undrawn, alone}; `alone`: each replacement
+ *  drawn by itself, with no place on the page to name). */
 export function ChangePassages({ change, titles }) {
   const drawing = changeDrawing(change);
   return (
     <div className="space-y-3">
       {drawing.passages.map((passage, index) => (
-        <Passage key={index} passage={passage} titles={titles} marks />
+        <Passage key={index} passage={passage} titles={titles} marks where={!change.alone} />
       ))}
       {drawing.edits.map((edit, index) => (
         <ProposedEdit key={index} edit={edit} titles={titles} marks />

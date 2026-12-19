@@ -102,7 +102,9 @@ def test_restore_and_undo_through_the_routes(setup: EditorSetup) -> None:
     old = second["history"][1]
     assert old["id"] == "clinics:E1" and old["restorable"]
     check = setup.post("/check", {"page_id": "clinics", "restores": old["id"]})
-    assert check["refused"] == [] and [move["mark"] for move in check["leaving"]] == []
+    assert check["refused"] == [] and check["leaving"] == []
+    [back] = check["returning"]
+    assert back["claim"] == IDS[10] and back["mark"] == "back" and back["statement"]
     added = "".join(part["text"] for passage in check["passages"] for part in passage["parts"])
     assert f"{OPEN}{ADDED}" in added
     restored = save(setup, second, restores=old["id"])
@@ -122,7 +124,8 @@ def test_a_restore_of_a_changed_text_shows_the_change_to_retype(setup: EditorSet
     first = save(setup, page, body=setup.replaced("clinics", TOR, NEW_TOR))["page"]
     later = save(setup, first, body=setup.replaced("clinics", NEW_TOR, "משפט אחר."))["page"]
     old = later["history"][1]
-    assert not old["restorable"] and "changed since" in old["why_not"]
+    assert not old["restorable"] and "changed since" in old["why_not"] and old["alone"]
+    assert later["history"][0]["alone"] is False
     drawn = "".join(part["text"] for passage in old["passages"] for part in passage["parts"])
     assert f"{OPEN}{REMOVED}" in drawn and f"{OPEN}{ADDED}" in drawn
     assert "changed since" in setup.post("/check", {"page_id": "clinics",

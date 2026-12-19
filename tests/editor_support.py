@@ -116,7 +116,8 @@ class Owner:
 class EditorSetup(Owner):
     """The Outline, the Proofreading and the Editor tools of one server over the workspace (the
     Editor and the Proofreading tool read the Outline's snapshot); ``runner``: the server's
-    jobs, to say a step runs."""
+    jobs, to say a step runs; ``graph``, ``bus`` and ``specs``: what a practice server over the
+    same workspace is built from."""
 
     def __init__(self, root: Path) -> None:
         super().__init__(root)
@@ -135,14 +136,15 @@ class EditorSetup(Owner):
         ))
         outline = OutlineTool(graph.files(*OutlineTool.READS), root / "section_suggestions.json",
                               ws.moves_path, mover=ws.mover, **ws.update_paths())
-        bus: EventBus = new_bus()
-        self.runner = JobRunner(StepRegistry((), graph), bus, cwd=root, data_dir=root,
+        self.graph = graph
+        self.bus: EventBus = new_bus()
+        self.runner = JobRunner(StepRegistry((), graph), self.bus, cwd=root, data_dir=root,
                                 settings=JOB_SETTINGS)
-        tools = (outline.spec,
-                 ProofreadingTool(outline.store_handle, outline.mover,
-                                  reviews=root / "proofread_reviews.json").spec,
-                 EditorTool(outline.store_handle, outline.mover).spec)
-        self.client = TestClient(build_app(root, specs=tools, graph=graph, bus=bus,
+        self.specs = (outline.spec,
+                      ProofreadingTool(outline.store_handle, outline.mover,
+                                       reviews=root / "proofread_reviews.json").spec,
+                      EditorTool(outline.store_handle, outline.mover).spec)
+        self.client = TestClient(build_app(root, specs=self.specs, graph=graph, bus=self.bus,
                                            jobs=self.runner), base_url=BASE_URL)
 
     def get(self, path: str, status: int = 200, tool: str = "editor", **params: Any) -> Any:

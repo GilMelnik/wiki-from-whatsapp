@@ -95,6 +95,8 @@ test("what the review and the history say of the claims and the warnings", () =>
   assert.match(leavingText({ mark: "gone", role: "main" }), /left out of the page, by your decision/);
   assert.match(leavingText({ mark: "untold", role: "main" }), /No sentence tells its point/);
   assert.match(leavingText({ mark: "gone", role: "mention" }), /told on its own page/);
+  assert.match(leavingText({ mark: "back", role: "main" }), /comes back/);
+  assert.match(leavingText({ mark: "told", role: "main" }), /told again/);
   assert.deepEqual(warningPlaces({ text: "x", where: [[], ["בדיקות", "דם"]] }), ["Opening", "בדיקות › דם"]);
   assert.equal(savedText({ save: "clinics:E2", leaving: [{ claim: "g-1" }] }), "Saved (clinics:E2); 1 claim left the page");
   assert.equal(savedText({ save: "clinics:E1", leaving: [] }), "Saved (clinics:E1)");

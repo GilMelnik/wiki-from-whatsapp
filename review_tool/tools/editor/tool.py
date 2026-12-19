@@ -106,7 +106,7 @@ class EditorTool:
         claims and proposals in words, ``views.worded``)."""
         view = self._get()
         if "save" in result:
-            result = {**result, **worded(view, result["leaving"], result["stopped"])}
+            result = {**result, **worded(view, result)}
         try:
             page = page_view(view, page_id)
         except KeyError:

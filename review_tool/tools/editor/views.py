@@ -18,10 +18,12 @@
   ``edits``, ``claims``, ``warnings``, ``restores``, ``status``, ``decided_at``), whether it can
   be restored (``restorable``, ``why_not``) and its differences drawn as a fix is drawn
   (``fix_highlights.fix_passages``: ``passages``, ``undrawn``): on the page as it is with the
-  save put back, when it can be; else each replacement alone.
+  save put back, when it can be; else each replacement alone (``alone``: no place on the page
+  to name).
 - ``edit_answer``: what a new body (or a restore) does, nothing stored: its ``edits`` drawn on
   the page as it is (``passages``, ``undrawn``), ``refused``, ``warnings``, ``leaving`` (the
-  claims it takes off the page, each with its statement), ``stopped`` (the waiting proposals it
+  claims it takes off the page, each with its statement), ``returning`` (those a restore
+  brings back), ``stopped`` (the waiting proposals it
   would leave unfit, each with its kind in words and the tab it is decided in: ``worded``, which
   words a save's answer the same way) and ``sentences`` (how many sentences the owner typed or
   changed).
@@ -125,8 +127,8 @@ def _drawn(check: EditCheck, save: Mapping[str, Any], visible: Visible) -> dict[
     """A save's differences drawn (see the module docstring)."""
     before = check.restore_body(save)
     if before is not None:
-        return fix_passages(before, save["edits"], visible)
-    drawn: dict[str, list[Any]] = {"passages": [], "undrawn": []}
+        return {**fix_passages(before, save["edits"], visible), "alone": False}
+    drawn: dict[str, Any] = {"passages": [], "undrawn": [], "alone": True}
     for edit in save["edits"]:
         alone = fix_passages(edit["old"], [edit], visible, around=False)
         drawn["passages"] += alone["passages"]
@@ -161,15 +163,19 @@ def page_view(view: OutlineView, page_id: str) -> dict[str, Any]:
             "last_accept": shown_accept(view.wiki.fixes, page_titles(view), EDITOR)}
 
 
-def worded(view: OutlineView, leaving: Sequence[Mapping[str, Any]],
-           stopped: Sequence[Mapping[str, str]]) -> dict[str, list[dict[str, Any]]]:
-    """The claims an edit takes off the page, each with its statement, and the waiting
-    proposals it leaves unfit, each with its kind in words and its tab."""
+def worded(view: OutlineView, result: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """The claims an edit (``result``: its ``leaving``, ``returning`` and ``stopped``) takes off
+    the page or brings back, each with its statement, and the waiting proposals it leaves
+    unfit, each with its kind in words and its tab."""
     claims = view.wiki.corpus.claims
-    return {"leaving": [{**move, "statement": " ".join(claims[move["claim"]]["claim_text"].split())
-                         if move["claim"] in claims else None} for move in leaving],
+
+    def stated(moves: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        return [{**move, "statement": " ".join(claims[move["claim"]]["claim_text"].split())
+                 if move["claim"] in claims else None} for move in moves]
+
+    return {"leaving": stated(result["leaving"]), "returning": stated(result["returning"]),
             "stopped": [{**item, "words": WAITING_WORDS[item["kind"]][0],
-                         "tab": WAITING_WORDS[item["kind"]][1]} for item in stopped]}
+                         "tab": WAITING_WORDS[item["kind"]][1]} for item in result["stopped"]]}
 
 
 def edit_answer(view: OutlineView, check: EditCheck, found: OwnerEdit) -> dict[str, Any]:
@@ -177,4 +183,6 @@ def edit_answer(view: OutlineView, check: EditCheck, found: OwnerEdit) -> dict[s
     drawn = (fix_passages(check.parts.body, found.edits, visible_of(view)) if found.edits
              else {"passages": [], "undrawn": []})
     return {"edits": found.edits, **drawn, "refused": found.refused, "warnings": found.warnings,
-            **worded(view, found.leaving, found.stopped), "sentences": len(found.sentences)}
+            **worded(view, {"leaving": found.leaving, "returning": found.returning,
+                            "stopped": found.stopped}),
+            "sentences": len(found.sentences)}

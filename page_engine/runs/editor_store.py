@@ -143,7 +143,8 @@ class EditorStore(FixStore):
         """Save the new ``body`` of ``page_id``, or restore its save ``restores`` (see the
         module docstring); returns the accept's answer (``FixStore.accept``) with ``save``
         (the save's id) and what the check found: ``leaving`` (the claims the save takes off
-        the page), ``warnings`` and ``stopped``."""
+        the page), ``returning`` (those a restore brings back), ``warnings`` and
+        ``stopped``."""
         with file_locks(*self.locked):
             wiki = self.files.load()
             payload = read_fixes(self.path)
@@ -161,5 +162,6 @@ class EditorStore(FixStore):
             if not answer["accepted"]:
                 raise FixRefused(" ".join(answer["refused"].values()))
         return {**answer, "save": save["id"], "leaving": found.leaving,
-                "warnings": found.warnings, "stopped": found.stopped}
+                "returning": found.returning, "warnings": found.warnings,
+                "stopped": found.stopped}
 

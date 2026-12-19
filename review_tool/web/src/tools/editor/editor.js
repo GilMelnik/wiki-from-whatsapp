@@ -111,8 +111,11 @@ export function saveLabel(check, restore = false) {
   return check.warnings?.length ? `${word} anyway` : word;
 }
 
-/** What happens to a claim a change takes off the page (POST /check `leaving`). */
+/** What happens to a claim a change takes off the page or brings back (POST /check `leaving`,
+ *  `returning`). */
 export function leavingText(move) {
+  if (move.mark === "back") return "Its reference comes back, and the claim goes back to its point.";
+  if (move.mark === "told") return "Its point is told again: the claim goes back to it.";
   if (move.mark === "untold") return "No sentence tells its point any more: left out of the page, by your decision.";
   if (move.role === "main") return "Its last reference goes: left out of the page, by your decision.";
   return "Its last reference on this page goes (it is told on its own page).";

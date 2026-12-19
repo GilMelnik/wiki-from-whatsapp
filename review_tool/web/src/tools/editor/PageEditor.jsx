@@ -111,7 +111,7 @@ export function PageEditor({ pageId, list, back, busy, onBusy, onSaved, titles }
           setChip(null);
         }}
       />
-      <Panel title={page?.title ? <Bidi>{page.title}</Bidi> : pageId} subtitle={BUILD_NOTE} actions={back} footer={footer || null}>
+      <Panel title={page?.title ? <Bidi>{page.title}</Bidi> : pageId} actions={back} footer={footer || null}>
         <PanelState loading={loaded.loading} error={loaded.error} hasData={Boolean(page)} onRetry={loaded.reload}>
           {page && (
             <div className="mx-auto max-w-3xl space-y-3 p-3 sm:p-4">
@@ -149,6 +149,7 @@ export function PageEditor({ pageId, list, back, busy, onBusy, onSaved, titles }
                   <History history={page.history} busy={busy} onRestore={(id) => setReview({ restores: id })} titles={titles} claims={page.claims} />
                 </div>
               </details>
+              <p className="text-xs text-slate-500">{BUILD_NOTE}</p>
             </div>
           )}
         </PanelState>

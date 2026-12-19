@@ -10,7 +10,10 @@ changed run, grown by whole units of the unchanged text around it until
   every ``{old, new}`` edit of a page keeps, so the list applies as a fix's edits apply:
   ``fix.edited_body``), and
 - its ``new`` is not empty and stands exactly once in ``after``, so the replacements also apply
-  the other way round (``reversed_edits``: the restore of an owner's edit).
+  the other way round (``reversed_edits``: the restore of an owner's edit);
+- and, where the bodies allow it, its ``old`` and its ``new`` each hold a letter or a digit, so
+  a replacement read alone says where it was (a deleted mark comes with the word before it,
+  not with a full stop alone).
 
 Runs that touch once grown are one replacement. Made against ``before`` from the last to the
 first (``edits.spliced``), the replacements give ``after`` exactly; they never touch each
@@ -27,6 +30,8 @@ from page_engine.model.edits import Located, find_once, locate, spliced, touchin
 
 # One unit of a body: a mark, a wiki link, a word, a run of white space, any other character.
 _UNIT = re.compile(r"\[\^[^\]\s]+\]|\[\[[^\]\n]*\]\]|\w+|\s+|[^\w\s]")
+_MARK = re.compile(r"\[\^[^\]\s]+\]")
+_WORD = re.compile(r"\w")
 Edit = dict[str, str]
 
 
@@ -68,11 +73,17 @@ class _Bodies:
         return (find_once(self.before, self.old(run)) is not None
                 and find_once(self.after, self.new(run)) is not None)
 
+    def readable(self, run: _Run) -> bool:
+        """Whether the run fits and its ``old`` and ``new`` each hold a letter or a digit."""
+        return self.fits(run) and all(_WORD.search(_MARK.sub("", text))  # a mark's id is no word
+                                      for text in (self.old(run), self.new(run)))
+
     def grown(self, run: _Run, floor: _Run | None, ceiling: _Run | None) -> _Run:
         """``run`` grown by one unchanged unit at a time, after it, then before it, in turn,
-        until it fits (``fits``) or meets the run before (``floor``) or after (``ceiling``)."""
+        until it is ``readable`` or meets the run before (``floor``), the run after
+        (``ceiling``) or the bodies' ends."""
         right = True
-        while not self.fits(run):
+        while not self.readable(run):
             can_right = run.last < len(self.olds) and (ceiling is None or run.last < ceiling.first)
             can_left = run.first > 0 and (floor is None or run.first > floor.last)
             if not (can_right or can_left):
@@ -89,6 +100,10 @@ def _changed_runs(bodies: _Bodies) -> list[_Run]:
     matcher = SequenceMatcher(None, bodies.olds, bodies.news, autojunk=False)
     return [_Run(first, last, start, end)
             for tag, first, last, start, end in matcher.get_opcodes() if tag != "equal"]
+
+
+def _key(run: _Run) -> tuple[int, int, int, int]:
+    return run.first, run.last, run.start, run.end
 
 
 def _merged(runs: Sequence[_Run]) -> list[_Run]:
@@ -113,10 +128,11 @@ def replacements(before: str, after: str) -> list[Edit]:
                               runs[index + 1] if index + 1 < len(runs) else None)
                  for index, run in enumerate(runs)]
         merged = _merged(grown)
-        done = len(merged) == len(runs) and all(bodies.fits(run) for run in merged)
-        runs = merged
-        if done:
+        if [_key(run) for run in merged] == [_key(run) for run in runs]:
             break
+        runs = merged
+    if not all(bodies.fits(run) for run in runs):
+        raise ValueError("an empty body has no replacements that stand once in it")
     edits = [{"old": bodies.old(run), "new": bodies.new(run)} for run in runs]
     if applied(before, edits) != after:
         raise ValueError("the replacements do not turn the first body into the second")

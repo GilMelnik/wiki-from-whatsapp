@@ -229,6 +229,11 @@ class OwnerEdit:
         """The claims the save takes off the page: their marks gone, or their point untold."""
         return [move for move in self.claims if move["mark"] in (GONE, UNTOLD)]
 
+    @property
+    def returning(self) -> list[dict[str, Any]]:
+        """The claims a restore brings back to the page: their marks, or their point, back."""
+        return [move for move in self.claims if move["mark"] in (BACK, TOLD)]
+
     def record(self, note: str, restores: str | None = None) -> dict[str, Any]:
         """The save's record in the fixes file (``fixes_file``, ``editor``)."""
         return {"kind": RESTORE if restores else EDIT, "note": note, "edits": self.edits,

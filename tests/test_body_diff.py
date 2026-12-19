@@ -87,3 +87,14 @@ def test_a_whole_section_deleted_and_one_typed_from_nothing() -> None:
 ])
 def test_any_change_applies_and_reverses(after: str) -> None:
     check(BEFORE, after)
+
+
+def test_a_deleted_mark_comes_with_a_word_so_that_it_reads_alone() -> None:
+    [edit] = check(BEFORE, BEFORE.replace(f"משפט על בדיקות.[^{B}]", "משפט על בדיקות."))
+    assert f"[^{B}]" in edit["old"]
+    assert all(re.search(r"\w", MARK.sub("", text)) for text in (edit["old"], edit["new"]))
+
+
+def test_an_empty_body_has_no_replacements() -> None:
+    with pytest.raises(ValueError, match="empty body"):
+        replacements(BEFORE, "")
