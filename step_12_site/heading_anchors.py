@@ -35,10 +35,11 @@ once on its page), and a broken file stops the build.
 A heading the owner wrote in a docs file in the git repository with an anchor of their own
 (``## כותרת {#my-anchor}``) is stored here by ``step_12_site.repo_edits`` (``with_owner_anchors``,
 ``store_records``), so the link they published keeps working and no model is asked for it: a
-stored heading with that anchor takes the heading's text and level (the owner reworded it), else
-a stored heading with the same text takes the anchor (its old anchor is retired), else the
-heading is added after the headings before it; an anchor they take back from ``retired`` leaves
-it.
+stored heading with that anchor that the page no longer has takes the heading's text and level
+(the owner reworded it), else a stored heading with the same text takes the anchor (its old
+anchor is retired), else the heading is added after the headings before it. An anchor the page
+holds twice, the anchor of another heading the page still has, and a retired anchor are refused:
+an old link would open another section.
 
 ``HeadingAnchors.files`` writes each anchor into the heading's markdown line as an ``attr_list``
 id (``## כותרת {#choosing-a-donor}``), which ``toc`` keeps as the heading's id: the permalink,
@@ -50,7 +51,7 @@ without an anchor never gets this far: ``MissingAnchor`` names the page and the 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -194,13 +195,30 @@ def _record(path: Path, key: str, entry: Any) -> PageAnchors:
 
 
 def with_owner_anchors(path: Path, key: str, record: PageAnchors, given: Sequence[StoredHeading],
-                       page: Sequence[StoredHeading]) -> PageAnchors:
+                       page: Sequence[StoredHeading], texts: Collection[str]) -> PageAnchors:
     """``record`` (of the page ``key`` in ``path``) with the headings ``given`` their own
     anchors by the owner (see the module docstring); ``page``: every heading of the page that
-    carries an anchor, in page order (``given`` among them). ``ValueError`` names an anchor that
-    is not one or is then used twice on the page."""
-    headings = list(record.headings)
-    retired = [anchor for anchor in record.retired if anchor not in {heading.anchor for heading in given}]
+    carries an anchor, in page order (``given`` among them); ``texts``: the texts of all the
+    page's headings. ``ValueError``, naming the headings, when the page holds one anchor twice,
+    when a given anchor is the stored anchor of another heading the page still has or a retired
+    one, or when an anchor is not one."""
+    where = f"{path}: page {key!r}"
+    for heading in page:
+        other = next((other for other in page if other.anchor == heading.anchor and other is not heading), None)
+        if other is not None:
+            raise ValueError(f"{where}: the headings «{heading.text}» and «{other.text}» both carry the "
+                             f"anchor {heading.anchor}")
+    for heading in given:
+        other = next((old for old in record.headings if old.anchor == heading.anchor
+                      and old.text != heading.text and old.text in texts), None)
+        if other is not None:
+            raise ValueError(f"{where}: the heading «{heading.text}» is given the anchor {heading.anchor} of "
+                             f"the heading «{other.text}», which the page still has")
+        if heading.anchor in record.retired:
+            raise ValueError(f"{where}: the heading «{heading.text}» is given the anchor {heading.anchor}, "
+                             "retired from a heading the page no longer has (an old link to it would open "
+                             "this section)")
+    headings, retired = list(record.headings), list(record.retired)
     for heading in given:
         same_anchor = next((spot for spot, old in enumerate(headings) if old.anchor == heading.anchor), None)
         same_text = next((spot for spot, old in enumerate(headings) if old.text == heading.text), None)

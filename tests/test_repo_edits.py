@@ -280,3 +280,40 @@ def test_a_new_anchor_for_a_heading_retires_the_old_and_one_that_is_no_anchor_is
     page = _page(repo.take(repo.commit("no anchor")), "clinics")
     assert page["status"] == REFUSED and "Blood_Tests" in page["reasons"][0]
     assert repo.owner.files_now() == files
+
+
+# ------------------------------------------------------------------ review round (2026-12-19)
+
+def _anchor_line(repo: Repository, page_id: str, heading: str) -> tuple[str, str]:
+    """The docs line of ``heading`` and its anchor."""
+    line = next(line for line in repo.docs(page_id).splitlines() if line.startswith(f"## {heading} {{#"))
+    return line, line.split("{#")[1].rstrip("}")
+
+
+def test_an_anchor_another_heading_of_the_page_has_is_refused(repo: Repository) -> None:
+    tests_line, tests_anchor = _anchor_line(repo, "clinics", "בדיקות")
+    queue_line, queue_anchor = _anchor_line(repo, "clinics", "תורים")
+    files, anchors = repo.owner.files_now(), repo.build_files.anchors_path.read_bytes()
+    # one anchor twice on the page
+    repo.edit("clinics", OPENING, f"{OPENING}\n\n## שעות {{#{tests_anchor}}}\n\nמשפט על השעות.")
+    page = _page(repo.take(repo.commit("twice"), apply=True), "clinics")
+    assert page["status"] == REFUSED and "«שעות»" in page["reasons"][0] and "«בדיקות»" in page["reasons"][0]
+    # the stored anchor of a heading the page still has (written there without it)
+    repo.edit("clinics", f"## שעות {{#{tests_anchor}}}", f"## שעות {{#{queue_anchor}}}")
+    repo.edit("clinics", queue_line, "## תורים")
+    page = _page(repo.take(repo.commit("taken from another heading"), apply=True), "clinics")
+    assert page["status"] == REFUSED and "«שעות»" in page["reasons"][0] and "«תורים»" in page["reasons"][0]
+    assert repo.owner.files_now() == files and repo.build_files.anchors_path.read_bytes() == anchors
+    assert tests_line in repo.docs("clinics")
+
+
+def test_a_retired_anchor_is_not_given_to_another_heading(repo: Repository) -> None:
+    line, old = _anchor_line(repo, "clinics", "בדיקות")
+    repo.edit("clinics", line, "## בדיקות {#blood-tests}")
+    first = repo.commit("a new anchor")
+    assert _page(repo.take(first, apply=True), "clinics")["status"] == TAKEN
+    repo.edit("clinics", OPENING, f"{OPENING}\n\n## שעות {{#{old}}}\n\nמשפט על השעות.")
+    files = repo.owner.files_now()
+    page = _page(repo.take(repo.commit("an old anchor again"), apply=True), "clinics")
+    assert page["status"] == REFUSED and old in page["reasons"][0] and "«שעות»" in page["reasons"][0]
+    assert repo.owner.files_now() == files

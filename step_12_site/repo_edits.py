@@ -242,7 +242,7 @@ class RepoEdits:
         key = edit.page_id
         try:
             return with_owner_anchors(self.build.anchors_path, key, stored.get(key, PageAnchors()), edit.anchors,
-                                      _anchored(edit.theirs)), ""
+                                      _anchored(edit.theirs), [heading.text for heading, _ in _headings(edit.theirs)]), ""
         except ValueError as exc:
             return None, f"Its anchors cannot be stored: {exc}"
 
