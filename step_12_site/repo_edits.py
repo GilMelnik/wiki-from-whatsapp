@@ -12,10 +12,13 @@ the edits into the store, or the source (``step_12_site.repo_own``), first, so t
 It reads this repository's git, read only (``step_12_site.repo_git``): THEIRS, the published
 branch as edited (default ``site.repo_edits.published_ref``, ``origin/main``: fetch it first),
 and BASE, the pipeline's last publish: by default the newest commit in THEIRS' history that
-changed the index file (``docs/wiki_index.json``), which only step 12 writes, so that commit is
-the last publish whether it came by a merge, a squash or a cherry-pick; ``--base`` overrides it.
-A newest index change that kept the index's ``generated_at`` is a hand edit, not a publish: the
-command stops and says to give ``--base``. The log opens with BASE and THEIRS (short hash, date,
+changed the build stamp (``docs/<site.repo_edits.stamp_file>``, ``step_12_site.build_stamp``),
+which only step 12 writes and writes again at every build that changed anything of ``docs/`` or
+``mkdocs.yml``, so that commit is the last publish whether it came by a merge, a squash or a
+cherry-pick, and also when it changed no wiki page; ``--base`` overrides it. A newest stamp
+change whose time is not later than that of every earlier stamp of THEIRS' history is a hand
+edit or a revert of a publish (also a revert of a revert): the command stops and says to give
+``--base``. So whatever differs between BASE and THEIRS is the owner's. The log opens with BASE and THEIRS (short hash, date,
 subject) and how BASE was found. When they are the same commit there is nothing to compare; the
 run stops when ``docs/`` at ``HEAD`` differs from THEIRS' ``docs/``.
 
@@ -26,8 +29,8 @@ page whose file THEIRS no longer has (deleted or renamed) is named as such. Each
 docs file differs between BASE and THEIRS, or that the last ``--apply`` run's record says was
 taken in since BASE, is taken into its md source (``step_12_site.repo_own``). Any other file the
 owner changed, under ``docs/`` (a label page, a redirect page) or the mkdocs file, is named and not
-taken in (step 12 writes it, or the pipeline's branch holds it); so is an own page's source the
-published branch changed itself (``sources_changed``). What one page raises is
+taken in (step 12 writes it); so is an own page's source the published branch changed itself
+(``sources_changed``). What one page raises is
 reported under it (``failed``) and the others go on. A PROBLEM is what of the owner's the next
 publish (which makes the published branch's ``docs/`` exactly step 12's) would undo on the site:
 a page ``failed``, ``refused``, ``not placed`` or ``gone``, a front matter change, an owner's
@@ -41,9 +44,8 @@ Without ``--apply`` nothing is written: it logs, page by page, what an apply wou
 it saves (an own page: writes its source in the working tree), checks that a step 12 build on the
 data now writes each page taken in with the text it took in and THEIRS' anchors (naming any page
 where that does not hold), and records what it read and how it ended in
-``site.repo_edits.record_file`` (step 12's data folder; ``own``: per own page, the BASE and the
-commit of THEIRS of its latest take-in and the differences it did not keep, carried over while
-BASE is the same, ``repo_own.own_record``). ``--check-publish``,
+``site.repo_edits.record_file`` (step 12's data folder; ``own``: per own page and per BASE, the
+commit of THEIRS of its latest take-in and the differences it did not keep, ``repo_own.own_record``). ``--check-publish``,
 read only, right before the publish: whether the published ref is NOW still the commit that run
 took in, the run ended with no problem, the own pages' sources in the working tree are what
 ``HEAD`` holds (the take-in committed), and ``docs/`` at ``HEAD`` holds each page the run
@@ -68,6 +70,7 @@ from typing import Any
 from page_engine.fixes.fixes_file import EDITOR, page_proposals
 from page_engine.runs.page_files import PageFiles, Refused
 from step_12_site.agent_pages import TWINS
+from step_12_site.build_stamp import STAMP_FILE, stamp_time
 from step_12_site.content import Site, page_file
 from step_12_site.heading_anchors import HEADING_ANCHORS_PATH, HeadingAnchors
 from step_12_site.info_pages import SOURCES, OwnSources
@@ -139,21 +142,24 @@ class RepoEdits:
     def index_path(self) -> str:
         return f"{self.docs}/{TWINS.index_file}"
 
+    @property
+    def stamp_path(self) -> str:
+        return f"{self.docs}/{STAMP_FILE}"
+
     def default_base(self, theirs: str) -> str | None:
-        """The newest commit of ``theirs``' history that changed the index file (see the module
+        """The newest commit of ``theirs``' history that changed the build stamp (see the module
         docstring); ``None`` when no commit of it ever did (the pipeline has not published there
-        yet); ``NoBase`` when that commit's index's ``generated_at`` is not later than that of
-        every earlier index of the history (step 12 moves it forward at every index change): a
+        yet); ``NoBase`` when that commit's stamp's time is not later than that of every earlier
+        stamp of the history (step 12 moves it forward at every build that changed anything): a
         hand edit, or a revert, also a revert of a revert, of a publish."""
-        commits = self.git.changes_of(theirs, self.index_path)
+        commits = self.git.changes_of(theirs, self.stamp_path)
         if not commits:
             return None
-        now, *earlier = (json.loads(self.git.show(commit, self.index_path) or "{}").get("generated_at") or ""
-                         for commit in commits)
+        now, *earlier = (stamp_time(self.git.show(commit, self.stamp_path)) for commit in commits)
         if earlier and now <= max(earlier):
-            raise NoBase(f"the newest commit that changed {self.index_path}, {self.git.describe(commits[0])}, kept "
-                         "its generated_at or put an earlier one back: a hand edit or a revert, not step 12's "
-                         "publish. Give --base, the pipeline's last publish.")
+            raise NoBase(f"the newest commit that changed {self.stamp_path}, {self.git.describe(commits[0])}, kept "
+                         "its time or put an earlier one back: a hand edit or a revert, not step 12's publish. Give "
+                         "--base, the pipeline's last publish.")
         return commits[0]
 
     def site(self, counted: bool = False) -> Site:
@@ -191,8 +197,7 @@ class RepoEdits:
             return []
         base, theirs = commits
         try:
-            take: OwnTake | None = OwnTake(self.git, self.docs, self.site(counted=True), self.build.anchors_path,
-                                           lambda path: self._pipelines(path, base, theirs))
+            take: OwnTake | None = OwnTake(self.git, self.docs, self.site(counted=True), self.build.anchors_path)
         except PAGE_ERRORS as exc:
             take, failed = None, f"{type(exc).__name__}: {exc}"
         outcomes = []
@@ -215,11 +220,10 @@ class RepoEdits:
         return outcomes
 
     def sources_changed(self, base: str, theirs: str) -> list[str]:
-        """The own pages' sources that the published branch changed itself (by the rule of
-        ``_others``): the next publish writes them over (the routine's publish makes
-        ``step_12_site/pages`` the pipeline's branch's, as it does ``docs/``)."""
-        return [path for path in SOURCES.values()
-                if self.git.differ(base, theirs, path) and not self._pipelines(path, base, theirs)]
+        """The own pages' sources that the published branch changed itself since BASE: the next
+        publish writes them over (the routine's publish makes ``step_12_site/pages`` the
+        pipeline's branch's, as it does ``docs/``)."""
+        return [path for path in SOURCES.values() if self.git.differ(base, theirs, path)]
 
     def _wiki(self, base: str, theirs: str, apply: bool, changes: Mapping[str, Any], paths: Mapping[str, str]
               ) -> list[Outcome]:
@@ -257,25 +261,11 @@ class RepoEdits:
             log_outcome(outcome)
         return outcomes
 
-    def _pipelines(self, path: str, base: str, theirs: str) -> bool:
-        """Whether THEIRS holds ``path`` as the pipeline's branch (``HEAD``) holds it now, or as
-        a commit of that branch since BASE gave it (never when ``HEAD`` holds THEIRS itself),
-        see ``_others``."""
-        if self.git.is_ancestor(theirs, "HEAD"):
-            return False
-        return (not self.git.differ("HEAD", theirs, path)
-                or self.git.blob(theirs, path) in self.git.blobs_since(base, "HEAD", path))
-
     def _others(self, changed: Sequence[str], base: str, theirs: str) -> list[str]:
-        """The files that are no wiki page's and that the owner changed since BASE: ``changed``
-        (under the docs folder) and the mkdocs file when it differs between BASE and THEIRS,
-        without the pipeline's own: a file THEIRS holds as the pipeline's branch (``HEAD``) holds
-        it now, or as a commit of that branch since BASE gave it. Such a file was published
-        since BASE by a publish that left the index alone, and the next publish writes it as
-        ``HEAD`` has it. (When ``HEAD`` holds THEIRS itself, the published branch merged back
-        or checked out, nothing is left out.)"""
-        found = [*changed, *([self.mkdocs] if self.git.differ(base, theirs, self.mkdocs) else [])]
-        return [path for path in found if not self._pipelines(path, base, theirs)]
+        """The files that are no page's whose text is taken in and that the owner changed since
+        BASE: ``changed`` (under the docs folder) and the mkdocs file when it differs between BASE
+        and THEIRS."""
+        return [*changed, *([self.mkdocs] if self.git.differ(base, theirs, self.mkdocs) else [])]
 
     def unbuilt(self, built: dict[str, str]) -> list[str]:
         """The pages of ``built`` (``{page id: digest of the store's text}``) whose docs file at
@@ -393,11 +383,11 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
         result["stopped"] = True
     else:
         if since is None:
-            logger.info(f"THEIRS: {edits.git.describe(commit)}; no commit of it ever changed {edits.index_path}: "
+            logger.info(f"THEIRS: {edits.git.describe(commit)}; no commit of it ever changed {edits.stamp_path}: "
                         f"the pipeline has not published there yet, so there is nothing to take in (the first "
                         f"publish replaces {edits.docs}/ whole).")
     if since is not None:
-        how = "given with --base" if base else f"the newest commit of THEIRS that changed {edits.index_path}"
+        how = "given with --base" if base else f"the newest commit of THEIRS that changed {edits.stamp_path}"
         logger.info(f"BASE:   {edits.git.describe(since)} ({how})")
         logger.info(f"THEIRS: {edits.git.describe(commit)}"
                     + ("" if apply else " (nothing is written: --apply takes the edits in)"))
@@ -446,8 +436,8 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: str =
         logger.error(f"The working tree's {', '.join(uncommitted)} is not what HEAD holds: the edits taken in were not "
                      "committed. Run step 12, commit it with the sources, then check again.")
         return False
-    if edits.git.show("HEAD", edits.index_path) is None:
-        logger.error(f"HEAD holds no {edits.index_path}: run step 12 and commit it, then check again.")
+    if edits.git.show("HEAD", edits.stamp_path) is None:
+        logger.error(f"HEAD holds no {edits.stamp_path}: run step 12 and commit it, then check again.")
         return False
     unbuilt = edits.unbuilt(record.get("built", {}))
     if unbuilt:

@@ -78,8 +78,8 @@ def test_an_edit_of_the_about_text_is_taken_into_the_source_and_built(repo: Repo
     assert _check(repo) is True
     repo.publish()
     after = repo.take_published(apply=True)
-    assert after["base"] == repo.base and after["problems"] == 0  # the index did not change: BASE stays
-    assert _own(after, ABOUT_FILE)["status"] == IN_SOURCE and _own(after, ABOUT_FILE)["save"] is None
+    assert after["base"] != repo.base and after["problems"] == 0  # the index did not change, the stamp did
+    assert "about" not in [page["page_id"] for page in after["pages"]]  # BASE is the publish: nothing changed
     assert _source(repo, ABOUT_FILE).read_text(encoding="utf-8").count(WHO_EDITED) == 1
 
 

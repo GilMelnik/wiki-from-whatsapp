@@ -79,16 +79,6 @@ class Git:
         """Whether ``folder`` differs between the two commits."""
         return self._run("diff", "--quiet", one, two, "--", folder, check=False).returncode != 0
 
-    def blob(self, commit: str, path: str) -> str | None:
-        """The id of the content of ``path`` at ``commit`` (``None``: it has no such file)."""
-        return self._run("rev-parse", "--verify", "-q", f"{commit}:{path}", check=False).stdout.strip() or None
-
-    def blobs_since(self, one: str, two: str, path: str) -> set[str]:
-        """The ids of every content a commit of ``two``'s history that ``one`` does not reach
-        gave ``path``."""
-        lines = self._run("log", "--format=", "--raw", "--no-abbrev", "-m", f"{one}..{two}", "--", path).stdout
-        return {line.split()[3] for line in lines.splitlines() if line.startswith(":")}
-
     def uncommitted(self, paths: Sequence[str]) -> list[str]:
         """Those of ``paths`` whose file in the working tree is not what ``HEAD`` holds (changed,
         deleted, or not in ``HEAD``)."""

@@ -15,7 +15,7 @@ import pytest
 from step_12_site import repo_edits
 from step_12_site.info_pages import ABOUT_FILE, HOME_FILE, SOURCES
 from step_12_site.repo_own import IN_SOURCE
-from step_12_site.repo_take import NOT_PLACED, TAKEN, UP_TO_DATE
+from step_12_site.repo_take import NOT_PLACED, TAKEN
 from tests.editor_support import Owner
 from tests.repo_edits_support import OPENING, PUBLISHED, Repository, clock, page_of
 
@@ -135,19 +135,6 @@ def test_a_part_not_kept_is_said_again_on_every_run_until_a_publish_removes_it(r
     assert later["problems"] == 0 and _source(repo).count(WHO_EDITED) == 1 and LOOP_EDITED in _source(repo)
 
 
-def test_the_source_changed_again_after_an_index_less_publish_is_no_conflict(repo: Repository) -> None:
-    repo.owner_commit("A", ("about", WHO, WHO_EDITED))
-    repo.take_published(apply=True)
-    _change_source(repo, LOOP, LOOP_EDITED)
-    _built(repo)
-    repo.publish()  # A and the pipeline's change published, the index as it was
-    _change_source(repo, LOOP_EDITED, "בין השלבים יש כלים לבדיקה")
-    repo.commit("the pipeline's branch rewords it again")
-    result = repo.take_published(apply=True)
-    assert _about(result)["status"] == UP_TO_DATE and result["problems"] == 0
-    assert "בין השלבים יש כלים לבדיקה" in _source(repo) and WHO_EDITED in _source(repo)
-
-
 def test_a_heading_put_into_the_home_page_s_opening_is_refused_whole(repo: Repository,
                                                                      caplog: pytest.LogCaptureFixture) -> None:
     before = _source(repo, HOME_FILE)
@@ -186,8 +173,10 @@ def test_taking_back_an_edit_whose_words_the_pipeline_changed_too_is_not_placed(
 
 
 @pytest.mark.parametrize("squash", [True, False])
-def test_an_index_less_publish_of_a_build_made_after_the_take_in_is_the_pipelines(repo: Repository,
-                                                                                  squash: bool) -> None:
+def test_after_an_index_less_publish_a_later_change_of_the_source_is_the_pipelines(repo: Repository,
+                                                                                   squash: bool) -> None:
+    """The publish moved BASE (the build stamp), so the published page is not looked at: nothing
+    to take in, the source as the pipeline's branch has it."""
     repo.owner_commit("A", ("about", WHO, WHO_EDITED))
     repo.take_published(apply=True)
     _change_source(repo, LOOP, LOOP_EDITED)
@@ -196,7 +185,7 @@ def test_an_index_less_publish_of_a_build_made_after_the_take_in_is_the_pipeline
     _change_source(repo, LOOP_EDITED, "בין השלבים יש כלים לבדיקה")
     repo.commit("the pipeline's branch rewords it again")
     result = repo.take_published(apply=True)
-    assert _about(result)["status"] == UP_TO_DATE and result["problems"] == 0
+    assert "about" not in [page["page_id"] for page in result["pages"]] and result["problems"] == 0
     assert "בין השלבים יש כלים לבדיקה" in _source(repo) and WHO_EDITED in _source(repo)
 
 

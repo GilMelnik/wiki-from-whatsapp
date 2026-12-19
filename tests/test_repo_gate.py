@@ -160,16 +160,30 @@ def test_the_owners_edit_of_the_mkdocs_file_is_a_problem(repo: Repository) -> No
 def test_the_pipelines_own_files_published_without_an_index_change_are_no_problem(repo: Repository) -> None:
     _change_file(repo, "mkdocs.yml", "\n# the pipeline's line\n")
     _change_file(repo, "docs/labels/usa.md", "\nשורה של הצינור.\n")
+    repo.restamp()
     repo.commit("the pipeline's own change of two files")
-    with repo.on_main():  # published as the routine does, the index as it was
+    with repo.on_main():  # published, the index as it was; the stamp moved: BASE is this publish
         repo.git("merge", "-q", "--no-ff", "--no-commit", PIPELINE, check=False)
         repo.commit("publish")
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     result = repo.take_published(apply=True)
-    assert result["base"] == repo.base and result["other_files"] == [] and result["problems"] == 0
+    assert result["base"] != repo.base and result["other_files"] == [] and result["problems"] == 0
     with repo.on_main():
         _change_file(repo, "docs/labels/usa.md", "\nשורה של הבעלים.\n")
         repo.commit("the owner edits a label page")
+    result = repo.take_published(apply=True)
+    assert result["other_files"] == ["docs/labels/usa.md"] and result["problems"] == 1
+
+
+def test_the_owner_putting_a_file_back_after_a_publish_that_left_the_index_alone_is_seen(repo: Repository) -> None:
+    """127c's "known and accepted" limit (sixth review) is gone: BASE is this publish."""
+    _change_file(repo, "docs/labels/usa.md", "\nשורה של הצינור.\n")
+    repo.restamp()
+    repo.commit("the pipeline's own change of a label page")
+    _raw_publish(repo)
+    with repo.on_main():
+        repo.git("checkout", f"{PUBLISHED}~1", "--", "docs/labels/usa.md")  # the page as before
+        repo.commit("the owner puts the label page back")
     result = repo.take_published(apply=True)
     assert result["other_files"] == ["docs/labels/usa.md"] and result["problems"] == 1
 
@@ -244,13 +258,15 @@ def test_the_pipelines_own_file_published_without_an_index_change_and_changed_ag
         repo: Repository) -> None:
     _change_file(repo, "docs/labels/usa.md", "\nשורה חדשה של הצינור.\n")
     _change_file(repo, "mkdocs.yml", "\n# the pipeline's line\n")
+    repo.restamp()
     repo.commit("the pipeline's own change of two files")
-    _raw_publish(repo)  # the index as it was: BASE does not move
+    _raw_publish(repo)  # the index as it was; the stamp moved: BASE is this publish
     _change_file(repo, "docs/labels/usa.md", "\nעוד שורה של הצינור.\n")
     _change_file(repo, "mkdocs.yml", "\n# another line of the pipeline\n")
+    repo.restamp()
     repo.commit("the pipeline changes them again")
     result = repo.take_published(apply=True)
-    assert result["base"] == repo.base and result["other_files"] == [] and result["problems"] == 0
+    assert result["base"] != repo.base and result["other_files"] == [] and result["problems"] == 0
     assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
     with repo.on_main():
         _change_file(repo, "docs/labels/usa.md", "\nשורה של הבעלים.\n")
@@ -301,11 +317,11 @@ def test_a_published_branch_the_pipeline_never_published_to_has_nothing_to_take_
     assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
 
 
-def test_check_publish_wants_an_index_at_head(repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
+def test_check_publish_wants_a_build_stamp_at_head(repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     repo.take_published(apply=True)
     _built(repo)
-    repo.git("rm", "-q", "docs/wiki_index.json")
-    repo.commit("the index is gone from the pipeline's branch")
+    repo.git("rm", "-q", "docs/build_stamp.json")
+    repo.commit("the stamp is gone from the pipeline's branch")
     assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
-    assert "holds no docs/wiki_index.json" in caplog.messages[-1]
+    assert "holds no docs/build_stamp.json" in caplog.messages[-1]

@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from step_12_site.build_stamp import STAMP_FILE, stamp_text
 from step_12_site.info_pages import SOURCES, OwnSources
 from step_12_site.repo_edits import BuildFiles, RepoEdits, run
 from step_12_site.repo_git import Git
@@ -79,6 +80,11 @@ class Repository:
                      numbers_files=files.numbers_files, own=self.own,
                      anchors_path=files.anchors_path, llm=FakeAnchors(), links_path=files.links_path,
                      openers=(opens_all, None))
+
+    def restamp(self) -> None:
+        """The build stamp written again, as step 12 does when its build changed a file (for a
+        test that changes the pipeline's files by hand)."""
+        (self.root / "docs" / STAMP_FILE).write_text(stamp_text(), encoding="utf-8")
 
     def commit(self, message: str) -> str:
         self.git("add", "-A")

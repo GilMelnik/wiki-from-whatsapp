@@ -153,7 +153,7 @@ def test_the_log_names_base_and_theirs_and_how_base_was_found(repo: Repository,
         result = repo.take_published()  # nothing published since: BASE is THEIRS
     assert result["base"] == result["commit"] == repo.base and result["stopped"] is False
     assert caplog.messages[0].startswith(f"BASE:   {repo.base[:7]}") and "step 12" in caplog.messages[0]
-    assert "changed docs/wiki_index.json" in caplog.messages[0]
+    assert "changed docs/build_stamp.json" in caplog.messages[0]
     assert caplog.messages[1].startswith(f"THEIRS: {repo.base[:7]}") and "nothing to compare" in caplog.messages[2]
     repo.edit("clinics", QUEUE, SHORT_QUEUE)
     repo.commit("an unpublished build of the pipeline")
@@ -161,15 +161,24 @@ def test_the_log_names_base_and_theirs_and_how_base_was_found(repo: Repository,
     assert repo.take(PUBLISHED, base=PUBLISHED)["stopped"] is True  # a BASE given that is THEIRS
 
 
-def test_a_hand_edit_of_the_index_on_the_published_branch_stops_the_run(repo: Repository,
+def test_a_hand_edit_of_the_stamp_on_the_published_branch_stops_the_run(repo: Repository,
                                                                        caplog: pytest.LogCaptureFixture) -> None:
+    with repo.on_main():
+        stamp = repo.root / "docs" / "build_stamp.json"
+        stamp.write_text(stamp.read_text(encoding="utf-8").replace('"built_at"', '"built_at" ', 1), encoding="utf-8")
+        repo.commit("the stamp by hand")
+    result = repo.take_published(apply=True)
+    assert result["stopped"] is True and result["base"] is None
+    assert any("--base" in message and "hand edit" in message for message in caplog.messages)
+
+
+def test_a_hand_edit_of_the_index_on_the_published_branch_is_another_file(repo: Repository) -> None:
     with repo.on_main():
         index = repo.root / "docs" / "wiki_index.json"
         index.write_text(index.read_text(encoding="utf-8").replace("כותרת clinics", "כותרת אחרת", 1), encoding="utf-8")
         repo.commit("the index by hand")
     result = repo.take_published(apply=True)
-    assert result["stopped"] is True and result["base"] is None
-    assert any("--base" in message and "hand edit" in message for message in caplog.messages)
+    assert result["stopped"] is False and result["other_files"] == ["docs/wiki_index.json"] and result["problems"] == 1
 
 
 def test_the_exit_status_and_the_counting_line(repo: Repository, monkeypatch: pytest.MonkeyPatch,

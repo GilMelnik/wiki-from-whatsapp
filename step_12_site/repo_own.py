@@ -9,24 +9,18 @@ only what stands before its first heading (``agent_hook.opening``): the rest is 
 BASE's and THEIRS' are their docs files' at those commits; OURS is the docs file step 12 writes
 now from the source in the working tree, with the numbers counted as a build counts them.
 
-The record of the ``--apply`` runs keeps, per own page and per BASE, the page's latest take-in
-since that BASE, wholly or in part (``own_record``): the commit of THEIRS, the pipeline's branch's
-``HEAD`` at the take-in, and each difference that take-in did not keep (``unkept``: its old and new
-text; a title, marked ``title``). A run reads and writes only its own BASE's entry; a run that found
-its BASE by itself drops the entries of the BASEs before it (a publish happened since). From where
-the merge starts (``start``):
-
-- a page with an entry for this BASE is always looked at. When THEIRS holds its file as a commit
-  of the pipeline's branch made since the take-in's ``HEAD`` gave it, that build holds the
-  take-in: THEIRS is the pipeline's own publish and the merge starts at THEIRS' own text. Else
-  it starts at the page's text at the take-in's commit (``repo_take.taken_held`` decides as for a
-  wiki page whether the source still holds all of that take-in, its differences not kept left
-  aside; in the one case it names it starts at BASE's text again). So what the published branch
-  changed since comes in or goes out (an edit the owner takes back leaves the source, also when
-  the text is then one the pipeline built before the take-in), what the source changed since
-  stands, and a sentence both changed is a conflict;
-- a page without one starts at THEIRS' own text when THEIRS holds the file as the pipeline's
-  branch gave it since BASE (nothing of it is the owner's), else at BASE's text.
+BASE is the pipeline's last publish (``repo_edits``, by the build stamp), so whatever differs
+between BASE and THEIRS is the owner's. The record of the ``--apply`` runs keeps, per own page
+and per BASE, the page's latest take-in since that BASE, wholly or in part (``own_record``): the
+commit of THEIRS and each difference that take-in did not keep (``unkept``: its old and new text;
+a title, marked ``title``). A run reads and writes only its own BASE's entry; a run that found its
+BASE by itself drops the entries of the BASEs before it (a publish happened since). From where
+the merge starts (``start``): a page with an entry for this BASE is always looked at and starts at
+its text at the entry's commit (``repo_take.taken_held`` decides as for a wiki page whether the
+source still holds all of that take-in, its differences not kept left aside; in the one case it
+names it starts at BASE's text again), so what the published branch changed since comes in or
+goes out (an edit the owner takes back leaves the source), what the source changed since stands,
+and a sentence both changed is a conflict; any other page starts at BASE's text.
 
 A difference an earlier take-in did not keep is said again, and counts as a problem, on every
 run while the published branch still holds it and the source does not: it ends when the owner
@@ -59,7 +53,7 @@ otherwise than THEIRS has it (against BASE's). The owner's anchors are kept as f
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -122,15 +116,14 @@ def own_record(taken: Mapping[str, Any], commits: tuple[str | None, str], git: G
     its BASE by itself (the pipeline's last publish, not one given with ``--base``), for those of
     a BASE that is an ancestor of it and not it (a publish happened since: they cannot matter any
     more); and this run's (``commits``: its BASE, ``None`` when it found none, and THEIRS), with
-    the pipeline's branch's ``HEAD`` at the take-in and the differences not kept."""
+    the differences not kept."""
     since, commit = commits
     record = {page_id: {base: entry for base, entry in entries.items()
                         if not found or since is None or base == since or not git.is_ancestor(base, since)}
               for page_id, entries in taken.items()}
     for page in pages:
         if page["source"] and page["save"] and since is not None:
-            record.setdefault(page["page_id"], {})[since] = {"commit": commit, "head": git.commit("HEAD"),
-                                                             "unkept": page["unkept"]}
+            record.setdefault(page["page_id"], {})[since] = {"commit": commit, "unkept": page["unkept"]}
     return {page_id: entries for page_id, entries in record.items() if entries}
 
 
@@ -175,15 +168,13 @@ class Placed:
 
 class OwnTake:
     """Takes in one own page (see the module docstring) on the site ``site`` (built with its
-    numbers counted, its own pages from the working tree), the anchors in ``anchors_path``;
-    ``pipelines``: whether THEIRS holds a path as the pipeline's branch gave it."""
+    numbers counted, its own pages from the working tree), the anchors in ``anchors_path``."""
 
-    def __init__(self, git: Git, folder: str, site: Site, anchors_path: Path, pipelines: Callable[[str], bool]) -> None:
+    def __init__(self, git: Git, folder: str, site: Site, anchors_path: Path) -> None:
         self.git = git
         self.folder = folder
         self.site = site
         self.anchors_path = anchors_path
-        self.pipelines = pipelines
 
     def _file(self, commit: str, docs_file: str) -> str | None:
         return self.git.show(commit, f"{self.folder}/{docs_file}")
@@ -195,12 +186,6 @@ class OwnTake:
         except ValueError:
             return None
 
-    def _built_since(self, head: str, theirs: str, path: str) -> bool:
-        """Whether THEIRS (the commit ``theirs``) holds ``path`` as a commit of the pipeline's
-        branch made since ``head`` gave it (never when ``HEAD`` holds THEIRS itself)."""
-        return (not self.git.is_ancestor(theirs, "HEAD")
-                and self.git.blob(theirs, path) in self.git.blobs_since(head, "HEAD", path))
-
     def _start(self, edit: PageEdit, before: str, ours: str, recorded: Mapping[str, Any] | None
                ) -> tuple[str, bool]:
         """The docs file the merge starts from (see the module docstring), and whether the source
@@ -208,14 +193,10 @@ class OwnTake:
         docs_file = f"{edit.page_id}.md"
         file = None if recorded is None else self._file(recorded["commit"], docs_file)
         if recorded is not None and file is not None:
-            if self._built_since(recorded["head"], edit.commit, f"{self.folder}/{docs_file}"):
-                return edit.theirs, True
             held = taken_held(ours, edit.base_text, _without(own_text(docs_file, file), recorded.get("unkept", [])),
                               (self._text_at(later, docs_file)
                                for later in self.git.line_since(recorded["commit"], edit.commit)))
             return (before, True) if held is None else (file, held)
-        if self.pipelines(f"{self.folder}/{docs_file}"):
-            return edit.theirs, True
         return before, True
 
     def take(self, docs_file: str, commits: tuple[str, str], files: tuple[str, str], taken: Mapping[str, Any] | None,
