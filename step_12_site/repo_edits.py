@@ -455,7 +455,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Take in the edits of the wiki pages and the site's own pages made "
                                                  "in the git repository.")
     parser.add_argument("--base", help="the pipeline's last publish (default: the newest commit of --theirs that "
-                                       "changed the index file)")
+                                       "changed the build stamp)")
     parser.add_argument("--theirs", help=f"the published branch as edited (default {REPO_CONFIG['published_ref']}; "
                                          "fetch it first)")
     parser.add_argument("--apply", action="store_true", help="save the edits (without it nothing is written)")

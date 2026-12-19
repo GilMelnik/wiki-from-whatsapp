@@ -27,8 +27,8 @@ never makes an edit twice and never reads the pipeline's own changes since BASE 
 - a conflict (the owner and the pipeline changed the same words differently): ``not placed``,
   with both sides' passages.
 
-What was taken in since BASE is not read as new again. BASE does not move until a publish
-changes the index, so the page's latest save made by the command with this run's BASE (its
+What was taken in since BASE is not read as new again. BASE does not move until the next
+publish (``repo_edits``: the build stamp), so the page's latest save made by the command with this run's BASE (its
 ``repository.base``) marks where the merge starts: from the page's text at that save's commit
 (a commit git no longer has counts as no such save), since the store held all of it then.
 What the store changed since (an undo, a restore or a hand change in the Editor, the pipeline)
