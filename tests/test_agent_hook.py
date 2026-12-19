@@ -7,14 +7,20 @@ Synthetic pages (``tests.site_fixtures``)."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
 from step_6_plan import operations
 from step_12_site.agent_hook import Twins, read_docs_page, split_page, without_orphans
-from step_12_site.agent_pages import TWINS, agent_settings
-from tests.site_fixtures import IDS, build_html, make_page, make_site_plan, mkdocs_build
+from step_12_site.agent_pages import TWINS, agent_settings, twin_url
+from step_12_site.content import Site
+from step_12_site.link_check import LinkChecks
+from step_12_site.run import build_site
+from tests import test_site_web_links
+from tests.claim_fixtures import claim_records, write_claim_inputs
+from tests.site_fixtures import IDS, build_html, make_page, make_site_plan, mkdocs_build, run_site
 from utils.config import section
 
 SITE = section("site")
@@ -139,3 +145,37 @@ def test_a_new_heading_with_its_own_anchor_builds(built: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert 'id="my-new-section"' in _out(built, "agencies/index.html")
     assert "\n## חדש\n" in json.loads(_out(built, INDEX_FILE))["pages"][0]["text"]
+
+
+# The twin's body as step 12 made it before the twins were made from the docs files: the
+# stored body with its links resolved to the twins and the claims' marks taken out.
+_OLD_MARKS = re.compile(r"[ \t]*(?:\[\^g-[0-9a-f]+\](?!:))+")
+
+
+def _old_twin_body(site: Site, page_id: str) -> str:
+    def drop(match: re.Match[str]) -> str:
+        following = match.string[match.end():match.end() + 1]
+        return "" if not following or following in " \t\n.,;:!?)]" else " "
+
+    return _OLD_MARKS.sub(drop, site.resolve_links(page_id, twin_url, report=False)).strip()
+
+
+@pytest.mark.parametrize("body", [
+    BODY,
+    test_site_web_links.BODY,
+    (f"פתיח [[clinics]] [[label:georgia]] [[hospital|ב]] **ע**_ב_.[^{IDS[1]}]\n\n### כותרת [[clinics|מ]]\n\n"
+     f"1. פריט ראשון.[^{IDS[2]}]\n2. שני\n\n> ציטוט [^{IDS[3]}]\n\n```\n[[later-page]] [^{IDS[3]}]\n```\n\nסוף  \n"),
+])
+def test_the_twins_are_the_ones_step_12_made_before(tmp_path: Path, body: str) -> None:
+    plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
+    pages = {"agencies": make_page(plan, "agencies", body, labels=("usa",)),
+             "clinics": make_page(plan, "clinics", "טקסט.\n")}
+    sources = write_claim_inputs(claim_records(4), tmp_path)
+    run_site(tmp_path, plan, pages, sources=sources)
+    site = build_site(plan_path=tmp_path / "plan.json", pages_path=tmp_path / "wiki_pages.json",
+                      sources=sources, threads_path=tmp_path / "threads.json",
+                      decisions_path=tmp_path / "none.json", numbers_files=None,
+                      links=lambda found: LinkChecks(tmp_path / "web_links.json", {}))[0]
+    for page_id in ("agencies", "clinics"):
+        twin = _docs(tmp_path, f"{AGENT['dir']}/{page_id}/{AGENT['twin_file']}")
+        assert twin.split("\n\n", 3)[3].rsplit("\n\n---\n", 1)[0] == _old_twin_body(site, page_id), page_id
