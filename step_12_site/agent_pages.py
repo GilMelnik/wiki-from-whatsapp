@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from urllib.parse import urljoin
 
-from step_12_site.agent_hook import Twins, home_opening, own_twin, with_home_opening
+from step_12_site.agent_hook import Twins, own_twin, with_home_opening
 from step_12_site.content import Site, label_file, page_file
 from step_12_site.info_pages import HOME_FILE, INFO_FILES, TERMS_FILE
 from utils.config import section
@@ -151,8 +151,7 @@ class AgentPages:
         (``agent_hook.home_opening``), then every page by the plan's sections, the labels and
         the info pages."""
         header = self._header(SITE_CONFIG["mkdocs"]["site_name"], HOME_FILE)
-        return with_home_opening("\n".join([*header, *self._contents(), ""]),
-                                 home_opening(self.site.files[HOME_FILE], TWINS), TWINS)
+        return with_home_opening("\n".join([*header, *self._contents(), ""]), self.site.files[HOME_FILE], TWINS)
 
     def _llms(self) -> str:
         """``llms.txt``: title, summary block quote, the MCP endpoint, the pages by section."""

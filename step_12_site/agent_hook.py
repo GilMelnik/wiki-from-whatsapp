@@ -22,7 +22,8 @@ built site (``<dir>/georgia/index.md``) and keeps that folder out of the build w
   header, then the text with its links to the twins and its admonitions as block quotes,
   ``plain_admonitions``), and of the home page the opening (``home_opening``: what stands
   before the first heading of its docs file, its links to the twins), put in place of the
-  opening of the twin step 12 wrote (``with_home_opening``; the rest of the home twin, which
+  opening of the twin step 12 wrote (``with_home_opening``; the opening ends at the twin's own first
+  heading, so a heading the owner put into the opening stays in it; the rest of the home twin, which
   lists more than the HTML page, stays as step 12 wrote it). ``llms.txt`` stays as step 12
   wrote it.
 
@@ -302,12 +303,14 @@ def without_anchors(body: str) -> str:
     return "\n".join(line if code else _HEADING_ANCHOR.sub(r"\1", line) for line, code in _lines(body))
 
 
-def opening(body: str) -> tuple[str, str]:
-    """``body`` cut at its first heading (outside fenced code): what stands before it, without
-    the empty lines around it, and the rest, from that heading on (``""``: it has none)."""
+def opening(body: str, until: str | None = None) -> tuple[str, str]:
+    """``body`` cut at its first heading (outside fenced code), or at the line ``until`` when it
+    holds that line: what stands before it, without the empty lines around it, and the rest, from
+    there on (``""``: it has no such line)."""
     lines = body.split("\n")
-    start = next((number for number, (line, code) in enumerate(_lines(body)) if not code and _HEADING.match(line)),
-                 len(lines))
+    found = [(number, line) for number, (line, code) in enumerate(_lines(body)) if not code and _HEADING.match(line)]
+    start = next((number for number, line in found if line == until),
+                 next((number for number, _ in found), len(lines)))
     return "\n".join(lines[:start]).strip("\n"), "\n".join(lines[start:])
 
 
@@ -340,18 +343,21 @@ def own_twin(text: str, docs_file: str, disclaimer: str, twins: Twins) -> str:
     return "\n".join([*header, plain_admonitions(page.twin_body(twins)).strip(), ""])
 
 
-def home_opening(text: str, twins: Twins) -> str:
-    """What stands before the first heading of the home page's docs file ``text``, as its twin
-    has it: links to the twins, no marks."""
+def home_opening(text: str, twins: Twins, tree: str | None = None) -> str:
+    """What stands before the plan's tree in the home page's docs file ``text`` (before its
+    heading ``tree``, else before its first heading), as its twin has it: links to the twins, no
+    marks."""
     page = read_docs_page(text, twins.labels_dir, twins.home_file)
-    return replace(page, body=opening(page.body)[0]).twin_body(twins)
+    return replace(page, body=opening(page.body, tree)[0]).twin_body(twins)
 
 
-def with_home_opening(twin: str, home: str, twins: Twins) -> str:
-    """The home page's ``twin`` with ``home`` (``home_opening``) in place of what stands between
-    its header and its first heading."""
+def with_home_opening(twin: str, text: str, twins: Twins) -> str:
+    """The home page's ``twin`` with the opening of its docs file ``text`` (``home_opening``,
+    cut at the twin's own first heading, where its list of the pages starts: a heading the owner
+    put into the opening stays in it) in place of what stands between its header and that heading."""
     lines = twin.split("\n")
-    return "\n".join([*lines[:twins.header_size], home, "", opening("\n".join(lines[twins.header_size:]))[1]])
+    rest = opening("\n".join(lines[twins.header_size:]))[1]
+    return "\n".join([*lines[:twins.header_size], home_opening(text, twins, rest.split("\n", 1)[0] or None), "", rest])
 
 
 def own_copies(docs_files: Mapping[str, str], home_twin: str | None, disclaimer: str, twins: Twins) -> dict[str, str]:
@@ -361,7 +367,7 @@ def own_copies(docs_files: Mapping[str, str], home_twin: str | None, disclaimer:
     made = {twins.twin_path(name): own_twin(docs_files[name], name, disclaimer, twins)
             for name in twins.own_files if name in docs_files}
     if home_twin is not None and twins.home_file in docs_files:
-        made[twins.twin_file] = with_home_opening(home_twin, home_opening(docs_files[twins.home_file], twins), twins)
+        made[twins.twin_file] = with_home_opening(home_twin, docs_files[twins.home_file], twins)
     return made
 
 

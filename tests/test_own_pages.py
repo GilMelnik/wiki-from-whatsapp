@@ -174,3 +174,12 @@ def test_an_edit_of_an_own_page_reaches_its_twin_at_the_build(tmp_path: Path) ->
     assert home == home_twin.replace("רוב השיחות", "משפט חדש בפתיח. רוב השיחות")  # the rest as step 12 wrote it
     assert _twin(docs / AGENT["dir"], AGENT["twin_file"]) == home_twin  # docs/ as step 12 wrote it
     assert _twin(tmp_path / "out", AGENT["llms_file"]) == _twin(docs, AGENT["llms_file"])
+
+
+def test_a_heading_put_into_the_home_page_s_opening_keeps_the_opening_in_the_twin(built: Path) -> None:
+    docs = built / "docs"
+    files = {name: (docs / name).read_text(encoding="utf-8") for name in OWN_FILES}
+    twin = _twin(docs / AGENT["dir"], AGENT["twin_file"])
+    files[HOME_FILE] = files[HOME_FILE].replace("רוב השיחות", "## הערה\n\nטקסט חדש.\n\nרוב השיחות", 1)
+    made = own_copies(files, twin, _disclaimer(built), TWINS)[AGENT["twin_file"]]
+    assert made == twin.replace("רוב השיחות", "## הערה\n\nטקסט חדש.\n\nרוב השיחות", 1)
