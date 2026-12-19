@@ -16,16 +16,19 @@ of the latest one), then writes:
   one per entity tag (``entity_tags``: an entity named often that the plan does not cover; the
   owner's decisions in ``ENTITY_TAG_DECISIONS_PATH``; entities still waiting for one are
   counted in a warning);
-- ``docs/index.md``: the home page, an intro with the months of the first and the last message,
-  a note on which country's surrogacy most pages describe, then the plan's tree with each
-  page's one-line description;
+- ``docs/index.md``: the home page, its opening from its md source (``site.home_source``: an
+  intro with the months of the first and the last message, a note on which country's surrogacy
+  most pages describe; ``info_pages``), then the plan's tree with each page's one-line
+  description;
 - ``docs/about.md`` ("how this wiki was made", linked only from the home page; its numbers are
   counted from the pipeline's files, ``process_numbers``: a number whose file is missing stops
   the build with ``MissingNumber`` naming it and the file; step 10's sentence is left out when
   no refined section was accepted),
   ``docs/terms.md`` (the terms, linked from the banner and the footer) and
   ``docs/accessibility.md`` (the accessibility statement, linked from the header, its menu and
-  the footer); none is in the nav;
+  the footer); none is in the nav; their text and title come from their md sources
+  (``step_12_site/pages/``, ``info_pages``), a placeholder in one that nothing fills stops the
+  build;
 - ``docs/<agent_markdown.dir>/…/index.md`` (a markdown twin of every content page, shipped by the
   hook ``agent_hook.py``) and ``docs/llms.txt``: the site for AI agents (``agent_pages.py``);
 - a redirect stub at the old id of every merged page / label;
@@ -99,7 +102,7 @@ from step_12_site.browser import Browser, find_browser
 from step_12_site.content import HOME_FILE, INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site, label_file
 from step_12_site.entity_tags import load_decisions
 from step_12_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
-from step_12_site.info_pages import STATEMENT_CONFIG
+from step_12_site.info_pages import STATEMENT_CONFIG, STATEMENT_FILE, OwnSources
 from step_12_site.index import agent_files
 from step_12_site.link_check import (
     ELSEWHERE,
@@ -154,9 +157,10 @@ def _with_permalinks(extension: str | dict[str, Any]) -> str | dict[str, Any]:
 
 
 def build_config(
-    nav: list[NavEntry], *, docs_dir: Path, mkdocs_path: Path, not_in_nav: Sequence[str] = ()
+    nav: list[NavEntry], *, docs_dir: Path, mkdocs_path: Path, accessibility_title: str, not_in_nav: Sequence[str] = ()
 ) -> dict[str, Any]:
-    """The mkdocs.yml content: ``site.mkdocs`` of config.json plus the computed keys."""
+    """The mkdocs.yml content: ``site.mkdocs`` of config.json plus the computed keys;
+    ``accessibility_title``: the statement's title (its source's), the footer's link text."""
     base = copy.deepcopy(SITE_CONFIG["mkdocs"])
     config: dict[str, Any] = {
         "site_name": base["site_name"],
@@ -179,7 +183,8 @@ def build_config(
             "refs_toggle": SITE_CONFIG["refs_toggle"],
             "terms_path": SITE_CONFIG["terms"]["file"].removesuffix(".md") + "/",
             "terms_footer_text": SITE_CONFIG["terms"]["footer_link_text"],
-            "accessibility": {**STATEMENT_CONFIG, "path": STATEMENT_CONFIG["file"].removesuffix(".md") + "/"},
+            "accessibility": {**STATEMENT_CONFIG, "title": accessibility_title,
+                              "path": STATEMENT_CONFIG["file"].removesuffix(".md") + "/"},
             "agent_markdown": agent_settings(),
             "heading_links": {
                 **{key: HEADING_LINKS[key] for key in ("copied", "copy_failed", "message_seconds", "icon")},
@@ -308,12 +313,13 @@ def build_site(
     decisions_path: Path,
     numbers_files: PipelineFiles | None,
     links: Callable[[Mapping[str, Mapping[str, Any]]], LinkChecks],
+    own: OwnSources = OwnSources(),
 ) -> tuple[Site, dict[str, dict[str, Any]], LinkChecks]:
     """The site of the files given (default: the pipeline's plan, effective pages and
     conversations), in memory, with the written pages and the link check ``links`` makes for
     them. The about page's numbers are counted from ``numbers_files`` (``None``: the page shows
     none, for a build that is not written), whose plan, pages, conversations and claim sources
-    are always the ones this build reads."""
+    are always the ones this build reads. The site's own pages come from the sources ``own``."""
     plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
     threads_path = threads_path or resolve_threads_path()
     plan = read_input(plan_path, "step 12", "plan (step 6)")
@@ -324,7 +330,7 @@ def build_site(
         numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources), strict=True)
     checks = links(pages)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), load_entity_names(sources),
-                load_decisions(decisions_path), numbers, checks.opens)
+                load_decisions(decisions_path), numbers, checks.opens, own)
     return site, pages, checks
 
 
@@ -345,8 +351,10 @@ def run(
     check_links: bool = True,
     recheck_links: bool = False,
     openers: tuple[Opener, BrowserFactory | None] | None = None,
+    own: OwnSources = OwnSources(),
 ) -> dict[str, Any]:
     """Build the site into ``docs_dir`` + ``mkdocs_path``; nothing is written if an input fails.
+    The site's own pages come from the sources ``own`` (default: this repository's).
 
     The section headings take their anchors from ``anchors_path``; the new ones are asked from
     ``llm`` (default: the client of ``site.heading_links.anchors.stage``, built only when a
@@ -373,13 +381,14 @@ def run(
     site, pages, links = build_site(
         plan_path=plan_path, pages_path=pages_path, sources=sources, threads_path=threads_path,
         decisions_path=decisions_path, numbers_files=numbers_files,
-        links=lambda pages: _link_checks(pages, links_path, check_links, recheck_links, openers))
+        links=lambda pages: _link_checks(pages, links_path, check_links, recheck_links, openers), own=own)
     docs = _anchored(site.files, anchors_path, llm, use_batch)
     files = {**docs, **AgentPages(site).files(), **agent_files(site, docs, docs_dir / WIKI_INDEX_FILE)}
     config = build_config(
         site.nav,
         docs_dir=docs_dir,
         mkdocs_path=mkdocs_path,
+        accessibility_title=site.own.title(STATEMENT_FILE),
         not_in_nav=[*site.redirect_files, *INFO_FILES],
     )
     config_text = yaml.safe_dump(config, allow_unicode=True, sort_keys=False)

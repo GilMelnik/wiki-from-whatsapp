@@ -1,9 +1,10 @@
-"""The process in numbers: the counts that fill the ``numbers`` sentences of the about page.
+"""The process in numbers: the counts that fill the number placeholders of the about page.
 
-A step of ``site.about.steps`` may carry a ``numbers`` sentence with named placeholders, e.g.
-``"{messages} הודעות חולקו ל-{conversations} שיחות."``; ``info_pages.about_body`` renders it as
-a paragraph of its own under the step's text. The numbers are never typed: each one is counted
-from the pipeline's own files when the site is built (the edited file where a step has one),
+The about page's source (``step_12_site/pages/about.md``) names its numbers with placeholders,
+e.g. ``{messages} הודעות חולקו ל-{conversations} שיחות.``; ``info_pages.OwnPages`` fills each
+one with ``ProcessNumbers.sentence`` and leaves out a paragraph whose number is not shown
+(the paragraph is the about page's "sentence" below). The numbers are never typed: each one is
+counted from the pipeline's own files when the site is built (the edited file where a step has one),
 with the steps' own readers. Counts only: nothing else of the data reaches the page.
 
 The counts:
@@ -342,6 +343,10 @@ class PipelineCounts:
         }
 
 
+# Every number a sentence may use: the counts read from a file, those step 12 makes, the ratios.
+NUMBER_NAMES = frozenset({*PipelineCounts(PipelineFiles()).counters(), *BUILD_COUNTS, *RATIOS})
+
+
 def placeholders(sentence: str) -> list[str]:
     """The placeholder names of ``sentence``, in order."""
     return [field for _, field, _, _ in string.Formatter().parse(sentence) if field is not None]
@@ -358,7 +363,7 @@ class ProcessNumbers:
 
     def known(self) -> set[str]:
         """Every placeholder a sentence may use."""
-        return {*self._counters, *BUILD_COUNTS, *RATIOS}
+        return set(NUMBER_NAMES)
 
     def with_counts(self, **known: int) -> ProcessNumbers:
         """These numbers plus counts step 12 made itself (``entity_tags``); the counts made so

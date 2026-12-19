@@ -4,7 +4,8 @@ claim records (C6) and the period of the chat messages (``utils.threads_io.messa
 ``Site(plan, pages, claims, period)`` decides which planned pages are published (those that have a written
 page), builds the navigation from the plan's tree, renders every generated markdown file
 (pages with their OKF front matter, label pages, the home page, the info pages, redirect stubs
-for merged ids) and collects the problems found on the way in ``issues``. Nothing here writes to
+for merged ids; the home page's opening and the about, terms and accessibility pages from their
+md sources, ``step_12_site.info_pages``) and collects the problems found on the way in ``issues``. Nothing here writes to
 the disk. The about page's numbers (``numbers``, ``step_12_site.process_numbers``) are counted
 from the pipeline's files, plus the entity tag pages counted here.
 
@@ -43,11 +44,10 @@ from typing import Any
 import yaml
 
 from page_engine.model.checks import cited_ids
-from page_engine.model.inputs import hebrew_month
 from page_engine.model.names_in_text import TextNames
 from step_6_plan.model import check_plan, iter_nodes
 from step_12_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_tags, page_texts
-from step_12_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
+from step_12_site.info_pages import HOME_FILE, INFO_FILES, OwnPages, OwnSources
 from step_12_site.process_numbers import ProcessNumbers
 from step_12_site.references import References
 from step_12_site.web_links import with_web_links
@@ -56,15 +56,7 @@ from utils.okf import render_page, validate_front_matter
 from utils.wiki_links import WikiLink, replace_wiki_links
 
 SITE_CONFIG = section("site")
-HOME_CONFIG = SITE_CONFIG["home"]
 PAGES_CONFIG = section("pages")
-HOME_FILE = "index.md"
-ABOUT_CONFIG = SITE_CONFIG["about"]
-TERMS_CONFIG = SITE_CONFIG["terms"]
-ABOUT_FILE = ABOUT_CONFIG["file"]
-TERMS_FILE = TERMS_CONFIG["file"]
-STATEMENT_FILE = STATEMENT_CONFIG["file"]
-INFO_FILES = (ABOUT_FILE, TERMS_FILE, STATEMENT_FILE)
 NavEntry = dict[str, Any]
 Issue = dict[str, str]
 WITHHELD_REFERENCE = "withheld_reference"
@@ -133,6 +125,7 @@ class Site:
         tag_decisions: Mapping[str, str] | None = None,
         numbers: ProcessNumbers | None = None,
         web_opens: Mapping[str, str] | None = None,
+        own: OwnSources = OwnSources(),
     ) -> None:
         self.plan = check_plan(plan)
         self.web_opens = web_opens or {}
@@ -166,7 +159,7 @@ class Site:
         self.entity_tags: dict[str, Candidate] = {tag.tag_id: tag for tag in tags.tags}
         self.waiting = tags.waiting
         self._add_entity_tags()
-        self.about = about_body(numbers.with_counts(entity_tags=len(self.entity_tags)) if numbers else None)
+        self.own = OwnPages(own, numbers.with_counts(entity_tags=len(self.entity_tags)) if numbers else None, period)
         self.related = {page_id: self._resolve_related(page_id) for page_id in self.order}
         self.references = References(claims)
         self.bodies = {page_id: self._resolve_marks(page_id) for page_id in self.order}
@@ -323,7 +316,7 @@ class Site:
         return {HOME_FILE, *INFO_FILES, *map(page_file, self.order), *map(label_file, self.labels)}
 
     def _files(self) -> dict[str, str]:
-        files = {HOME_FILE: self._home(), **self._info_pages()}
+        files = {docs_file: self.own_file(docs_file) for docs_file in (HOME_FILE, *INFO_FILES)}
         for page_id in self.order:
             files[page_file(page_id)] = render_page(self.pages[page_id]["front_matter"], self.docs_body(page_id))
         for label_id in self.labels:
@@ -337,22 +330,15 @@ class Site:
                 files[label_file(old)] = self._stub(label_file(old), label_file(label_id), title)
         return files
 
-    def _info_pages(self) -> dict[str, str]:
-        """The about, terms and accessibility pages: not wiki content, so they stay out of the search."""
-        search = {"exclude": True}
-        return {
-            ABOUT_FILE: with_front_matter({"title": ABOUT_CONFIG["title"], "search": search}, self.about),
-            TERMS_FILE: with_front_matter({"title": TERMS_CONFIG["title"], "search": search}, terms_body()),
-            STATEMENT_FILE: with_front_matter({"title": STATEMENT_CONFIG["title"], "search": search}, statement_body()),
-        }
-
-    def description(self, page_id: str) -> str:
-        return self.pages[page_id]["front_matter"]["description"]
-
-    def _page_item(self, source: str, page_id: str) -> str:
-        return f"- [{self.title(page_id)}]({_href(source, page_file(page_id))}): {self.description(page_id)}"
-
-    def _home(self) -> str:
+    def own_file(self, docs_file: str, source: str | None = None) -> str:
+        """The docs file of one of the site's own pages (``info_pages.HOME_FILE`` or
+        ``INFO_FILES``) from its source (``source``: from this source text instead of the
+        file's). The home page: its opening, then the plan's tree with each page's one-line
+        description; the about, terms and accessibility pages are not wiki content, so they stay
+        out of the search."""
+        body = self.own.body(docs_file, source)
+        if docs_file != HOME_FILE:
+            return with_front_matter({"title": self.own.title(docs_file, source), "search": {"exclude": True}}, body)
         mkdocs = SITE_CONFIG["mkdocs"]
         meta = {
             "okf_version": PAGES_CONFIG["okf_version"],
@@ -360,16 +346,13 @@ class Site:
             "description": mkdocs["site_description"],
         }
         tree = self.tree_lines(self.plan["tree"], 2, lambda page_id: self._page_item(HOME_FILE, page_id))
-        return with_front_matter(meta, "\n".join([self.home_intro(ABOUT_FILE), *tree]))
+        return with_front_matter(meta, "\n".join([body, *tree]))
 
-    def home_intro(self, about_href: str) -> str:
-        """The home page's two opening paragraphs. The first: what the wiki rests on and from
-        which month to which month (those of the earliest and the latest chat message used,
-        ``self.period``), ending in the link ``about_href`` to the about page. The second: which
-        country's surrogacy most pages describe (``scope_note``, the owner's note)."""
-        first, last = self.period
-        intro = HOME_CONFIG["intro"].format(first=hebrew_month(first), last=hebrew_month(last))
-        return f"{intro} [{ABOUT_CONFIG['home_link_text']}]({about_href}).\n\n{HOME_CONFIG['scope_note']}"
+    def description(self, page_id: str) -> str:
+        return self.pages[page_id]["front_matter"]["description"]
+
+    def _page_item(self, source: str, page_id: str) -> str:
+        return f"- [{self.title(page_id)}]({_href(source, page_file(page_id))}): {self.description(page_id)}"
 
     def tree_lines(self, nodes: list[dict[str, Any]], level: int, item: Callable[[str], str]) -> list[str]:
         """The plan's tree as markdown: a heading and description per category, ``item(page_id)``

@@ -22,13 +22,14 @@ def _write_site(tmp_path: Path) -> tuple[Path, dict]:
     (docs / "page.md").write_text("# עמוד\n\nתוכן\n", encoding="utf-8")
     config_path = tmp_path / "mkdocs.yml"
     nav = [{"בית": "index.md"}, {"עמוד": "page.md"}]
-    config = build_config(nav, docs_dir=docs, mkdocs_path=config_path)
+    config = build_config(nav, docs_dir=docs, mkdocs_path=config_path, accessibility_title="הצהרה")
     config["extra_css"] = []
     return config_path, config
 
 
 def test_build_config_has_site_url_and_footer_extra(tmp_path: Path) -> None:
-    config = build_config([], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml")
+    config = build_config([], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml",
+                          accessibility_title="הצהרה")
     site = section("site")
     assert config["site_url"] == site["url"]
     assert config["theme"]["custom_dir"] == site["custom_dir"]
@@ -38,7 +39,8 @@ def test_build_config_has_site_url_and_footer_extra(tmp_path: Path) -> None:
 
 def test_committed_mkdocs_yml_matches_generator() -> None:
     committed = yaml.safe_load((PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8"))
-    generated = build_config([], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml")
+    generated = build_config([], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml",
+                             accessibility_title="הצהרה")
     assert committed["site_url"] == generated["site_url"]
     for key in COFFEE_KEYS:
         assert committed["extra"][key] == generated["extra"][key]

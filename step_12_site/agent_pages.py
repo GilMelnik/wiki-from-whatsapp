@@ -9,7 +9,11 @@ with again at every build (``agent_hook.read_docs_page``, ``agent_hook.twin_text
 ``step_12_site.index.agent_files``): its text, the very text that ``wiki_index.json`` (and so the
 MCP ``get_page``) holds as ``text``, with two things done to it: wiki links become absolute
 links to the twins, and the reference marks (``[^g-…]``, meaningless without the list) are
-removed. This module writes the other twins and ``llms.txt``. Every twin starts with the site's
+removed. The twins of the about, terms and accessibility pages and the opening of the home
+page's twin are made the same way from their docs files, by the hook's functions
+(``agent_hook.own_twin``, ``home_opening``, ``with_home_opening``), so the hook makes them again
+from an edited docs file at the deploy. This module writes the twins other than the wiki pages'
+and ``llms.txt``. Every twin starts with the site's
 disclaimer, so an agent passes the warning on; the MCP ``get_page`` opens every page with the
 same line (``wiki_index.json``).
 
@@ -21,22 +25,11 @@ markdown for mkdocs: it sits in ``docs/`` and is copied as it is.
 
 from __future__ import annotations
 
-import re
 from urllib.parse import urljoin
 
-from step_12_site.agent_hook import Twins
-from step_12_site.content import (
-    ABOUT_CONFIG,
-    ABOUT_FILE,
-    HOME_FILE,
-    STATEMENT_FILE,
-    TERMS_CONFIG,
-    TERMS_FILE,
-    Site,
-    label_file,
-    page_file,
-)
-from step_12_site.info_pages import STATEMENT_CONFIG, statement_body, terms_body
+from step_12_site.agent_hook import Twins, home_opening, own_twin, with_home_opening
+from step_12_site.content import Site, label_file, page_file
+from step_12_site.info_pages import HOME_FILE, INFO_FILES, TERMS_FILE
 from utils.config import section
 
 SITE_CONFIG = section("site")
@@ -45,9 +38,6 @@ LLMS_CONFIG = AGENT_CONFIG["llms"]
 TWIN_FILE = AGENT_CONFIG["twin_file"]
 LLMS_FILE = AGENT_CONFIG["llms_file"]
 MCP_ROUTE = section("mcp")["route"]
-
-_ADMONITION = re.compile(r'^(?:!!!|\?\?\?\+?)\s+[\w-]+(?:\s+"([^"]*)")?\s*$')
-_INDENT = "    "
 
 
 def _page_path(docs_file: str) -> str:
@@ -90,29 +80,11 @@ def agent_settings() -> dict[str, str]:
     (``extra.agent_markdown`` of mkdocs.yml, ``agent_hook.Twins``), from config.json."""
     keys = ("dir", "twin_file", "page_line", "updated_line", "claims_line", "claims_dates_line")
     return {**{key: AGENT_CONFIG[key] for key in keys}, "index_file": section("mcp")["index_file"],
-            "site_url": SITE_CONFIG["url"], "labels_dir": SITE_CONFIG["labels_dir"]}
+            "site_url": SITE_CONFIG["url"], "labels_dir": SITE_CONFIG["labels_dir"], "home_file": HOME_FILE,
+            "own_files": list(INFO_FILES)}
 
 
 TWINS = Twins.of(agent_settings())
-
-
-def plain_admonitions(text: str) -> str:
-    """``text`` with Material admonitions (``!!! note "Title"`` + indented block) as block quotes."""
-    lines, out, in_block = text.splitlines(), [], False
-    for number, line in enumerate(lines):
-        match = _ADMONITION.match(line)
-        if match:
-            in_block = True
-            if match.group(1):
-                out.append(f"> **{match.group(1)}**")
-        elif in_block and line.startswith(_INDENT):
-            out.append(f"> {line[len(_INDENT):]}")
-        elif in_block and not line.strip() and lines[number + 1 : number + 2] and lines[number + 1].startswith(_INDENT):
-            out.append(">")
-        else:
-            in_block = False
-            out.append(line)
-    return "\n".join(out) + "\n"
 
 
 class AgentPages:
@@ -127,9 +99,7 @@ class AgentPages:
         site = self.site
         twins = {
             HOME_FILE: self._home(),
-            ABOUT_FILE: self._plain(ABOUT_CONFIG["title"], ABOUT_FILE, site.about),
-            TERMS_FILE: self._plain(TERMS_CONFIG["title"], TERMS_FILE, terms_body()),
-            STATEMENT_FILE: self._plain(STATEMENT_CONFIG["title"], STATEMENT_FILE, statement_body()),
+            **{docs_file: own_twin(site.files[docs_file], docs_file, disclaimer_line(), TWINS) for docs_file in INFO_FILES},
             **{label_file(label_id): self._label_page(label_id) for label_id in site.labels},
         }
         files = {twin_docs_path(docs_file): text for docs_file, text in twins.items()}
@@ -145,9 +115,6 @@ class AgentPages:
     def _item(self, page_id: str) -> str:
         site = self.site
         return f"- [{site.title(page_id)}]({twin_url(page_file(page_id))}): {site.description(page_id)}"
-
-    def _plain(self, title: str, docs_file: str, body: str) -> str:
-        return "\n".join([*self._header(title, docs_file), plain_admonitions(body).strip(), ""])
 
     # ---------------------------------------------------------------------- pages
 
@@ -176,17 +143,16 @@ class AgentPages:
             lines += ["", f"## {LLMS_CONFIG['optional_heading']}"]
             for kind, items in by_kind.items():
                 lines += ["", f"### {kind_titles.get(kind, kind)}", "", *items]
-        about = [
-            (ABOUT_CONFIG["title"], ABOUT_FILE),
-            (TERMS_CONFIG["title"], TERMS_FILE),
-            (STATEMENT_CONFIG["title"], STATEMENT_FILE),
-        ]
-        info = [f"- [{title}]({twin_url(docs_file)})" for title, docs_file in about]
+        info = [f"- [{site.own.title(docs_file)}]({twin_url(docs_file)})" for docs_file in INFO_FILES]
         return [*lines, "", f"## {LLMS_CONFIG['about_heading']}", "", *info]
 
     def _home(self) -> str:
+        """The home page's twin: the header, the opening of its docs file as the hook makes it
+        (``agent_hook.home_opening``), then every page by the plan's sections, the labels and
+        the info pages."""
         header = self._header(SITE_CONFIG["mkdocs"]["site_name"], HOME_FILE)
-        return "\n".join([*header, self.site.home_intro(twin_url(ABOUT_FILE)), *self._contents(), ""])
+        return with_home_opening("\n".join([*header, *self._contents(), ""]),
+                                 home_opening(self.site.files[HOME_FILE], TWINS), TWINS)
 
     def _llms(self) -> str:
         """``llms.txt``: title, summary block quote, the MCP endpoint, the pages by section."""

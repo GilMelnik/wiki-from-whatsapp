@@ -4,6 +4,7 @@ alarm, the plan's validation and the site's warning. Every text here is made up.
 from __future__ import annotations
 
 import logging
+import shutil
 from pathlib import Path
 
 import pytest
@@ -11,11 +12,12 @@ import pytest
 from step_6_plan import operations as ops
 from step_6_plan.hebrew_first import HEADING, LIST_ITEM, SENTENCE, fails, latin_first
 from step_6_plan.model import PlanError, sync_pages, validation_errors
-from step_12_site.content import HOME_CONFIG
+from step_12_site.info_pages import HOME_FILE, SOURCES, OwnSources
 from step_12_site.run import latin_first_texts
 from tests.pages_fixtures import IDS
 from tests.plan_fixtures import make_plan
 from tests.site_fixtures import make_page, make_site_plan, run_site
+from utils.config import PROJECT_ROOT
 
 MARK = f"[^{IDS[0]}]"
 
@@ -117,13 +119,18 @@ def test_a_title_that_is_only_a_latin_name_passes_and_an_edit_is_refused() -> No
 # ------------------------------------------------------------------ the site's own pages
 
 
-def test_the_site_warns_about_its_own_pages_and_builds(
-        tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_site_warns_about_its_own_pages_and_builds(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """The home page's source opens with a word in Latin letters (an owner's edit taken in from
+    the repository, say): a warning, never a refusal."""
     plan = make_site_plan()
     pages = {"agencies": make_page(plan, "agencies", "Wise פותח עמוד של ויקי.\n")}
-    monkeypatch.setitem(HOME_CONFIG, "intro", "Wise ויקי מ-{first} עד {last}.")
+    own = OwnSources(tmp_path / "repo")
+    for source in SOURCES.values():
+        (own.root / source).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(PROJECT_ROOT / source, own.root / source)
+    own.path(HOME_FILE).write_text("Wise ויקי מ-{first} עד {last}.\n", encoding="utf-8")
     with caplog.at_level(logging.WARNING):
-        result = run_site(tmp_path, plan, pages)
+        result = run_site(tmp_path, plan, pages, own=own)
     assert result["published"] == 1
     home = [text for text in result["latin_first"] if text.startswith("index.md: ")]
     assert home and home[0].startswith("index.md: sentence «Wise ויקי מ-")

@@ -1,16 +1,37 @@
-"""The pages step 12 adds that are not wiki content: the terms page, the accessibility statement and
-the about page.
+"""The site's own pages: the home page's opening, the about page, the terms and the
+accessibility statement, made from their md sources in the repository.
 
-All are plain Hebrew markdown. The terms text and the statement live in source files of the
-repository (``site.terms.source``, ``site.accessibility.source``) that are copied with their
-placeholders filled (the contact address, the statement's date); the about page is generated
-from ``site.about``, and the model of every step is read from ``config.json`` (the dotted paths
-in each step's ``models``), so the page stays true when a model changes. The same goes for the
-process in numbers: a step's ``numbers`` sentence is filled with counts made from the
-pipeline's own files (``step_12_site.process_numbers``) and shown as a paragraph under its text.
+Each page's text lives in a markdown file (``site.home_source``, ``site.about.source``,
+``site.terms.source``, ``site.accessibility.source``, under the repository's working tree,
+``OwnSources``), so the owner edits it as markdown, also on GitHub (``step_12_site.repo_own``
+takes such an edit of the published docs file into the source). The about, terms and
+accessibility sources open with front matter that holds the page's ``title``; the home source
+holds only what stands before the plan's tree on the home page (its title is
+``site.mkdocs.site_name``). Everything a reader reads is literal markdown in the source; what is
+counted or looked up is a placeholder, filled when the page is built (``OwnPages.body``).
+
+A placeholder is ``{name}`` or ``{name:argument}``: a name of lower-case Latin letters, digits
+and ``_`` that starts with a letter, and an argument without spaces or braces:
+
+- the numbers of ``step_12_site.process_numbers`` (``{messages}``, ``{kept_percent}``...,
+  ``NUMBER_NAMES``). A paragraph (a block between empty lines) holding one whose number is not
+  shown is left out: it has nothing to show, it cannot be counted in the preview (logged), or
+  the build has no numbers. A strict build stops on a number that cannot be counted
+  (``MissingNumber``);
+- ``{models:PATH,PATH}``: the line of a step's models, ``site.about.model_label`` (or
+  ``models_label`` for more than one) and each model at those dotted paths of ``config.json``
+  in code style, a model named once when two stages use it, so the page stays true when a
+  model changes;
+- ``{first}`` and ``{last}``: the months of the earliest and the latest chat message;
+- ``{contact_email}``: ``site.contact_email``; ``{updated}``: ``site.accessibility.updated``.
+
+Other braces are text (``{#anchor}``, ``{dir=ltr}``, ``{.class}``) and are left as they are. A
+name of the placeholder form that nothing fills stops the build with a ``ValueError`` naming the
+source file and the placeholder: a mistyped placeholder never reaches the site.
 
 The about page from what exists so far, for a look before the pipeline has run to the end (a
-sentence whose numbers cannot be counted yet is left out and logged)::
+paragraph whose numbers cannot be counted yet is left out and logged; ``{first}`` and ``{last}``
+are not filled there)::
 
     python -m step_12_site.info_pages --out FILE
 """
@@ -19,10 +40,14 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from step_12_site.process_numbers import PipelineFiles, ProcessNumbers
+from page_engine.model.inputs import hebrew_month
+from step_12_site.agent_hook import split_page
+from step_12_site.process_numbers import NUMBER_NAMES, PipelineFiles, ProcessNumbers
 from utils.config import PROJECT_ROOT, ROOT_CONFIG, section
 from utils.logging_setup import setup_step_logging
 from utils.paths import STEP_12
@@ -32,6 +57,16 @@ SITE_CONFIG = section("site")
 ABOUT_CONFIG = SITE_CONFIG["about"]
 TERMS_CONFIG = SITE_CONFIG["terms"]
 STATEMENT_CONFIG = SITE_CONFIG["accessibility"]
+HOME_FILE = "index.md"
+ABOUT_FILE = ABOUT_CONFIG["file"]
+TERMS_FILE = TERMS_CONFIG["file"]
+STATEMENT_FILE = STATEMENT_CONFIG["file"]
+INFO_FILES = (ABOUT_FILE, TERMS_FILE, STATEMENT_FILE)
+# Each own page's docs file and its source, relative to the repository's root.
+SOURCES = {HOME_FILE: SITE_CONFIG["home_source"], ABOUT_FILE: ABOUT_CONFIG["source"],
+           TERMS_FILE: TERMS_CONFIG["source"], STATEMENT_FILE: STATEMENT_CONFIG["source"]}
+PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)(?::([^{}\s]+))?\}")
+MODELS = "models"
 
 
 def config_value(path: str) -> Any:
@@ -44,81 +79,106 @@ def config_value(path: str) -> Any:
     return value
 
 
-def _source_text(page: dict[str, Any]) -> str:
-    """A page's text from its source file (``page["source"]``), with ``{contact_email}`` filled
-    from ``site.contact_email`` (the address lives in config.json only)."""
-    source = PROJECT_ROOT / page["source"]
-    if not source.is_file():
-        raise FileNotFoundError(f"the source of the page {page['title']!r} is missing: {source}")
-    text = source.read_text(encoding="utf-8")
-    return text.replace(SITE_CONFIG["contact_placeholder"], SITE_CONFIG["contact_email"])
+@dataclass(frozen=True)
+class OwnSources:
+    """The sources of the own pages in the working tree of the repository at ``root``."""
+
+    root: Path = PROJECT_ROOT
+
+    def path(self, docs_file: str) -> Path:
+        return self.root / SOURCES[docs_file]
+
+    def read(self, docs_file: str) -> str:
+        source = self.path(docs_file)
+        if not source.is_file():
+            raise FileNotFoundError(f"the source of the page {docs_file} is missing: {source}")
+        return source.read_text(encoding="utf-8")
 
 
-def terms_body() -> str:
-    """The terms page."""
-    return _source_text(TERMS_CONFIG)
+def split_source(docs_file: str, text: str, name: str) -> tuple[dict[str, Any], str]:
+    """The front matter and the body of the source ``text`` (named ``name``) of ``docs_file``'s
+    page; the home page's source has no front matter. ``ValueError`` naming the file when a
+    source that needs a title has none."""
+    if docs_file == HOME_FILE:
+        return {}, text
+    front_matter, body = split_page(text, name)
+    if not isinstance(front_matter.get("title"), str):
+        raise ValueError(f"{name}: the front matter holds no title")
+    return front_matter, body
 
 
-def statement_body() -> str:
-    """The accessibility statement, dated ``site.accessibility.updated``."""
-    return _source_text(STATEMENT_CONFIG).replace(STATEMENT_CONFIG["updated_placeholder"], STATEMENT_CONFIG["updated"])
+class OwnPages:
+    """The own pages of one build from ``sources``: ``numbers`` fill the number placeholders
+    (``None``: the paragraphs that hold one are left out), ``period`` (the months of the
+    earliest and the latest chat message) fills ``{first}`` and ``{last}`` (``None``: nothing
+    fills them)."""
 
+    def __init__(self, sources: OwnSources, numbers: ProcessNumbers | None,
+                 period: tuple[str, str] | None) -> None:
+        self.sources = sources
+        self.numbers = numbers
+        self.fills = {"contact_email": SITE_CONFIG["contact_email"], "updated": STATEMENT_CONFIG["updated"]}
+        if period is not None:
+            self.fills.update(first=hebrew_month(period[0]), last=hebrew_month(period[1]))
 
-def _step_lines(number: int, step: dict[str, Any], numbers: ProcessNumbers | None) -> list[str]:
-    """One item of the numbered list: the bold title alone on its line (no period: the owner's
-    choice), then the text, the numbers and the models as paragraphs indented into the item. A
-    text or a sentence of several paragraphs (or with a nested list) carries the indentation of
-    its later lines itself."""
-    lines = [f"{number}. **{step['title']}**", "", f"    {step['text']}", ""]
-    sentence = numbers.sentence(step["numbers"]) if numbers and "numbers" in step else None
-    if sentence:
-        lines += [f"    {sentence}", ""]
-    models = list(dict.fromkeys(f"`{config_value(path)}`" for path in step["models"]))  # two stages on one model: named once
-    if models:
+    def _split(self, docs_file: str, source: str | None) -> tuple[dict[str, Any], str]:
+        text = self.sources.read(docs_file) if source is None else source
+        return split_source(docs_file, text, str(self.sources.path(docs_file)))
+
+    def title(self, docs_file: str, source: str | None = None) -> str:
+        """The page's title (``source``: from this source text instead of the file's)."""
+        if docs_file == HOME_FILE:
+            return SITE_CONFIG["mkdocs"]["site_name"]
+        return self._split(docs_file, source)[0]["title"]
+
+    def body(self, docs_file: str, source: str | None = None) -> str:
+        """The page's text with its placeholders filled (see the module docstring); ``source``:
+        from this source text instead of the file's."""
+        where = str(self.sources.path(docs_file))
+        blocks = [self._filled(where, block) for block in self._split(docs_file, source)[1].split("\n\n")]
+        return "\n\n".join(block for block in blocks if block is not None).strip()
+
+    def _filled(self, where: str, block: str) -> str | None:
+        """``block`` with its placeholders filled; ``None`` when one of its numbers is not shown."""
+        values = [self._value(where, match) for match in PLACEHOLDER.finditer(block)]
+        if None in values:
+            return None
+        filled = iter(values)
+        return PLACEHOLDER.sub(lambda _: next(filled) or "", block)
+
+    def _value(self, where: str, match: re.Match[str]) -> str | None:
+        name, argument = match.groups()
+        if name in NUMBER_NAMES and argument is None:
+            return None if self.numbers is None else self.numbers.sentence(f"{{{name}}}")
+        if name == MODELS and argument is not None:
+            return self._models(where, argument)
+        if name in self.fills and argument is None:
+            return self.fills[name]
+        known = sorted({*self.fills, *NUMBER_NAMES, f"{MODELS}:PATH,PATH"})
+        raise ValueError(f"{where}: nothing fills the placeholder {match.group(0)}; the known ones are {known}")
+
+    @staticmethod
+    def _models(where: str, paths: str) -> str:
+        """The line of a step's models (see the module docstring)."""
+        try:
+            models = list(dict.fromkeys(f"`{config_value(path)}`" for path in paths.split(",")))
+        except KeyError as exc:
+            raise ValueError(f"{where}: {{{MODELS}:{paths}}}: {exc.args[0]}") from exc
         label = ABOUT_CONFIG["models_label" if len(models) > 1 else "model_label"]
-        lines += [f"    {label} {', '.join(models)}", ""]
-    return lines
-
-
-def about_body(numbers: ProcessNumbers | None = None) -> str:
-    """The "how this wiki was made" page: the principles, the steps with their numbers and
-    models, the links. ``numbers`` fills the steps' ``numbers`` sentences; with ``None`` the
-    page shows none (step 12's build always passes its strict numbers)."""
-    principles = [f"- {principle}" for principle in ABOUT_CONFIG["principles"]]
-    steps = [line for number, step in enumerate(ABOUT_CONFIG["steps"], 1) for line in _step_lines(number, step, numbers)]
-    links = [f"- [{link['text']}]({link['url']})" for link in ABOUT_CONFIG["links"]]
-    return "\n".join(
-        [
-            ABOUT_CONFIG["intro"],
-            "",
-            f"## {ABOUT_CONFIG['principles_heading']}",
-            "",
-            *principles,
-            "",
-            f"## {ABOUT_CONFIG['steps_heading']}",
-            "",
-            *steps,
-            f"## {ABOUT_CONFIG['links_heading']}",
-            "",
-            *links,
-            "",
-            f"## {ABOUT_CONFIG['tools_heading']}",
-            "",
-            ABOUT_CONFIG["tools_text"],
-        ]
-    )
+        return f"{label} {', '.join(models)}"
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Write the about page (markdown) from the pipeline's files as they are now; "
-        "a sentence whose numbers cannot be counted yet is left out and logged."
+        description="Write the about page (markdown) from its source and the pipeline's files as they are now; "
+        "a paragraph whose numbers cannot be counted yet is left out and logged."
     )
     parser.add_argument("--out", type=Path, required=True, help="the markdown file to write")
     args = parser.parse_args(argv)
     setup_step_logging(STEP_12)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(about_body(ProcessNumbers(PipelineFiles(), strict=False)) + "\n", encoding="utf-8")
+    own = OwnPages(OwnSources(), ProcessNumbers(PipelineFiles(), strict=False), None)
+    args.out.write_text(own.body(ABOUT_FILE) + "\n", encoding="utf-8")
     logger.info(f"about page preview written to {args.out}")
 
 

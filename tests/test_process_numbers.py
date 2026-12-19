@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from step_12_site.info_pages import about_body
+from step_12_site.info_pages import ABOUT_FILE, OwnPages, OwnSources
 from step_12_site.process_numbers import (
     BUILD_COUNTS,
     RATIOS,
@@ -31,6 +31,7 @@ from tests.site_fixtures import (
     PLAN_CLAIMS,
     PLAN_PROMPT_CLAIMS,
     FakeAnchors,
+    about_steps,
     make_page,
     refined_section,
     make_site_plan,
@@ -38,10 +39,9 @@ from tests.site_fixtures import (
     run_site,
     write_count_inputs,
 )
-from utils.config import section
 
-ABOUT = section("site")["about"]
-STEP_10 = next(step for step in ABOUT["steps"] if "{refine_suggestions}" in step.get("numbers", ""))
+STEPS = about_steps()
+STEP_10 = next(step for step in STEPS if "{refine_suggestions}" in step.get("numbers", ""))
 EDITS = [{"old": "א", "new": "ב", "kind": "word", "why": "w"}] * 2
 
 
@@ -53,6 +53,11 @@ def _records() -> list[dict[str, Any]]:
 def _write(path: Path, payload: Any) -> Path:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+def about_body(numbers: ProcessNumbers | None = None) -> str:
+    """The about page from its source with ``numbers`` (``None``: none)."""
+    return OwnPages(OwnSources(), numbers, None).body(ABOUT_FILE)
 
 
 def _paragraphs(text: str) -> list[str]:
@@ -182,7 +187,7 @@ def test_proofreading_that_never_ran_is_missing_not_zero(tmp_path: Path) -> None
 def test_step_9_with_nothing_moved_counts_no_move(tmp_path: Path) -> None:
     files, _ = _files(tmp_path)
     files.moves.unlink()  # the owner never moved anything: there is no move log
-    step_9 = next(step for step in ABOUT["steps"] if "{moved_units}" in step.get("numbers", ""))
+    step_9 = next(step for step in STEPS if "{moved_units}" in step.get("numbers", ""))
     sentence = ProcessNumbers(files, strict=True).sentence(step_9["numbers"])
     assert sentence == step_9["numbers"].format(placement_findings=2, moved_units=0)
 
@@ -200,7 +205,7 @@ def test_lenient_numbers_leave_the_sentence_out_and_log_why(tmp_path: Path, capl
     filled = {"messages": "2", "conversations": "2", "messages_per_conversation": "1.0", "kept_conversations": "1",
               "kept_percent": "50", "claims": "5", "claims_per_conversation": "5.0", "withheld_claims": "1",
               "withheld_percent": "20", "entities": "2"}
-    assert _number_paragraphs(body) == [step["numbers"].format(**filled) for step in ABOUT["steps"][:5]]
+    assert _number_paragraphs(body) == [step["numbers"].format(**filled) for step in STEPS[:5]]
     for name in ("plan_claims", "plan_prompt_percent", "plan_pages", "plan_labels", "placed_claims", "placed_percent",
                  "pages", "placement_findings", "entity_tags"):
         assert any(f"{{{name}}}" in record.getMessage() for record in caplog.records), name
@@ -210,7 +215,7 @@ def test_every_numbers_sentence_of_config_uses_known_placeholders() -> None:
     known = ProcessNumbers(PipelineFiles(), strict=True).known()
     assert known == {*PipelineCounts(PipelineFiles()).counters(), *BUILD_COUNTS, *RATIOS}
     assert all({ratio.numerator, ratio.denominator} <= known - set(RATIOS) for ratio in RATIOS.values())
-    used = [name for step in ABOUT["steps"] if "numbers" in step for name in placeholders(step["numbers"])]
+    used = [name for step in STEPS if "numbers" in step for name in placeholders(step["numbers"])]
     assert used and set(used) <= known
     # every count the owner asked for is on the page; the fixes' counts (task 98) wait for the
     # owner's wording of their sentence; step 10's words and page fractions are only the parts
@@ -227,7 +232,7 @@ def test_the_build_fills_every_sentence_and_stops_on_a_missing_file(tmp_path: Pa
     about = (tmp_path / "ok" / "docs" / "about.md").read_text(encoding="utf-8")
     twin = next((tmp_path / "ok" / "docs").rglob("about/index.md")).read_text(encoding="utf-8")
     lines = _number_paragraphs(about)
-    assert len(lines) == sum(len(_paragraphs(step["numbers"])) for step in ABOUT["steps"])
+    assert len(lines) == sum(len(_paragraphs(step["numbers"])) for step in STEPS)
     assert not any("{" in line for line in lines)
     assert lines == _number_paragraphs(twin)  # the markdown twin carries the same numbers
     # one of the five returned edits was applied; it took three words out of the one page's four
@@ -319,7 +324,7 @@ def test_with_no_accepted_refined_section_step_10_s_sentence_is_left_out_and_not
     assert "{refine_suggestions} is left out: no refined section of step 10 was accepted" in caplog.text
     assert not any(record.levelno >= logging.WARNING for record in caplog.records)
     assert STEP_10["title"] in body and STEP_10["numbers"].split("{", 1)[0] not in body
-    assert len(_number_paragraphs(body)) == sum(len(_paragraphs(step["numbers"])) for step in ABOUT["steps"]) - 1
+    assert len(_number_paragraphs(body)) == sum(len(_paragraphs(step["numbers"])) for step in STEPS) - 1
 
 
 def test_the_build_with_no_accepted_refined_section_leaves_only_step_10_s_line_out(tmp_path: Path) -> None:
@@ -329,5 +334,5 @@ def test_the_build_with_no_accepted_refined_section_leaves_only_step_10_s_line_o
     _run_site_with(tmp_path, plan, pages, files)
     about = (tmp_path / "docs" / "about.md").read_text(encoding="utf-8")
     lines = _number_paragraphs(about)
-    assert len(lines) == sum(len(_paragraphs(step["numbers"])) for step in ABOUT["steps"]) - 1
+    assert len(lines) == sum(len(_paragraphs(step["numbers"])) for step in STEPS) - 1
     assert f"**{STEP_10['title']}**" in about and STEP_10["numbers"].split("{", 1)[0] not in about

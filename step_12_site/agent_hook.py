@@ -16,7 +16,15 @@ built site (``<dir>/georgia/index.md``) and keeps that folder out of the build w
   ``out_links``) of every wiki page of the index AGAIN from the page's docs file as it is
   (``agent_copies``), so a docs file edited in the git repository and committed reaches the
   agents' copy in the same deploy. On a site step 12 wrote and nobody edited, this gives the
-  files step 12 wrote, byte for byte: step 12 writes them through the same functions.
+  files step 12 wrote, byte for byte: step 12 writes them through the same functions;
+- makes the same way, from their docs files as they are, the twins of the site's own pages
+  (``own_copies``): of the about, terms and accessibility pages whole (``own_twin``: the
+  header, then the text with its links to the twins and its admonitions as block quotes,
+  ``plain_admonitions``), and of the home page the opening (``home_opening``: what stands
+  before the first heading of its docs file, its links to the twins), put in place of the
+  opening of the twin step 12 wrote (``with_home_opening``; the rest of the home twin, which
+  lists more than the HTML page, stays as step 12 wrote it). ``llms.txt`` stays as step 12
+  wrote it.
 
 A wiki page's docs file turned back into its text (``read_docs_page``): the front matter split
 off, the ``{#anchor}`` of each heading taken off, the footnote definitions (the references)
@@ -44,8 +52,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
-from collections.abc import Callable, Collection, Iterator, Mapping
-from dataclasses import dataclass, fields
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
@@ -67,6 +75,9 @@ _ESCAPED = re.compile(r"\\([\\`*_])")
 _LINK = re.compile(r"(?<!!)\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\(([\w\-./]+)\.md\)")
 _INLINE_CODE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
 _INDENTED = re.compile(r"[ \t]")
+_HEADING = re.compile(r"^#{1,6}(?:[ \t]|$)")
+_ADMONITION = re.compile(r'^(?:!!!|\?\?\?\+?)\s+[\w-]+(?:\s+"([^"]*)")?\s*$')
+_ADMONITION_INDENT = "    "
 _BOM = "\ufeff"
 _CLOSES = " \t\n.,;:!?)]"
 PAGE, LABEL = "page", "label"
@@ -86,6 +97,8 @@ class Twins:
     updated_line: str
     claims_line: str
     claims_dates_line: str
+    home_file: str
+    own_files: Sequence[str]
 
     @classmethod
     def of(cls, settings: Mapping[str, Any]) -> Twins:
@@ -105,6 +118,11 @@ class Twins:
     def header(self, title: str, page_url: str, disclaimer: str) -> list[str]:
         """A twin's opening lines: its title, the disclaimer in one line, the HTML page."""
         return [f"# {title}", "", f"> {disclaimer}", "", self.page_line.format(url=page_url), ""]
+
+    @property
+    def header_size(self) -> int:
+        """How many lines a twin's header has."""
+        return len(self.header("", "", ""))
 
 
 def split_page(text: str, name: str) -> tuple[dict[str, Any], str]:
@@ -279,6 +297,74 @@ def _cleaned(body: str) -> str:
     return "\n".join(lines).strip("\n").rstrip() + "\n"
 
 
+def without_anchors(body: str) -> str:
+    """``body`` with the ``{#anchor}`` of each heading taken off (fenced code kept)."""
+    return "\n".join(line if code else _HEADING_ANCHOR.sub(r"\1", line) for line, code in _lines(body))
+
+
+def opening(body: str) -> tuple[str, str]:
+    """``body`` cut at its first heading (outside fenced code): what stands before it, without
+    the empty lines around it, and the rest, from that heading on (``""``: it has none)."""
+    lines = body.split("\n")
+    start = next((number for number, (line, code) in enumerate(_lines(body)) if not code and _HEADING.match(line)),
+                 len(lines))
+    return "\n".join(lines[:start]).strip("\n"), "\n".join(lines[start:])
+
+
+def plain_admonitions(text: str) -> str:
+    """``text`` with Material admonitions (``!!! note "Title"`` + indented block) as block quotes."""
+    lines, out, in_block = text.splitlines(), [], False
+    for number, line in enumerate(lines):
+        match = _ADMONITION.match(line)
+        if match:
+            in_block = True
+            if match.group(1):
+                out.append(f"> **{match.group(1)}**")
+        elif in_block and line.startswith(_ADMONITION_INDENT):
+            out.append(f"> {line[len(_ADMONITION_INDENT):]}")
+        elif (in_block and not line.strip() and lines[number + 1 : number + 2]
+              and lines[number + 1].startswith(_ADMONITION_INDENT)):
+            out.append(">")
+        else:
+            in_block = False
+            out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def own_twin(text: str, docs_file: str, disclaimer: str, twins: Twins) -> str:
+    """The twin of the about, terms or accessibility page from its docs file ``text``: the
+    header with the title its front matter gives, then its text (as a wiki page's twin has it:
+    links to the twins, no marks) with the admonitions as block quotes."""
+    page = read_docs_page(text, twins.labels_dir, docs_file)
+    header = twins.header(str(page.front_matter.get("title", "")), twins.page_url(docs_file), disclaimer)
+    return "\n".join([*header, plain_admonitions(page.twin_body(twins)).strip(), ""])
+
+
+def home_opening(text: str, twins: Twins) -> str:
+    """What stands before the first heading of the home page's docs file ``text``, as its twin
+    has it: links to the twins, no marks."""
+    page = read_docs_page(text, twins.labels_dir, twins.home_file)
+    return replace(page, body=opening(page.body)[0]).twin_body(twins)
+
+
+def with_home_opening(twin: str, home: str, twins: Twins) -> str:
+    """The home page's ``twin`` with ``home`` (``home_opening``) in place of what stands between
+    its header and its first heading."""
+    lines = twin.split("\n")
+    return "\n".join([*lines[:twins.header_size], home, "", opening("\n".join(lines[twins.header_size:]))[1]])
+
+
+def own_copies(docs_files: Mapping[str, str], home_twin: str | None, disclaimer: str, twins: Twins) -> dict[str, str]:
+    """The twins of the site's own pages (``{the twin's path in the built site: text}``) from
+    their docs files (``docs_files``: ``{docs file: text}``, a file not given is left out) and
+    the home twin step 12 wrote (``home_twin``; ``None``: there is none)."""
+    made = {twins.twin_path(name): own_twin(docs_files[name], name, disclaimer, twins)
+            for name in twins.own_files if name in docs_files}
+    if home_twin is not None and twins.home_file in docs_files:
+        made[twins.twin_file] = with_home_opening(home_twin, home_opening(docs_files[twins.home_file], twins), twins)
+    return made
+
+
 def twin_text(page: DocsPage, docs_file: str, disclaimer: str, twins: Twins) -> str:
     """The twin of the wiki page of ``docs_file``: its header, its text, then when it was
     generated and how many claims it rests on (counts and dates, no text)."""
@@ -342,8 +428,13 @@ def on_post_build(config: MkDocsConfig) -> None:
     index = json.loads(index_path.read_text(encoding="utf-8"))
     docs_files = {entry["id"]: (Path(config.docs_dir) / f"{entry['id']}.md").read_text(encoding="utf-8")
                   for entry in index["pages"]}
+    own_files = {name: (Path(config.docs_dir) / name).read_text(encoding="utf-8")
+                 for name in (twins.home_file, *twins.own_files) if (Path(config.docs_dir) / name).is_file()}
+    home_twin = site / twins.twin_file
     try:
         index, made = agent_copies(index, docs_files, twins)
+        made.update(own_copies(own_files, home_twin.read_text(encoding="utf-8") if home_twin.is_file() else None,
+                               index["disclaimer"], twins))
     except ValueError as exc:
         raise PluginError(str(exc)) from exc
     for path, text in {twins.index_file: index_json(index), **made}.items():
