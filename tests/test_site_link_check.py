@@ -121,21 +121,21 @@ def test_what_does_not_open_is_a_problem_and_no_link(tmp_path: Path) -> None:
     assert links.records["https://gone.com"]["opens"] is None
 
 
-def test_an_address_that_leads_to_another_site_is_a_link_once_that_site_is_approved(tmp_path: Path) -> None:
-    path = tmp_path / LINKS_FILE
-    web = Web({"https://short.co/x": _opens("https://short.co/x", final="https://www.shop.com/item")})
-    links = LinkChecks(path, _found(a="הקישור https://short.co/x."))
+def test_an_address_that_leads_to_another_site_is_a_link_only_while_that_site_is_approved(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    web = Web({"https://short.co/x": _opens("https://short.co/x", final="https://www.shop.com/item"),
+               "https://old-name.com": _opens("https://old-name.com", final="https://new-name.com/")})
+    links = LinkChecks(tmp_path / LINKS_FILE, _found(a="הקישור https://short.co/x והאתר https://old-name.com."))
     links.check(web.plain, None, LOGGER)
-    links.save()
-    stored = json.loads(path.read_text(encoding="utf-8"))
-    stored["links"]["https://short.co/x"]["approved"] = "shop.com"
-    path.write_text(json.dumps(stored), encoding="utf-8")
-    approved = LinkChecks(path, _found(a="הקישור https://short.co/x."))
-    assert approved.opens == {"https://short.co/x": "https://short.co/x"} and approved.problems() == []
-    web.answers["https://short.co/x"] = _opens("https://short.co/x", final="https://taken-over.net/")
-    approved.check(web.plain, None, LOGGER, everything=True)
-    assert approved.records["https://short.co/x"]["approved"] == "shop.com"
-    assert approved.opens == {} and [problem["verdict"] for problem in approved.problems()] == [ELSEWHERE]
+    assert links.opens == {} and len(links.problems()) == 2
+    monkeypatch.setitem(CHECK_CONFIG, "trusted_sites", ["shop.com"])
+    monkeypatch.setitem(CHECK_CONFIG, "approved_destinations", {"https://old-name.com": "new-name.com"})
+    assert links.opens == {"https://short.co/x": "https://short.co/x", "https://old-name.com": "https://old-name.com"}
+    assert links.problems() == []
+    web.answers["https://old-name.com"] = _opens("https://old-name.com", final="https://taken-over.net/")
+    links.check(web.plain, None, LOGGER, everything=True)
+    assert links.opens == {"https://short.co/x": "https://short.co/x"}
+    assert [(problem["target"], problem["verdict"]) for problem in links.problems()] == [("https://old-name.com", ELSEWHERE)]
 
 
 def test_a_record_is_opened_again_only_after_recheck_days(tmp_path: Path) -> None:
