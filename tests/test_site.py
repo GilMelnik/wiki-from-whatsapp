@@ -219,6 +219,20 @@ def test_a_moved_end_date_alone_rebuilds_the_home_page_and_its_twin(tmp_path: Pa
     assert written == sorted(["index.md", twin_docs_path("index.md")])
 
 
+def test_a_page_that_references_itself_is_reported(tmp_path: Path) -> None:
+    plan = make_site_plan()
+    pages = {
+        "agencies": make_page(plan, "agencies", "ראו [[agencies|כאן]] וגם [[clinics]].", related=("agencies", "clinics")),
+        "clinics": make_page(plan, "clinics", "ראו [[agencies]].", related=("agencies",)),
+    }
+    result = run_site(tmp_path, plan, pages)
+    assert issues_of(result, "self_page_link") == [("agencies", "agencies")]
+    assert issues_of(result, "related_to_itself") == [("agencies", "agencies")]
+    assert result["issue_counts"]["self_page_link"] == 1
+    _, body = _read(tmp_path / "docs", "agencies.md")
+    assert body.startswith("ראו [כאן](agencies.md) וגם [כותרת clinics](clinics.md).")  # reported, the text is not changed
+
+
 def test_merged_ids_get_redirect_stubs_and_links_follow_them(tmp_path: Path) -> None:
     plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
     plan = operations.merge(plan, "usa", ["georgia"]).plan
@@ -231,6 +245,7 @@ def test_merged_ids_get_redirect_stubs_and_links_follow_them(tmp_path: Path) -> 
     _, body = _read(docs, "agencies.md")
     assert body == "ראו [כותרת agencies](agencies.md) ו-[ארצות הברית](labels/usa.md).\n"
     assert issues_of(result, "merged_page_link") == [("agencies", "costs")]
+    assert issues_of(result, "self_page_link") == [("agencies", "costs")]  # "costs" is this page now
     assert issues_of(result, "merged_label_link") == [("agencies", "georgia")]
     meta, stub = _read(docs, "costs.md")
     assert meta == {"title": "כותרת agencies", "search": {"exclude": True}}

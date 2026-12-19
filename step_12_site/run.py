@@ -61,8 +61,10 @@ The step owns ``docs/``: files it did not write are removed, except the top-leve
 be written over from the store: ``python -m step_12_site.repo_edits`` (``--apply``) takes such
 edits into the store first, as the owner's edits (``step_12_site.repo_edits``). A file whose content is unchanged is not rewritten, so a re-run on unchanged
 inputs changes nothing. Problems (a planned page nobody wrote, a link to a page that is not
-published, a label nobody carries...) are logged and returned under ``issues``; a page citing a
-withheld claim (``withheld_reference``) is logged as an error: re-run step 8 before publishing.
+published, a label nobody carries, a page that links to itself or names itself among its
+related pages: ``self_page_link``, ``related_to_itself``...) are logged and returned under
+``issues``; a page citing a withheld claim (``withheld_reference``) is logged as an error:
+re-run step 8 before publishing.
 A published page holding text that was never proofread (``step_11_proofread.run``) is named
 in a warning and in ``unproofread``; the site is built anyway (the owner may publish it). So
 is each text of the site's own pages (home, about, terms, accessibility, label and tag pages:
