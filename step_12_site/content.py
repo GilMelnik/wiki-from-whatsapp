@@ -68,6 +68,8 @@ INFO_FILES = (ABOUT_FILE, TERMS_FILE, STATEMENT_FILE)
 NavEntry = dict[str, Any]
 Issue = dict[str, str]
 WITHHELD_REFERENCE = "withheld_reference"
+SELF_LINK = "self_page_link"
+SELF_RELATED = "related_to_itself"
 
 
 def page_file(page_id: str) -> str:
@@ -230,8 +232,10 @@ class Site:
             target = self.page_target(entry["slug"])
             if target is None:
                 self._issue("related_not_published", page_id, entry["slug"])
-            else:
-                related.append({"id": target, "relation": entry["relation"]})
+                continue
+            if target == page_id:
+                self._issue(SELF_RELATED, page_id, entry["slug"])
+            related.append({"id": target, "relation": entry["relation"]})
         return related
 
     def _resolve_marks(self, page_id: str) -> str:
@@ -267,6 +271,8 @@ class Site:
                 return link.text or (planned["title_he"] if planned else link.target)
             if target != link.target and report:
                 self._issue(f"merged_{link.kind}_link", page_id, link.target)
+            if link.kind == "page" and target == page_id and report:
+                self._issue(SELF_LINK, page_id, link.target)
             title, file = found
             return f"[{link.text or title}]({href(file)})"
 
