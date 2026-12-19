@@ -228,10 +228,14 @@ class OwnTake:
         kept, undone, expected = [], [], ours
         for difference in replacements(ours, merged):
             new_body, wanted = applied(body, [difference]), applied(expected, [difference])
-            if (new_body is not None and wanted is not None
-                    and own_text(docs_file, self.site.own_file(docs_file, prefix + new_body)) == wanted):
-                body, expected = new_body, wanted
-                kept.append(difference)
-            else:
-                undone.append(f"not kept: replace «{difference['old']}» with «{difference['new']}»: {WHY_NOT_KEPT}")
+            why = WHY_NOT_KEPT
+            if new_body is not None and wanted is not None:
+                try:
+                    if own_text(docs_file, self.site.own_file(docs_file, prefix + new_body)) == wanted:
+                        body, expected = new_body, wanted
+                        kept.append(difference)
+                        continue
+                except ValueError as exc:  # it writes a placeholder nothing fills
+                    why = f"the source would not build with it ({exc})"
+            undone.append(f"not kept: replace «{difference['old']}» with «{difference['new']}»: {why}")
         return Placed(prefix + body, expected, kept, undone)

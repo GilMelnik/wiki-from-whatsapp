@@ -365,10 +365,12 @@ def _built(pages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 def _own_record(taken: Mapping[str, Any], since: str | None, commit: str, pages: Sequence[Mapping[str, Any]]
                 ) -> dict[str, Any]:
     """Per own page, the BASE and the commit of THEIRS of its latest take-in: those of the earlier
-    record while BASE is the same (all of them when the run found no BASE), and this run's."""
+    record while BASE is the same (all of them when the run found no BASE), and this run's whole
+    take-ins. A take-in that left part of the edit undone is not recorded: the next run starts
+    where this one did, so that part is said again."""
     kept = {page_id: entry for page_id, entry in taken.items() if since is None or entry["base"] == since}
     return {**kept, **{page["page_id"]: {"base": since, "commit": commit} for page in pages
-                       if page["source"] and page["save"]}}
+                       if page["source"] and page["save"] and not page["undone"]}}
 
 
 def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,

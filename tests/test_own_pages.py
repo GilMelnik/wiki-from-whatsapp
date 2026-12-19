@@ -16,6 +16,7 @@ import pytest
 
 from step_12_site.agent_hook import own_copies, split_page, without_anchors
 from step_12_site.agent_pages import TWINS
+from step_12_site.process_numbers import MissingNumber
 from step_12_site.info_pages import (
     ABOUT_FILE,
     HOME_FILE,
@@ -107,6 +108,14 @@ def test_braces_that_are_no_placeholder_pass_as_they_are(tmp_path: Path) -> None
     docs = _site(tmp_path / "site", own)
     text = (docs / TERMS_FILE).read_text(encoding="utf-8")
     assert f"\n{kept}\n" in text and "## כותרת {#my-section}" in text
+
+
+def test_the_strict_build_stops_when_a_ratio_of_the_about_page_divides_by_zero(tmp_path: Path) -> None:
+    plan = make_site_plan()
+    plan["metadata"]["claim_count"] = 0
+    with pytest.raises(MissingNumber, match=r"\{plan_prompt_percent\}.*divides by \{plan_claims\}, which is 0"):
+        run_site(tmp_path, plan, {"agencies": make_page(plan, "agencies", "טקסט.\n")})
+    assert not (tmp_path / "docs").exists()
 
 
 def test_the_preview_leaves_out_a_paragraph_whose_number_is_missing(
