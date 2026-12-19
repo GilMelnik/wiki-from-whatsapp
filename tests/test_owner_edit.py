@@ -12,20 +12,13 @@ from pathlib import Path
 import pytest
 
 from page_engine.fixes.fix import PageParts, fix_rules
-from page_engine.fixes.fixes_file import (
-    LANGUAGE,
-    REFINE,
-    read_fixes,
-    record_side,
-    write_fixes,
-)
+from page_engine.fixes.fixes_file import read_fixes
 from page_engine.fixes.owner_edit import GONE, UNTOLD, EditCheck, saved_parts
 from page_engine.model.checks import problems
 from page_engine.model.points import EDITOR_REASON, account
 from page_engine.runs.fix_store import FixRefused, FixStore
 from step_12_site.process_numbers import NothingToShow, PipelineCounts, PipelineFiles
 from tests.editor_support import CHECKS, TOR, Owner
-from tests.fixes_support import MOVE, SHORTER, edit_fix, step_9_moves
 from tests.pages_fixtures import IDS
 from utils.paths import resolve
 
@@ -173,24 +166,8 @@ def test_the_about_pages_numbers_do_not_count_an_owners_edit(owner: Owner) -> No
         counts.refine_applied()
 
 
-def _waiting(owner: Owner) -> None:
-    """A fix of clinics from step 9 (after a move), a refined section and a language edit,
-    all on «משפט על תורים», all proposed."""
-    owner.ws.move(MOVE)
-    step_9_moves(owner.ws, {"clinics": [edit_fix(TOR, SHORTER)]})
-    payload = read_fixes(owner.ws.fixes_path)
-    record_side(payload, "clinics", REFINE, {"at": "2026-01-01T00:00:00Z", "model": "fake"},
-                [{"section": 2, "heading": "תורים", "kind": "refine", "why": "shorter",
-                  "edits": [{"old": TOR, "new": SHORTER}], "joins": [], "points": [],
-                  "left_out": [], "warnings": []}])
-    record_side(payload, "clinics", LANGUAGE, {"at": "2026-01-01T00:00:00Z", "model": "fake"},
-                [{"old": "משפט על תורים", "new": "משפט על התורים", "kind": "grammar",
-                  "why": "reads better", "warning": None, "sentences": []}])
-    write_fixes(owner.ws.fixes_path, payload)
-
-
 def test_the_waiting_proposals_the_edit_leaves_unfit_are_listed(owner: Owner) -> None:
-    _waiting(owner)
+    owner.waiting_proposals()
     other = owner.check("clinics").edited(
         owner.replaced("clinics", "פתיח על מרפאות.", "פתיח קצר על מרפאות."))
     assert other.stopped == []

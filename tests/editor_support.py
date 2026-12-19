@@ -15,7 +15,15 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from page_engine.fixes.fixes_file import EDITOR, page_proposals, read_fixes
+from page_engine.fixes.fixes_file import (
+    EDITOR,
+    LANGUAGE,
+    REFINE,
+    page_proposals,
+    read_fixes,
+    record_side,
+    write_fixes,
+)
 from page_engine.fixes.owner_edit import EditCheck
 from page_engine.runs.editor_store import EditorStore, edit_check
 from page_engine.runs.fix_store import page_digest
@@ -27,6 +35,7 @@ from review_tool.tools.editor.tool import EditorTool
 from review_tool.tools.outline.tool import OutlineTool
 from review_tool.tools.proofreading.tool import ProofreadingTool
 from step_11_proofread.run import run
+from tests.fixes_support import MOVE, SHORTER, edit_fix, step_9_moves
 from tests.pages_fixtures import IDS, FakeProofreader
 from tests.review_tool_support import BASE_URL, build_app, new_bus
 from tests.section_fixtures import SectionWorkspace
@@ -82,6 +91,22 @@ class Owner:
                    plan_path=self.ws.plan_path, fixes_path=self.ws.fixes_path,
                    assignments_path=resolve(self.ws.assignments_artifact),
                    llm=FakeProofreader(lambda page_id, body: edits.get(page_id, [])), **kwargs)
+
+    def waiting_proposals(self) -> None:
+        """A fix of clinics from step 9 (after a move), a refined section and a language edit,
+        all on «משפט על תורים», all proposed."""
+        self.ws.move(MOVE)
+        step_9_moves(self.ws, {"clinics": [edit_fix(TOR, SHORTER)]})
+        payload = read_fixes(self.ws.fixes_path)
+        ask = {"at": "2026-01-01T00:00:00Z", "model": "fake"}
+        record_side(payload, "clinics", REFINE, ask,
+                    [{"section": 2, "heading": "תורים", "kind": "refine", "why": "shorter",
+                      "edits": [{"old": TOR, "new": SHORTER}], "joins": [], "points": [],
+                      "left_out": [], "warnings": []}])
+        record_side(payload, "clinics", LANGUAGE, ask,
+                    [{"old": "משפט על תורים", "new": "משפט על התורים", "kind": "grammar",
+                      "why": "reads better", "warning": None, "sentences": []}])
+        write_fixes(self.ws.fixes_path, payload)
 
     def files_now(self) -> dict[str, bytes | None]:
         paths = (self.ws.artifact.original, self.ws.artifact.edited, self.ws.fixes_path)

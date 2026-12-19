@@ -12,6 +12,7 @@ from review_tool.artifacts import GRAPH
 from review_tool.registry import ToolSpec
 from review_tool.steps import SERVED_STEPS
 from review_tool.tools.claims.tool import ClaimsTool
+from review_tool.tools.editor.tool import EditorTool
 from review_tool.tools.entities.tool import EntitiesTool
 from review_tool.tools.outline.tool import OutlineTool
 from review_tool.tools.pii.tool import PiiTool
@@ -33,7 +34,8 @@ from utils.paths import (
 
 # One conversations store for the server: the Conversations tool's, also read by the Plan and
 # the Claims tools; one plan store: the Plan tool's, also read by the Claims tool; one store of
-# the pages and the fixes: the Outline tool's, also read by the Proofreading tool.
+# the pages and the fixes: the Outline tool's, also read by the Proofreading and the Editor
+# tools.
 THREADS_TOOL = ThreadsTool(GRAPH)
 PLAN_TOOL = PlanTool(GRAPH, threads=THREADS_TOOL.store_handle)
 OUTLINE_TOOL = OutlineTool(
@@ -52,5 +54,6 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
     WithheldTool(GRAPH, threads=THREADS_TOOL.store_handle).spec,
     OUTLINE_TOOL.spec,
     ProofreadingTool(OUTLINE_TOOL.store_handle, OUTLINE_TOOL.mover).spec,
+    EditorTool(OUTLINE_TOOL.store_handle, OUTLINE_TOOL.mover).spec,
     ClaimsTool(PLAN_TOOL.store_handle, THREADS_TOOL.store_handle).spec,
 )
