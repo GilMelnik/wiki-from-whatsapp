@@ -11,6 +11,7 @@ import yaml
 
 from step_6_plan import operations
 from step_12_site.agent_pages import twin_docs_path, twin_url
+from step_12_site.build_stamp import STAMP_FILE, stamp_time
 from step_12_site.hebrew_search import prefix_variants
 from step_12_site.run import run, sync_docs
 from tests.claim_fixtures import claim_records, write_claim_inputs
@@ -213,7 +214,19 @@ def test_a_moved_end_date_alone_rebuilds_the_home_page_and_its_twin(tmp_path: Pa
     run_site(tmp_path, plan, _pages(plan))
     later = make_threads(FIRST_MESSAGE, "2026-08-31T10:00:00")
     written = run_site(tmp_path, plan, _pages(plan), threads=later)["written"]
-    assert written == sorted(["index.md", twin_docs_path("index.md")])
+    assert written == [*sorted(["index.md", twin_docs_path("index.md")]), STAMP_FILE]
+
+
+def test_the_build_stamp_moves_exactly_when_the_run_changed_another_file(tmp_path: Path) -> None:
+    plan = make_site_plan()
+    run_site(tmp_path, plan, _pages(plan))
+    stamp = tmp_path / "docs" / STAMP_FILE
+    first = stamp.read_text(encoding="utf-8")
+    assert stamp_time(first) and run_site(tmp_path, plan, _pages(plan))["written"] == []
+    assert stamp.read_text(encoding="utf-8") == first  # nothing else changed: the stamp neither
+    (tmp_path / "docs" / "labels" / "usa.md").unlink()  # only a file removed by hand comes back
+    assert run_site(tmp_path, plan, _pages(plan))["written"] == ["labels/usa.md", STAMP_FILE]
+    assert stamp_time(stamp.read_text(encoding="utf-8")) > stamp_time(first)
 
 
 def test_a_page_that_references_itself_is_reported(tmp_path: Path) -> None:
@@ -277,8 +290,8 @@ def test_changed_page_rewrites_only_what_depends_on_it(tmp_path: Path) -> None:
     pages["clinics"]["body_md"] = "## מרפאות\n\nטקסט חדש.\n"
     written = run_site(tmp_path, plan, pages)["written"]
     # the about page too: step 10's percent counts the words of every page
-    assert written == sorted([twin_docs_path("clinics.md"), "clinics.md", "wiki_index.json",
-                              twin_docs_path("about.md"), "about.md"])
+    assert written == [*sorted([twin_docs_path("clinics.md"), "clinics.md", "wiki_index.json",
+                                twin_docs_path("about.md"), "about.md"]), STAMP_FILE]
 
 
 def test_files_the_step_did_not_write_are_removed_except_the_keep_list(tmp_path: Path) -> None:

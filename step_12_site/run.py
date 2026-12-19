@@ -32,6 +32,9 @@ of the latest one), then writes:
 - ``docs/<agent_markdown.dir>/…/index.md`` (a markdown twin of every content page, shipped by the
   hook ``agent_hook.py``) and ``docs/llms.txt``: the site for AI agents (``agent_pages.py``);
 - a redirect stub at the old id of every merged page / label;
+- ``docs/<site.repo_edits.stamp_file>``: the build stamp (``build_stamp``), written again
+  exactly when the run changed any other file of ``docs/`` or ``mkdocs.yml``; the edits taken in
+  from the git repository find the pipeline's last publish by it;
 - ``docs/wiki_index.json``: the MCP index (contract C11). Its pages' ``text`` and
   ``out_links`` and the twins of the wiki pages are made from the docs files just written, by
   the functions the mkdocs hook ``agent_hook.py`` makes them with again at every build
@@ -100,6 +103,7 @@ from step_12_site import agent_hook, heading_hook, hebrew_search
 from step_12_site.agent_pages import AgentPages, agent_settings
 from step_12_site.anchor_writer import AnchorWriter
 from step_12_site.browser import Browser, find_browser
+from step_12_site.build_stamp import STAMP_FILE, restamped, with_stamp
 from step_12_site.content import HOME_FILE, INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site, label_file
 from step_12_site.entity_tags import load_decisions
 from step_12_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
@@ -197,7 +201,7 @@ def build_config(
             },
         },
         "extra_css": [HEBREW_CSS],
-        "exclude_docs": f"/{AGENT_CONFIG['dir']}/",
+        "exclude_docs": f"/{AGENT_CONFIG['dir']}/\n/{STAMP_FILE}",
         "hooks": [_config_path(Path(hook.__file__), mkdocs_path) for hook in (agent_hook, heading_hook)],
     }
     search = SITE_CONFIG["hebrew_search"]
@@ -393,9 +397,10 @@ def run(
         not_in_nav=[*site.redirect_files, *INFO_FILES],
     )
     config_text = yaml.safe_dump(config, allow_unicode=True, sort_keys=False)
-    written, removed = sync_docs(docs_dir, files)
+    written, removed = sync_docs(docs_dir, with_stamp(docs_dir, files))
     if _write_if_changed(mkdocs_path, config_text):
         written.append(mkdocs_path.name)
+    written = restamped(docs_dir, written, removed)
     for issue in site.issues:
         level = logging.ERROR if issue["issue"] == WITHHELD_REFERENCE else logging.WARNING
         logger.log(level, f"{issue['issue']}: page {issue['page']!r} target {issue['target']!r}")

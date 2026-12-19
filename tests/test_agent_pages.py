@@ -12,6 +12,7 @@ import yaml
 
 from step_6_plan import operations
 from step_12_site.agent_hook import plain_admonitions, strip_marks
+from step_12_site.build_stamp import STAMP_FILE
 from step_12_site.agent_pages import agent_settings, disclaimer_line, twin_docs_path, twin_url
 from step_12_site.info_pages import OwnPages, OwnSources
 from step_12_site.run import build_config
@@ -74,7 +75,7 @@ def test_twin_paths_mirror_the_built_site() -> None:
 def test_generated_config_keeps_twins_out_of_the_build_and_loads_the_hook() -> None:
     config = build_config([], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml",
                           accessibility_title="הצהרה")
-    assert config["exclude_docs"] == f"/{AGENT['dir']}/"
+    assert config["exclude_docs"] == f"/{AGENT['dir']}/\n/{STAMP_FILE}"
     assert any(hook.endswith("agent_hook.py") for hook in config["hooks"])
     assert any(hook.endswith("hebrew_search.py") for hook in config["hooks"])
     assert config["extra"]["agent_markdown"] == agent_settings()
@@ -225,6 +226,7 @@ def test_the_search_does_not_index_the_new_files(built: Path) -> None:
 
 def test_step_9_owns_the_agent_files(built: Path) -> None:
     mkdocs = yaml.safe_load((built / "mkdocs.yml").read_text(encoding="utf-8"))
-    assert mkdocs["exclude_docs"] == f"/{AGENT['dir']}/"
+    assert mkdocs["exclude_docs"] == f"/{AGENT['dir']}/\n/{STAMP_FILE}"
     assert (built / "docs" / AGENT["llms_file"]).is_file()
+    assert (built / "docs" / STAMP_FILE).is_file() and not (built / "out" / STAMP_FILE).exists()
     assert (built / "docs" / AGENT["dir"] / "index.md").is_file()
