@@ -1,5 +1,5 @@
 """Take in the edits the owner made to the wiki pages' docs files in the git repository:
-``python -m step_12_site.repo_edits [--base REF] [--theirs REF] [--apply | --check-publish [--accepted N]]``
+``python -m step_12_site.repo_edits [--base REF] [--theirs REF] [--apply | --check-publish [--accepted CODE]]``
 (not run by step 12 by itself).
 
 The owner may edit a page on GitHub, also from a phone and with the pipeline's computer off:
@@ -40,9 +40,9 @@ and how it ended in ``site.repo_edits.record_file`` (step 12's data folder). ``-
 read only, right before the publish: whether the published ref is NOW still the commit that run
 took in, the run ended with no problem, and ``docs/`` at ``HEAD`` holds each page the run
 looked at with the store's text after the run (exit status 1 and a plain sentence when not: an
-edit pushed since, or one taken in and not built, would be lost by the publish). ``--accepted N``
-lets it pass when that run ended with exactly ``N`` problems, each of which the publisher decided
-to lose on the site.
+edit pushed since, or one taken in and not built, would be lost by the publish). ``--accepted CODE``
+lets it pass with that run's problems, each of which the publisher decided to lose on the site:
+the code is in the run's closing line and names exactly those problems on that commit.
 """
 
 from __future__ import annotations
@@ -131,16 +131,18 @@ class RepoEdits:
 
     def default_base(self, theirs: str) -> str:
         """The newest commit of ``theirs``' history that changed the index file (see the module
-        docstring); ``NoBase`` when there is none or it is a hand edit."""
+        docstring); ``NoBase`` when there is none, or it did not move the index's ``generated_at``
+        forward (step 12 does at every index change): a hand edit, or a revert of a publish."""
         commit = self.git.last_change(theirs, self.index_path)
         if commit is None:
             raise NoBase(f"no commit of THEIRS changed {self.index_path}: give --base, the pipeline's last publish")
         parent = self.git.parent(commit)
         before = None if parent is None else self.git.show(parent, self.index_path)
         now = json.loads(self.git.show(commit, self.index_path) or "{}")
-        if before is not None and json.loads(before).get("generated_at") == now.get("generated_at"):
+        if before is not None and (now.get("generated_at") or "") <= (json.loads(before).get("generated_at") or ""):
             raise NoBase(f"the newest commit that changed {self.index_path}, {self.git.describe(commit)}, kept its "
-                         "generated_at: a hand edit, not step 12's publish. Give --base, the pipeline's last publish.")
+                         "generated_at or put an older one back: a hand edit or a revert, not step 12's publish. "
+                         "Give --base, the pipeline's last publish.")
         return commit
 
     def site(self) -> Site:
@@ -274,15 +276,25 @@ def _log(outcome: Outcome) -> None:
         logger.log(level, line)
 
 
-def problems_of(outcomes: Sequence[Outcome], others: Sequence[str], check: Mapping[str, Any]) -> int:
-    """What of the owner's the next publish would undo on the site: the pages ``failed``,
-    ``refused``, ``not placed`` or ``gone``, each front matter change, each page with an
-    owner's anchor not kept, each other changed file (``RepoEdits._others``) and each other
-    page taken in that a step 12 build would not write as taken in (``check``)."""
+def problems_of(outcomes: Sequence[Outcome], others: Sequence[str], check: Mapping[str, Any]) -> list[str]:
+    """What of the owner's the next publish would undo on the site, each named in a line: the
+    pages ``failed``, ``refused``, ``not placed`` or ``gone``, each page's front matter change,
+    each page's owner's anchors not kept, each other changed file (``RepoEdits._others``) and
+    each other page taken in that a step 12 build would not write as taken in (``check``)."""
     lost = {outcome.page_id for outcome in outcomes if outcome.lost_anchors}
-    return (sum(outcome.status in (*PROBLEMS, GONE) for outcome in outcomes)
-            + sum(bool(outcome.front_matter) for outcome in outcomes)
-            + len(lost) + len(others) + sum(page_id not in lost for page_id in check))
+    return ([f"{outcome.page_id}: {outcome.status}" for outcome in outcomes if outcome.status in (*PROBLEMS, GONE)]
+            + [f"{outcome.page_id}: front matter {', '.join(outcome.front_matter)}"
+               for outcome in outcomes if outcome.front_matter]
+            + [f"{outcome.page_id}: anchors not kept {', '.join(outcome.lost_anchors)}"
+               for outcome in outcomes if outcome.lost_anchors]
+            + [f"{path}: another file changed" for path in others]
+            + [f"{page_id}: not built as taken in" for page_id in check if page_id not in lost])
+
+
+def accept_code(commit: str, problems: Sequence[str]) -> str:
+    """The code that accepts exactly these problems of a run on THEIRS ``commit`` at the publish
+    check (``""``: there are none)."""
+    return _digest("\n".join([commit, *sorted(problems)]))[:8] if problems else ""
 
 
 def _digest(text: str) -> str:
@@ -318,12 +330,15 @@ def _taken_in(edits: RepoEdits, since: str, commit: str, apply: bool) -> dict[st
         logger.warning(f"{page_id}: a step 12 build would not write the text taken in: {'; '.join(differs)}")
     counted = Counter(outcome.status for outcome in outcomes)
     problems = problems_of(outcomes, others, check)
+    accept = accept_code(commit, problems)
     logger.log(logging.WARNING if problems else logging.INFO,
                f"pages by status: {dict(counted) or 'none changed'}; other files changed: {len(others)}; "
                f"front matter changes: {sum(bool(outcome.front_matter) for outcome in outcomes)}; "
-               f"problems (what the next publish would undo on the site): {problems}")
+               f"problems (what the next publish would undo on the site): {len(problems)}"
+               + (f"; when each of them is one you decide to lose on the site, the publish check takes "
+                  f"--accepted {accept}" if apply and problems else ""))
     return {"pages": [outcome.as_json() for outcome in outcomes], "other_files": others, "check": check,
-            "problems": problems, "counted": dict(counted)}
+            "problems": len(problems), "accept": accept, "counted": dict(counted)}
 
 
 def _built(pages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
@@ -342,12 +357,13 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
     ``applied``, ``stopped`` (no BASE, or nothing to compare while ``docs/`` at ``HEAD`` differs
     from THEIRS'), ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files
     under the docs folder, not taken in), ``check`` (``{page id: what differs}`` after
-    ``apply``), ``counted`` (the pages by status) and ``problems`` (``problems_of``)."""
+    ``apply``), ``counted`` (the pages by status), ``problems`` (how many: ``problems_of``) and
+    ``accept`` (``accept_code``)."""
     edits = edits or RepoEdits(PageFiles())
     ref = theirs or REPO_CONFIG["published_ref"]
     commit = edits.git.commit(ref)
     result: dict[str, Any] = {"base": None, "commit": commit, "applied": apply, "stopped": False, "pages": [],
-                              "other_files": [], "check": {}, "counted": {}, "problems": 0}
+                              "other_files": [], "check": {}, "counted": {}, "problems": 0, "accept": ""}
     try:
         since = edits.git.commit(base) if base else edits.default_base(commit)
     except NoBase as exc:
@@ -367,14 +383,14 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
     if apply:
         write_json_file({"published_ref": ref, "theirs": commit, "base": since, "at": utc_now_z(),
                          "stopped": result["stopped"], "pages": result["counted"], "problems": result["problems"],
-                         "built": _built(result["pages"])}, record_path)
+                         "accept": result["accept"], "built": _built(result["pages"])}, record_path)
     return result
 
 
-def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: int = 0) -> bool:
+def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: str = "") -> bool:
     """Whether the published ``ref`` is NOW still the commit the last ``--apply`` run (recorded
-    in ``record_path``) took in, that run ended with no problem (or with exactly the ``accepted``
-    ones: those the publisher decided to lose on the site), and ``HEAD`` holds a step 12 build
+    in ``record_path``) took in, that run ended with no problem (or ``accepted`` is the code of
+    exactly its problems: the publisher decided to lose them on the site), and ``HEAD`` holds a step 12 build
     made since (each page the run looked at stands at ``HEAD`` with the store's text after the
     run); says so in a plain sentence either way. Read only."""
     record = read_json_if_present(record_path)
@@ -391,11 +407,11 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: int =
         logger.error(f"The --apply run of {record['at']} stopped: its log says why. Run the command again before "
                      "you publish.")
         return False
-    if record["problems"] != accepted:
+    if record["problems"] and accepted != record["accept"]:
         logger.error(f"The --apply run of {record['at']} ended with {record['problems']} problems"
-                     + (f", and --accepted says {accepted}" if accepted else "")
+                     + (", and --accepted is not the code of that run" if accepted else "")
                      + ": deal with them (its log says how) and run the command again; when each of them is one you "
-                     f"decided to lose on the site, check again with --accepted {record['problems']}.")
+                     "decided to lose on the site, check again with the --accepted code its closing line gives.")
         return False
     unbuilt = edits.unbuilt(record.get("built", {}))
     if unbuilt:
@@ -404,7 +420,7 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: int =
                      "command with --apply again (the store changed since).")
         return False
     logger.info(f"The published branch is still {now[:12]}, which the --apply run of {record['at']} took in "
-                + (f"with {accepted} problems, accepted" if accepted else "with no problem")
+                + (f"with {record['problems']} problems, accepted" if record["problems"] else "with no problem")
                 + ", and HEAD holds a build made since: you may publish.")
     return True
 
@@ -419,9 +435,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--check-publish", action="store_true",
                         help="right before the publish: say whether the published branch is still what the last "
                              "--apply run took in, with no problem (read only)")
-    parser.add_argument("--accepted", type=int, default=0, metavar="N",
-                        help="with --check-publish: the problems of the last --apply run, all of which you "
-                             "decided to lose on the site (it must be their exact number)")
+    parser.add_argument("--accepted", default="", metavar="CODE",
+                        help="with --check-publish: the code the last --apply run's closing line gives for its "
+                             "problems, all of which you decided to lose on the site")
     args = parser.parse_args(argv)
     setup_step_logging(STEP_12)
     edits = RepoEdits(PageFiles())

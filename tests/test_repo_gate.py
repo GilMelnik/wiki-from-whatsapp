@@ -198,21 +198,39 @@ def test_a_front_matter_change_made_in_the_plan_too_is_no_problem_any_more(repo:
     assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
 
 
-def test_check_publish_passes_with_the_exact_number_of_accepted_problems(repo: Repository,
-                                                                         caplog: pytest.LogCaptureFixture) -> None:
+def test_check_publish_passes_with_the_code_of_the_accepted_problems(repo: Repository,
+                                                                    caplog: pytest.LogCaptureFixture) -> None:
     with repo.on_main():
         _change_file(repo, "mkdocs.yml", "\n# the owner's line\n")
         repo.commit("the owner edits mkdocs.yml")
-    assert repo.take_published(apply=True)["problems"] == 1
+    with caplog.at_level(logging.INFO):
+        first = repo.take_published(apply=True)
+    assert first["problems"] == 1 and f"--accepted {first['accept']}" in caplog.messages[-1]
 
-    def check(accepted: int) -> bool:
+    def check(accepted: str) -> bool:
         return repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record, accepted)
 
-    assert check(0) is False and "check again with --accepted 1" in caplog.messages[-1]
-    assert check(2) is False and "--accepted says 2" in caplog.messages[-1]
-    assert check(1) is True
-    repo.owner_commit("A, pushed since", ("clinics", OPENING, ALL))
-    assert check(1) is False and "moved" in caplog.messages[-1]
+    assert check("") is False and first["accept"] not in caplog.messages[-1]  # the code is in the run's log only
+    assert check("12345678") is False and "not the code of that run" in caplog.messages[-1]
+    assert check(first["accept"]) is True
+    with repo.on_main():  # that problem is settled and another one comes up: one problem again
+        repo.git("revert", "--no-edit", "HEAD")
+        _change_file(repo, "docs/about.md", "\nשורה של הבעלים.\n")
+        repo.commit("the owner edits the about page")
+    second = repo.take_published(apply=True)
+    assert second["problems"] == 1 and second["accept"] != first["accept"]
+    assert check(first["accept"]) is False and check(second["accept"]) is True
+
+
+def test_a_publish_the_owner_reverted_stops_the_run(repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
+    repo.owner.save("clinics", repo.owner.replaced("clinics", QUEUE, SHORT_QUEUE))  # the pipeline's change
+    published = repo.publish()
+    with repo.on_main():
+        repo.git("revert", "--no-edit", "-m", "1", published)
+    result = repo.take_published(apply=True)
+    assert result["stopped"] is True and result["base"] is None
+    assert any("revert" in message and "--base" in message for message in caplog.messages)
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
 
 
 def test_the_pipelines_own_file_published_without_an_index_change_and_changed_again_is_no_problem(
