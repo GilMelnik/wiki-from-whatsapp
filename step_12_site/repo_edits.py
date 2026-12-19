@@ -170,7 +170,8 @@ class RepoEdits:
     def outcomes(self, base: str, theirs: str, apply: bool, taken: Mapping[str, Any] | None = None
                  ) -> tuple[list[Outcome], list[str]]:
         """Each changed page's outcome (taken in with ``apply``; the own pages' after the wiki
-        pages', ``taken``: their latest take-ins, ``run``), and the other changed files."""
+        pages', ``taken``: their take-ins per BASE, ``repo_own.own_record``), and the other
+        changed files."""
         index = self.git.show(base, self.index_path)
         published = [] if index is None else [entry["id"] for entry in json.loads(index)["pages"]]
         changes = {change.path: change for change in self.git.changes(base, theirs, self.docs)}
@@ -179,7 +180,7 @@ class RepoEdits:
         others = self._others([path for path in changes if path not in paths and path not in own], base, theirs)
         outcomes = self._wiki(base, theirs, apply, changes, paths)
         considered = [name for path, name in own.items()
-                      if path in changes or (taken or {}).get(name.removesuffix(".md"), {}).get("base") == base]
+                      if path in changes or base in (taken or {}).get(name.removesuffix(".md"), {})]
         return outcomes + self._own(considered, (base, theirs), apply, taken or {}), others
 
     def _own(self, considered: Sequence[str], commits: tuple[str, str], apply: bool, taken: Mapping[str, Any]
@@ -204,7 +205,8 @@ class RepoEdits:
                 if files[0] is None:
                     raise RepoError(f"{path} is not in BASE {base[:12]}")
                 outcome = (Outcome(page_id, GONE, reasons=[f"THEIRS has no {path}: not taken in."]) if files[1] is None
-                           else take.take(name, commits, (files[0], files[1]), taken.get(page_id), apply))
+                           else take.take(name, commits, (files[0], files[1]), taken.get(page_id, {}).get(base),
+                                          apply))
             except PAGE_ERRORS as exc:
                 outcome = Outcome(page_id, FAILED, reasons=[f"{type(exc).__name__}: {exc}"])
             outcome.source = SOURCES[name]
@@ -408,7 +410,7 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
         write_json_file({"published_ref": ref, "theirs": commit, "base": since, "at": utc_now_z(),
                          "stopped": result["stopped"], "pages": result["counted"], "problems": result["problems"],
                          "accept": result["accept"], "built": _built(result["pages"]),
-                         "own": own_record(taken, since, commit, result["pages"])}, record_path)
+                         "own": own_record(taken, (since, commit), edits.git, result["pages"], not base)}, record_path)
     return result
 
 

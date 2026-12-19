@@ -155,3 +155,67 @@ def test_a_heading_put_into_the_home_page_s_opening_is_refused_whole(repo: Repos
     home = page_of(result, "index")
     assert home["status"] == NOT_PLACED and "heading" in home["reasons"][0] and result["problems"] >= 1
     assert _source(repo, HOME_FILE) == before
+
+
+def _a_then_b(repo: Repository) -> None:
+    """A, then B, each taken in, built and committed."""
+    for old, new in ((WHO, WHO_EDITED), (LOOP, LOOP_EDITED)):
+        repo.owner_commit("an edit", ("about", old, new))
+        repo.take_published(apply=True)
+        _built(repo)
+
+
+@pytest.mark.parametrize("words", ["the same", "others"])
+def test_taking_back_an_edit_whose_words_the_pipeline_changed_too_is_not_placed(repo: Repository, words: str) -> None:
+    """THEIRS is then byte for byte what the pipeline's branch built before B's take-in: the
+    owner went back, it is no publish of the pipeline's."""
+    _a_then_b(repo)
+    if words == "the same":
+        _change_source(repo, "יש כמה כלי בדיקה", "יש כמה כלים לבדיקה")
+    else:
+        _change_source(repo, PRIVACY, PRIVACY_EDITED)
+    repo.commit("the pipeline's branch rewords")
+    repo.owner_commit("B taken back", ("about", LOOP_EDITED, LOOP))
+    result = repo.take_published(apply=True)
+    if words == "the same":
+        assert _about(result)["status"] == NOT_PLACED and result["problems"] == 1
+    else:
+        assert result["problems"] == 0 and LOOP_EDITED not in _source(repo) and PRIVACY_EDITED in _source(repo)
+
+
+@pytest.mark.parametrize("squash", [True, False])
+def test_an_index_less_publish_of_a_build_made_after_the_take_in_is_the_pipelines(repo: Repository,
+                                                                                  squash: bool) -> None:
+    repo.owner_commit("A", ("about", WHO, WHO_EDITED))
+    repo.take_published(apply=True)
+    _change_source(repo, LOOP, LOOP_EDITED)
+    _built(repo)
+    repo.publish(squash=squash)
+    _change_source(repo, LOOP_EDITED, "בין השלבים יש כלים לבדיקה")
+    repo.commit("the pipeline's branch rewords it again")
+    result = repo.take_published(apply=True)
+    assert _about(result)["status"] == UP_TO_DATE and result["problems"] == 0
+    assert "בין השלבים יש כלים לבדיקה" in _source(repo) and WHO_EDITED in _source(repo)
+
+
+def test_a_run_with_a_base_given_by_hand_keeps_the_record_of_the_default_base(repo: Repository) -> None:
+    _a_then_b(repo)
+    repo.take(PUBLISHED, apply=True, base=repo.git("rev-parse", f"{PUBLISHED}~1").strip())  # THEIRS' commit of A
+    repo.owner_commit("B taken back", ("about", LOOP_EDITED, LOOP))
+    result = repo.take_published(apply=True)
+    assert _about(result)["status"] == TAKEN and LOOP_EDITED not in _source(repo) and WHO_EDITED in _source(repo)
+
+
+def test_a_run_with_a_base_given_by_hand_finds_its_own_record_again(repo: Repository) -> None:
+    repo.owner_commit("A", ("about", WHO, WHO_EDITED))
+    repo.take_published(apply=True)
+    _built(repo)
+    by_hand = repo.owner_commit("B", ("about", LOOP, LOOP_EDITED))
+    repo.owner_commit("C", ("about", PRIVACY, PRIVACY_EDITED))
+    assert _about(repo.take(PUBLISHED, apply=True, base=by_hand))["status"] == TAKEN  # C, from B's commit
+    _built(repo)
+    assert repo.take_published(apply=True)["problems"] == 0  # the default BASE: B and C are in
+    _built(repo)
+    repo.owner_commit("C taken back", ("about", PRIVACY_EDITED, PRIVACY))
+    result = repo.take(PUBLISHED, apply=True, base=by_hand)
+    assert _about(result)["status"] == TAKEN and PRIVACY_EDITED not in _source(repo) and LOOP_EDITED in _source(repo)
