@@ -3,27 +3,32 @@
 (``review_tool.tools.editor``) calls. No model is called.
 
 An owner's edit is a FOURTH KIND of the store (``OWNER_EDITS``, ``fixes_file.EDITOR``) that the
-owner accepts by saving it: ``EditorStore.save`` checks the new body on the page as it is under
-the store's locks (``page_engine.fixes.owner_edit``: refused, or with its warnings), files the
-save's record in the fixes file (``add_save``: the page's ``editor.saves``) and takes
-it as an accept takes a proposal (``FixStore._accepted``): the page is written by the code an
-accepted fix is written by (``PageRun.fixed``, ``page_files.write_pages``: both pages files
-and the fixes file backed up, the front matter built in code, the summary and the entities
-taken again from the new body) and the accept is recorded for the store's undo, which takes
-an owner's save back like any accept (last in, first out; the save is then ``undone``).
+owner accepts by saving it. ``EditorStore.save`` checks the new body (``page_engine.fixes.
+owner_edit``: refused, or with its warnings) on the files as they are, OUTSIDE the store's locks
+(the check of a long page takes a while, and other sessions' decisions would wait); under the
+locks it reads the files again and goes on only when the page's digest and the check's
+``basis`` (all the check read) are the same. It then files the save's record in the fixes file
+(``add_save``: the page's ``editor.saves``) and takes it as an accept takes a proposal
+(``FixStore._accepted``): the page is written by the code an accepted fix is written by
+(``PageRun.fixed``, ``page_files.write_pages``: both pages files backed up, the front matter
+built in code, the summary and the entities taken again from the new body) and the accept is
+recorded for the store's undo, which takes an owner's save back like any accept (last in, first
+out; the save is then ``undone``).
 
 What is stored on the page (``EditorDecision``): the page as it is stored (not after what code
 would do before an update: that stays for step 8's next run), its body, points and left-out
 list as the save's record makes them (``owner_edit.saved_parts``), its stored state unchanged
 (an owner's edit covers no ask and changes no claim: a page due for step 8 stays due), and its
-``language_edits`` record with the sentences the owner typed or changed added to its
-``sentences``: proofread. It works for every page with text and claims, asked before or not.
+``language_edits`` record: the sentences the owner typed join its ``sentences`` (proofread), and
+a sentence whose marks alone changed is proofread when it was before (the save's ``marked``). It
+works for every page with text and claims, asked before or not.
 
-A save whose check has warnings is refused unless the owner saw them (``warnings_seen``); one
-the check refuses is refused with its reasons. A RESTORE is a save (``restores``: the save it
-puts back, ``owner_edit.EditCheck.restored``). ``digest``: the page's ``fix_store.page_digest``
-over its saves, as the Editor's screen showed it; a save on a page that changed since is
-refused (``FixRefused``), so an edit made on an old screen never overwrites a newer text.
+A save the check refuses is refused with its reasons; one whose warnings are not the ones the
+screen showed (``warnings_digest``) is refused, so the screen shows them again. A RESTORE is a
+save (``restores``: the save it puts back, ``owner_edit.EditCheck.restored``). ``digest``: the
+page's ``fix_store.page_digest`` over its saves, as the Editor's screen showed it; a save on a
+page that changed since is refused (``FixRefused``), so an edit made on an old screen never
+overwrites a newer text.
 """
 
 from __future__ import annotations
@@ -41,7 +46,7 @@ from page_engine.fixes.fixes_file import (
     stored_parts,
     stored_state,
 )
-from page_engine.fixes.owner_edit import EditCheck, OwnerEdit, saved_parts
+from page_engine.fixes.owner_edit import EditCheck, OwnerEdit, saved_parts, warnings_digest
 from page_engine.model.checks import SENTENCES
 from page_engine.model.inputs import rebased
 from page_engine.runs.fix_store import (
@@ -54,6 +59,9 @@ from page_engine.runs.fix_store import (
 from page_engine.runs.page_files import PageFiles, Wiki
 from page_engine.runs.planner import Job
 from utils.file_lock import file_locks
+
+# The digest of a screen that showed no warning.
+NO_WARNINGS = warnings_digest([])
 
 
 def add_save(payload: dict[str, Any], page_id: str, save: Mapping[str, Any]) -> dict[str, Any]:
@@ -122,8 +130,9 @@ class EditorDecision(ContentDecision):
         state = rebased(stored_state(self.wiki.previous["metadata"]["pages"][job.page_id]),
                         job.state)
         record = dict(job.source.get("language_edits") or {})
-        read = {*(record.get(SENTENCES) or ()),
-                *(sentence for save in self.taken for sentence in save["sentences"])}
+        read = set(record.get(SENTENCES) or ())
+        for save in self.taken:
+            read |= {*save["sentences"], *(now for was, now in save["marked"] if was in read)}
         self.job = replace(job, source={**job.source,
                                         "language_edits": {**record, SENTENCES: sorted(read)}})
         written = self.written(self.parts, state, {"ask": None, "accepted": [],
@@ -152,25 +161,32 @@ class EditorStore(FixStore):
         super().__init__(files, OWNER_EDITS)
 
     def save(self, page_id: str, digest: str | None, *, body: str | None = None,
-             restores: str | None = None, note: str = "", warnings_seen: bool = False
+             restores: str | None = None, note: str = "", warnings_digest: str | None = None
              ) -> dict[str, Any]:
         """Save the new ``body`` of ``page_id``, or restore its save ``restores`` (see the
         module docstring); returns the accept's answer (``FixStore.accept``) with ``save``
         (the save's id) and what the check found: ``leaving`` (the claims the save takes off
         the page), ``returning`` (those a restore brings back), ``warnings`` and
-        ``stopped``."""
+        ``stopped``. ``warnings_digest``: ``OwnerEdit.warnings_digest`` of the warnings the
+        screen showed (``None``: it showed none)."""
+        wiki = self.files.load()
+        self._check(wiki, wiki.fixes, page_id, digest)
+        check = edit_check(wiki, self.files.runner(wiki, wiki.corpus)[1].get(page_id), page_id)
+        found = checked_edit(check, body, restores)
+        if found.refused:
+            raise FixRefused(" ".join(found.refused))
+        if (warnings_digest or NO_WARNINGS) != found.warnings_digest:
+            raise FixRefused("The warnings of this change are not the ones the screen showed: "
+                             "look at them again before you save.")
         with file_locks(*self.locked):
             wiki = self.files.load()
             payload = read_fixes(self.path)
             self._check(wiki, payload, page_id, digest)
             decision = EditorDecision(self.files, wiki, page_id)
-            check = EditCheck(decision.parts, decision.job.context, wiki.corpus.plan, payload)
-            found = checked_edit(check, body, restores)
-            if found.refused:
-                raise FixRefused(" ".join(found.refused))
-            if found.warnings and not warnings_seen:
-                raise FixRefused("The change has warnings the screen did not show: look at "
-                                 "them before you save.")
+            now = EditCheck(decision.parts, decision.job.context, wiki.corpus.plan, payload)
+            if now.basis != check.basis:
+                raise FixRefused(f"The page {page_id}, its claims or its proposals changed "
+                                 "while it was saved: look at it again.")
             save = add_save(payload, page_id, found.record(note.strip(), restores))
             answer = self._accepted(wiki, payload, page_id, [save], decision)
             if not answer["accepted"]:

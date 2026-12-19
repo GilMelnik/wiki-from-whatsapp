@@ -1,10 +1,11 @@
 """The differences between two page bodies as the fewest replacements ``{old, new}`` (task
 127b: the record of an owner's edit, "a copy of just the differences").
 
-``replacements(before, after)`` compares the bodies unit by unit (``_UNIT``: a reference mark
-``[^…]`` and a wiki link ``[[…]]`` are each one unit, then words, runs of white space and single
-other characters, so no replacement cuts a mark or a link in two) and gives one replacement per
-changed run, grown by whole units of the unchanged text around it until
+``replacements(before, after)`` compares the bodies line by line, then unit by unit inside the
+lines that differ (``_UNIT``: a reference mark ``[^…]`` and a wiki link ``[[…]]`` are each one
+unit, then words, runs of white space and single other characters, so no replacement cuts a mark
+or a link in two; comparing lines first keeps a long page with a few changes fast), and gives one
+replacement per changed run, grown by whole units of the unchanged text around it until
 
 - its ``old`` is not empty and stands exactly once in ``before`` (``edits.find_once``: the rule
   every ``{old, new}`` edit of a page keeps, so the list applies as a fix's edits apply:
@@ -98,10 +99,46 @@ class _Bodies:
         return run
 
 
+def _chunks(units: Sequence[str]) -> list[tuple[int, int]]:
+    """Where each chunk of ``units`` starts and ends: a chunk ends with a unit that holds a line
+    break (a line, with the blank lines after it)."""
+    found, start = [], 0
+    for index, unit in enumerate(units):
+        if "\n" in unit:
+            found.append((start, index + 1))
+            start = index + 1
+    if start < len(units):
+        found.append((start, len(units)))
+    return found
+
+
+def _edge(chunks: Sequence[tuple[int, int]], index: int, size: int) -> int:
+    """Where the chunk ``index`` starts (the end of the units past the last chunk)."""
+    return chunks[index][0] if index < len(chunks) else size
+
+
 def _changed_runs(bodies: _Bodies) -> list[_Run]:
-    matcher = SequenceMatcher(None, bodies.olds, bodies.news, autojunk=False)
-    return [_Run(first, last, start, end)
-            for tag, first, last, start, end in matcher.get_opcodes() if tag != "equal"]
+    """The changed runs of units: the chunks (lines) are compared first, then the units of each
+    stretch of chunks that differ, so the comparison stays small on a long page with a few
+    changes."""
+    olds, news = bodies.olds, bodies.news
+    old_chunks, new_chunks = _chunks(olds), _chunks(news)
+    lines = SequenceMatcher(None, [tuple(olds[start:end]) for start, end in old_chunks],
+                            [tuple(news[start:end]) for start, end in new_chunks],
+                            autojunk=False)
+    runs = []
+    for tag, first, last, start, end in lines.get_opcodes():
+        if tag == "equal":
+            continue
+        old_from = _edge(old_chunks, first, len(olds))
+        old_to = _edge(old_chunks, last, len(olds))
+        new_from = _edge(new_chunks, start, len(news))
+        new_to = _edge(new_chunks, end, len(news))
+        units = SequenceMatcher(None, olds[old_from:old_to], news[new_from:new_to],
+                                autojunk=False)
+        runs += [_Run(old_from + one, old_from + two, new_from + three, new_from + four)
+                 for kind, one, two, three, four in units.get_opcodes() if kind != "equal"]
+    return runs
 
 
 def _key(run: _Run) -> tuple[int, int, int, int]:

@@ -11,9 +11,9 @@ text. How it works, in plain words:
   is DUE when step 10 has never read it, or when at least ``refine.resend_new_share`` of its
   sentences are ones it has not read: the step's record (``REFINE_RECORD``) keeps the
   fingerprints of the sentences of each page as it was sent, and the sentences an accepted
-  refined section wrote count as read (``read``), as do the sentences the owner typed or changed
-  in the review site's Editor (the page's saves in the fixes file, task 127b: the owner's text
-  is final). A page whose fixes wait for the owner (step 8
+  refined section wrote count as read (``read``), as do the sentences the owner typed in the
+  review site's Editor (the page's saves in the fixes file, task 127b: the owner's text is
+  final); a sentence whose marks alone a save changed keeps the state it had. A page whose fixes wait for the owner (step 8
   or 9) is not sent, nor one step 8 or step 9 has work on (it is not kept as it is): both are
   logged and counted. ``--only PAGE [PAGE…]`` sends exactly those pages when they have text,
   due or not.
@@ -145,8 +145,14 @@ def made(fixes: Mapping[str, Any], page_id: str, known: Mapping[str, Any]) -> se
 def read(fixes: Mapping[str, Any], page_id: str, known: Mapping[str, Any]) -> frozenset[str]:
     """The sentences of the page that have been through tightening: those step 10 read when it
     last sent the page, and those its accepted refined sections and the owner's saves wrote
-    (``made``; ``known``: the page's entry of the record)."""
-    return frozenset(known["read"]) | made(fixes, page_id, known)
+    (``made``; ``known``: the page's entry of the record); a sentence a save only took a mark
+    out of or put one back in (the save's ``marked``: its fingerprints before and after) keeps
+    the state it had."""
+    found = set(known["read"]) | made(fixes, page_id, known)
+    for save in side_proposals(fixes, page_id, EDITOR):
+        if save["status"] == ACCEPTED:
+            found |= {now for was, now in save["marked"] if was in found}
+    return frozenset(found)
 
 
 class RefinePass:

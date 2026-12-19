@@ -47,7 +47,8 @@ def test_a_typed_sentence_is_saved_with_its_record_and_the_backups(owner: Owner)
     [save] = fixes["pages"]["clinics"]["editor"]["saves"]
     assert fixes["pages"]["clinics"]["asks"] == [] and fixes["pages"]["clinics"]["fixes"] == []
     assert save["kind"] == "edit" and save["note"] == "a shorter opening"
-    assert save["edits"] == [{"old": "פתיח ", "new": "פתיח קצר "}]
+    assert save["edits"] == [{"old": "פתיח ", "new": "פתיח קצר ",
+                              "passage": f"פתיח קצר על מרפאות.[^{IDS[2]}]"}]
     assert save["claims"] == [] and save["warnings"] == [] and save["restores"] is None
     assert save["status"] == "accepted" and save["decided_at"] and len(save["sentences"]) == 1
     [accept] = fixes["accepts"]
@@ -82,7 +83,7 @@ def test_a_warning_does_not_stop_a_save_the_owner_saw(owner: Owner) -> None:
     assert warning["where"] == [["תורים"]]
     files = owner.files_now()
     with pytest.raises(FixRefused, match="warnings"):
-        owner.save("clinics", body, warnings_seen=False)
+        owner.save("clinics", body, warnings_digest=None)
     assert owner.files_now() == files
     answer = owner.save("clinics", body)
     assert answer["warnings"] == [warning]
@@ -103,7 +104,8 @@ def test_a_deleted_last_mark_leaves_the_claim_out_by_the_owners_decision(owner: 
     answer = owner.save("clinics", body)
     [leaving] = answer["leaving"]
     assert leaving == {"claim": IDS[10], "role": "main", "mark": GONE,
-                       "from": {"point": {"kind": "fact", "statement": f"נקודה {IDS[10]}"}},
+                       "from": {"point": {"kind": "fact", "statement": f"נקודה {IDS[10]}"},
+                                "position": [2, 0]},
                        "to": {"left_out": EDITOR_REASON}}
     page = owner.page("clinics")
     assert {"claim": IDS[10], "reason": EDITOR_REASON} in page["left_out"]

@@ -25,8 +25,8 @@ from page_engine.fixes.fixes_file import (
     write_fixes,
 )
 from page_engine.fixes.owner_edit import EditCheck
-from page_engine.runs.editor_store import EditorStore, edit_check
-from page_engine.runs.fix_store import page_digest
+from page_engine.runs.editor_store import EditorStore, checked_edit, edit_check
+from page_engine.runs.fix_store import FixRefused, page_digest
 from review_tool.artifacts import ArtifactGraph, ArtifactNode
 from review_tool.events import EventBus
 from review_tool.jobs import JOB_SETTINGS, JobRunner
@@ -39,11 +39,29 @@ from tests.fixes_support import MOVE, SHORTER, edit_fix, step_9_moves
 from tests.pages_fixtures import IDS, FakeProofreader
 from tests.review_tool_support import BASE_URL, build_app, new_bus
 from tests.section_fixtures import SectionWorkspace
-from utils.json_io import read_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.paths import resolve
 
 TOR = f"משפט על תורים.[^{IDS[10]}]"
 CHECKS = f"משפט על בדיקות.[^{IDS[6]}]"
+_WORDS = "מילה אחת שתיים שלוש ארבע חמש שש שבע שמונה תשע עשר".split()
+
+
+def long_body(sections: int = 12) -> str:
+    """A made-up body of clinics of about 3,500 words (with 12 sections): sections of six
+    paragraphs of four sentences, each sentence numbered ("משפט 17 …") and citing one of the
+    page's claims."""
+    parts, number = [f"פתיח על מרפאות.[^{IDS[2]}]"], 0
+    for section in range(sections):
+        parts.append(f"## חלק {section}")
+        for _ in range(6):
+            told = []
+            for _ in range(4):
+                number += 1
+                words = " ".join(_WORDS[(number + at) % len(_WORDS)] for at in range(10))
+                told.append(f"משפט {number} {words}.[^{IDS[(2, 6, 10)[number % 3]]}]")
+            parts.append(" ".join(told))
+    return "\n\n".join(parts) + "\n"
 
 
 class Owner:
@@ -72,9 +90,15 @@ class Owner:
         return page_digest(self.page(page_id), self.saves(page_id))
 
     def save(self, page_id: str, body: str | None = None, **kwargs: Any) -> dict[str, Any]:
-        """Save ``body`` (or ``restores``) on the page as it is now, the warnings seen."""
-        return self.store.save(page_id, self.digest(page_id), body=body,
-                               **{"warnings_seen": True, **kwargs})
+        """Save ``body`` (or ``restores``) on the page as it is now, its warnings seen (the
+        digest of those a check of it gives now, unless ``warnings_digest`` is given)."""
+        if "warnings_digest" not in kwargs:
+            try:
+                kwargs["warnings_digest"] = checked_edit(
+                    self.check(page_id), body, kwargs.get("restores")).warnings_digest
+            except FixRefused:
+                pass
+        return self.store.save(page_id, self.digest(page_id), body=body, **kwargs)
 
     def replaced(self, page_id: str, old: str, new: str) -> str:
         """The page's body with ``old`` (found once) made ``new``."""
@@ -107,6 +131,13 @@ class Owner:
                     [{"old": "משפט על תורים", "new": "משפט על התורים", "kind": "grammar",
                       "why": "reads better", "warning": None, "sentences": []}])
         write_fixes(self.ws.fixes_path, payload)
+
+    def set_page(self, page_id: str, **fields: Any) -> None:
+        """Store ``fields`` of the page (its body, points, left-out list) in the edited copy, as
+        a hand edit of the file would."""
+        payload = read_json_file(resolve(self.ws.artifact))
+        payload["pages"][page_id].update(fields)
+        write_json_file(payload, self.ws.artifact.edited)
 
     def files_now(self) -> dict[str, bytes | None]:
         paths = (self.ws.artifact.original, self.ws.artifact.edited, self.ws.fixes_path)

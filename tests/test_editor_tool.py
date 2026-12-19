@@ -62,7 +62,8 @@ def test_the_check_draws_the_change_and_stores_nothing(setup: EditorSetup) -> No
     answer = setup.post("/check", {"page_id": "clinics", "body": body,
                                    "digest": page["digest"]})
     assert setup.files_now() == files
-    assert answer["refused"] == [] and answer["warnings"] == [] and answer["sentences"] == 1
+    # a sentence that only lost its mark is not typed
+    assert answer["refused"] == [] and answer["warnings"] == [] and answer["sentences"] == 0
     [passage] = answer["passages"]
     changed = "".join(part["text"] for part in passage["parts"] if part["kind"] == "changed")
     assert f"{OPEN}{REMOVED}" in changed and passage["where"] == ["תורים"]
@@ -76,12 +77,13 @@ def test_the_check_draws_the_change_and_stores_nothing(setup: EditorSetup) -> No
 def test_a_save_with_warnings_waits_for_the_owner_to_see_them(setup: EditorSetup) -> None:
     page = setup.get("/page", page_id="clinics")
     body = setup.replaced("clinics", CHECKS, "משפט על בדיקות.")
-    [warning] = setup.post("/check", {"page_id": "clinics", "body": body})["warnings"]
+    check = setup.post("/check", {"page_id": "clinics", "body": body})
+    [warning] = check["warnings"]
     assert "must stay cited" in warning["text"]
     refused = save(setup, page, 409, body=body)
     assert "warnings" in refused["detail"]
     answer = save(setup, page, body=body, note="the dispute is told elsewhere",
-                  warnings_seen=True)
+                  warnings_digest=check["warnings_digest"])
     assert answer["result"]["save"] == "clinics:E1" and answer["result"]["warnings"] == [warning]
     assert answer["list"]["pages"][2]["saves"] == 1
     assert answer["list"]["last_accept"]["fixes"] == ["clinics:E1"]
