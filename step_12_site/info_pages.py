@@ -161,9 +161,12 @@ class OwnPages:
     def _models(where: str, paths: str) -> str:
         """The line of a step's models (see the module docstring)."""
         try:
-            models = list(dict.fromkeys(f"`{config_value(path)}`" for path in paths.split(",")))
+            values = [config_value(path) for path in paths.split(",")]
         except KeyError as exc:
             raise ValueError(f"{where}: {{{MODELS}:{paths}}}: {exc.args[0]}") from exc
+        if not all(isinstance(value, str) for value in values):
+            raise ValueError(f"{where}: {{{MODELS}:{paths}}}: a path names no model (its value is no text)")
+        models = list(dict.fromkeys(f"`{value}`" for value in values))
         label = ABOUT_CONFIG["models_label" if len(models) > 1 else "model_label"]
         return f"{label} {', '.join(models)}"
 

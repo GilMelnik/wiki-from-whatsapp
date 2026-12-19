@@ -14,8 +14,8 @@ import pytest
 
 from step_12_site import repo_edits
 from step_12_site.info_pages import ABOUT_FILE, HOME_FILE, SOURCES, TERMS_FILE
-from step_12_site.repo_own import own_text
-from step_12_site.repo_take import IN_STORE, LEFT_OUT, NOT_PLACED, TAKEN, WOULD_TAKE
+from step_12_site.repo_own import IN_SOURCE, own_text
+from step_12_site.repo_take import LEFT_OUT, NOT_PLACED, TAKEN, WOULD_TAKE
 from tests.editor_support import Owner
 from tests.repo_edits_support import PIPELINE, PUBLISHED, Repository, clock, page_of
 from utils.config import section
@@ -73,13 +73,13 @@ def test_an_edit_of_the_about_text_is_taken_into_the_source_and_built(repo: Repo
     repo.build()
     assert _text(repo, ABOUT_FILE) == _text(repo, ABOUT_FILE, PUBLISHED)  # step 12 writes THEIRS' text
     assert WHO_EDITED in (repo.root / "docs" / AGENT["dir"] / "about" / AGENT["twin_file"]).read_text(encoding="utf-8")
-    assert _own(repo.take_published(), ABOUT_FILE)["status"] == IN_STORE  # a second run: already in
+    assert _own(repo.take_published(), ABOUT_FILE)["status"] == IN_SOURCE  # a second run: already in
     repo.commit("step 12")
     assert _check(repo) is True
     repo.publish()
     after = repo.take_published(apply=True)
     assert after["base"] == repo.base and after["problems"] == 0  # the index did not change: BASE stays
-    assert _own(after, ABOUT_FILE)["status"] == IN_STORE and _own(after, ABOUT_FILE)["save"] is None
+    assert _own(after, ABOUT_FILE)["status"] == IN_SOURCE and _own(after, ABOUT_FILE)["save"] is None
     assert _source(repo, ABOUT_FILE).read_text(encoding="utf-8").count(WHO_EDITED) == 1
 
 
@@ -146,6 +146,20 @@ def test_a_title_edited_goes_into_the_source_s_front_matter(repo: Repository) ->
     repo.build()
     assert f"\n{TITLE_EDITED}\n" in repo.docs("about")
     assert f"[{TITLE_EDITED.removeprefix('title: ')}]" in (repo.root / "docs" / AGENT["llms_file"]).read_text(encoding="utf-8")
+
+
+def test_a_deleted_title_and_the_home_page_s_front_matter_are_said_where_to_change_them(
+        repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
+    with repo.on_main():
+        repo.edit("about", f"{TITLE}\n", "", front_matter=True)
+        repo.edit("index", "description: ", "description: תיאור אחר ", front_matter=True)
+        repo.commit("the owner deletes a title and changes the home page's description")
+    with caplog.at_level(logging.WARNING):
+        result = repo.take_published(apply=True)
+    assert _own(result, ABOUT_FILE)["undone"] == [f"the title was deleted: the next publish puts «{TITLE[7:]}» back"]
+    assert _own(result, HOME_FILE)["front_matter"] == ["description"] and result["problems"] == 2
+    assert "site.mkdocs.site_name and site_description in config.json" in caplog.text
+    assert _source(repo, ABOUT_FILE).read_text(encoding="utf-8").startswith(f"---\n{TITLE}\n---\n")
 
 
 def test_both_sides_changing_different_sentences_both_stand(repo: Repository) -> None:

@@ -42,7 +42,8 @@ it saves (an own page: writes its source in the working tree), checks that a ste
 data now writes each page taken in with the text it took in and THEIRS' anchors (naming any page
 where that does not hold), and records what it read and how it ended in
 ``site.repo_edits.record_file`` (step 12's data folder; ``own``: per own page, the BASE and the
-commit of THEIRS of its latest whole take-in, carried over while BASE is the same). ``--check-publish``,
+commit of THEIRS of its latest take-in and the differences it did not keep, carried over while
+BASE is the same, ``repo_own.own_record``). ``--check-publish``,
 read only, right before the publish: whether the published ref is NOW still the commit that run
 took in, the run ended with no problem, the own pages' sources in the working tree are what
 ``HEAD`` holds (the take-in committed), and ``docs/`` at ``HEAD`` holds each page the run
@@ -73,7 +74,7 @@ from step_12_site.info_pages import SOURCES, OwnSources
 from step_12_site.link_check import WEB_LINKS_PATH, LinkChecks
 from step_12_site.process_numbers import MissingNumber, PipelineFiles
 from step_12_site.repo_git import Git, RepoError
-from step_12_site.repo_own import OWN_FILES, OwnTake, compared_text
+from step_12_site.repo_own import IN_SOURCE, OWN_FILES, OwnTake, compared_text, own_record
 from step_12_site.repo_report import accept_code, digest, log_outcome, problems_of
 from step_12_site.repo_take import (
     FAILED,
@@ -213,7 +214,8 @@ class RepoEdits:
 
     def sources_changed(self, base: str, theirs: str) -> list[str]:
         """The own pages' sources that the published branch changed itself (by the rule of
-        ``_others``): the next publish writes them over."""
+        ``_others``): the next publish writes them over (the routine's publish makes
+        ``step_12_site/pages`` the pipeline's branch's, as it does ``docs/``)."""
         return [path for path in SOURCES.values()
                 if self.git.differ(base, theirs, path) and not self._pipelines(path, base, theirs)]
 
@@ -335,7 +337,8 @@ def _taken_in(edits: RepoEdits, since: str, commit: str, apply: bool, taken: Map
                        "the plan): make the change there")
     sources = edits.sources_changed(since, commit)
     for path in sources:
-        logger.warning(f"{path} changed on the published branch itself: not taken in, the next publish writes it over: "
+        logger.warning(f"{path} changed on the published branch itself: not taken in, the next publish (the routine's step 4) "
+                       "writes it over: "
                        f"make the change in the page under {edits.docs}/, or on the pipeline's branch")
     others = [*others, *sources]
     taken = [outcome for outcome in outcomes if outcome.status == TAKEN]
@@ -360,18 +363,7 @@ def _built(pages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     with: the store's text after the run, which the docs file must hold at ``HEAD`` before the
     publish."""
     return {page["page_id"]: digest(page["expected"]) for page in pages
-            if page["status"] in (TAKEN, IN_STORE, UP_TO_DATE, LEFT_OUT) and page["expected"]}
-
-
-def _own_record(taken: Mapping[str, Any], since: str | None, commit: str, pages: Sequence[Mapping[str, Any]]
-                ) -> dict[str, Any]:
-    """Per own page, the BASE and the commit of THEIRS of its latest take-in: those of the earlier
-    record while BASE is the same (all of them when the run found no BASE), and this run's whole
-    take-ins. A take-in that left part of the edit undone is not recorded: the next run starts
-    where this one did, so that part is said again."""
-    kept = {page_id: entry for page_id, entry in taken.items() if since is None or entry["base"] == since}
-    return {**kept, **{page["page_id"]: {"base": since, "commit": commit} for page in pages
-                       if page["source"] and page["save"] and not page["undone"]}}
+            if page["status"] in (TAKEN, IN_STORE, IN_SOURCE, UP_TO_DATE, LEFT_OUT) and page["expected"]}
 
 
 def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
@@ -416,7 +408,7 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
         write_json_file({"published_ref": ref, "theirs": commit, "base": since, "at": utc_now_z(),
                          "stopped": result["stopped"], "pages": result["counted"], "problems": result["problems"],
                          "accept": result["accept"], "built": _built(result["pages"]),
-                         "own": _own_record(taken, since, commit, result["pages"])}, record_path)
+                         "own": own_record(taken, since, commit, result["pages"])}, record_path)
     return result
 
 

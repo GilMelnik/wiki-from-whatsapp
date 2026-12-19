@@ -151,7 +151,7 @@ def read_page(docs_file: str, text: str) -> DocPage:
     front_matter, body = parse_page(text)
     lines = tuple(body.split("\n"))
     found = list(_scan(lines))
-    return DocPage(docs_file.removesuffix(".md"), str(front_matter["title"]), text[: len(text) - len(body)],
+    return DocPage(docs_file.removesuffix(".md"), str(front_matter.get("title", "")), text[: len(text) - len(body)],
                    lines, tuple(spot for spot, _ in found), tuple(heading for _, heading in found))
 
 

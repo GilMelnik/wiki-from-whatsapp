@@ -164,8 +164,9 @@ def changed_keys(before: Mapping[str, Any], theirs: Mapping[str, Any], built: Ma
 @dataclass
 class Outcome:
     """What became of one page; ``expected``: the page's text once taken in. For one of the
-    site's own pages (``step_12_site.repo_own``), ``source``: its source file, and ``undone``:
-    each part of the owner's edit that is not taken in, said in a line (each a problem)."""
+    site's own pages (``step_12_site.repo_own``), ``source``: its source file, ``undone``: each
+    part of the owner's edit that is not taken in, said in a line (each a problem), and
+    ``unkept``: those parts that are differences, for the record."""
 
     page_id: str
     status: str
@@ -181,6 +182,7 @@ class Outcome:
     lost_anchors: list[str] = field(default_factory=list)
     source: str = ""
     undone: list[str] = field(default_factory=list)
+    unkept: list[dict[str, Any]] = field(default_factory=list)
 
     def as_json(self) -> dict[str, Any]:
         return dict(self.__dict__)

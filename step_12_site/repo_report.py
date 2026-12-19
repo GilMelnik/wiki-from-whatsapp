@@ -38,9 +38,10 @@ def log_outcome(outcome: Outcome) -> None:
     lines += [f"  warning: {warning}" for warning in outcome.warnings]
     lines += [f"  the claim {claim} leaves the page (its last mark is deleted)" for claim in outcome.leaving]
     if outcome.front_matter:
+        where = ("site.mkdocs.site_name and site_description in config.json (the home page's title and description; "
+                 "the other keys are step 12's own)" if outcome.source else "the plan (the Plan tool)")
         lines.append(f"  the front matter changed ({', '.join(outcome.front_matter)}) and is not taken in: make the "
-                     "change in the plan (the Plan tool), or the next publish puts the line back on the published "
-                     "branch")
+                     f"change in {where}, or the next publish puts the line back on the published branch")
     lines += [f"  the owner's anchor is kept: {anchor}" for anchor in outcome.anchors]
     lines += [f"  the owner's anchor is not kept: {anchor} (the page's text has no such heading after the take-in, "
               "or the heading's text holds a link, which the anchors cannot follow): a link to it breaks at the "
