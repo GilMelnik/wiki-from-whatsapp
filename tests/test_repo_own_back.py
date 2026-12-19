@@ -148,13 +148,15 @@ def test_the_source_changed_again_after_an_index_less_publish_is_no_conflict(rep
     assert "בין השלבים יש כלים לבדיקה" in _source(repo) and WHO_EDITED in _source(repo)
 
 
-def test_a_heading_put_into_the_home_page_s_opening_is_refused_whole(repo: Repository) -> None:
+def test_a_heading_put_into_the_home_page_s_opening_is_refused_whole(repo: Repository,
+                                                                     caplog: pytest.LogCaptureFixture) -> None:
     before = _source(repo, HOME_FILE)
     repo.owner_commit("a heading in the opening", ("index", HOME_ASK, f"{HOME_ASK}\n\n## הערה\n\nטקסט חדש של הבעלים."))
     result = repo.take_published(apply=True)
     home = page_of(result, "index")
     assert home["status"] == NOT_PLACED and "heading" in home["reasons"][0] and result["problems"] >= 1
     assert _source(repo, HOME_FILE) == before
+    assert "the plan's tree" in caplog.text and "unless it is made in" not in caplog.text
 
 
 def _a_then_b(repo: Repository) -> None:

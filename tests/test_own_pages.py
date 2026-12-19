@@ -92,7 +92,8 @@ def test_the_sources_carry_their_placeholders_and_no_filled_value() -> None:
 
 
 @pytest.mark.parametrize("placeholder", ["{mesages}", "{models}", "{first:x}", "{models:no.such.model}",
-                                         "{models:llm_client.stages}", "{models:site.about.small_percent_below}"])
+                                         "{models:llm_client.stages}", "{models:site.about.small_percent_below}",
+                                         "{models:}", "{models: x}"])
 def test_an_unknown_placeholder_stops_the_build_naming_the_file(tmp_path: Path, placeholder: str) -> None:
     own = _sources(tmp_path / "repo")
     path = own.path(ABOUT_FILE)

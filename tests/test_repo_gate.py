@@ -13,7 +13,7 @@ import pytest
 from step_12_site import repo_edits
 from step_12_site.repo_take import GONE, IN_STORE, TAKEN, UP_TO_DATE
 from tests.editor_support import Owner
-from tests.repo_edits_support import OPENING, PIPELINE, PUBLISHED, Repository, clock, page_of
+from tests.repo_edits_support import OPENING, PIPELINE, PUBLISHED, PUBLISHED_PATHS, Repository, clock, page_of
 from utils.json_io import read_json_file, write_json_file
 from utils.paths import resolve
 
@@ -41,7 +41,7 @@ def _raw_publish(repo: Repository) -> None:
     with repo.on_main():
         repo.git("merge", "-q", "--no-ff", "--no-commit", PIPELINE, check=False)
         repo.git("rm", "-r", "-q", "-f", "--ignore-unmatch", "docs", "mkdocs.yml")
-        repo.git("checkout", PIPELINE, "--", "docs", "mkdocs.yml")
+        repo.git("checkout", PIPELINE, "--", *PUBLISHED_PATHS)
         repo.commit("publish")
 
 

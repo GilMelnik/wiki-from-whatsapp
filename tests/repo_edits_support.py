@@ -36,6 +36,8 @@ from utils.config import PROJECT_ROOT, section
 NOTE = section("site")["repo_edits"]["note"]
 OPENING = "פתיח על מרפאות."
 PIPELINE, PUBLISHED = "v2", "main"
+# What the routine's publish makes exactly the pipeline's branch's.
+PUBLISHED_PATHS = ("docs", "mkdocs.yml", "step_12_site/pages")
 
 
 class Repository:
@@ -132,9 +134,9 @@ class Repository:
             self.git("merge", "-q", "--squash" if squash else "--no-ff", *([] if squash else ["--no-commit"]),
                      PIPELINE, check=False)
             self.git("rm", "-r", "-q", "-f", "--ignore-unmatch", "docs", "mkdocs.yml")
-            self.git("checkout", PIPELINE, "--", "docs", "mkdocs.yml")
+            self.git("checkout", PIPELINE, "--", *PUBLISHED_PATHS)
             published = self.commit("publish")
-            assert self.git("diff", "--name-only", PIPELINE, PUBLISHED, "--", "docs", "mkdocs.yml") == ""
+            assert self.git("diff", "--name-only", PIPELINE, PUBLISHED, "--", *PUBLISHED_PATHS) == ""
             return published
 
 

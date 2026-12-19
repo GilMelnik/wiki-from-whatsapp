@@ -9,6 +9,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from step_12_site.repo_own import HEADING_IN_OPENING
 from step_12_site.repo_take import FAILED, GONE, LEFT_OUT, PROBLEMS, Outcome
 
 logger = logging.getLogger("step_12_site.repo_edits")
@@ -32,7 +33,7 @@ def log_outcome(outcome: Outcome) -> None:
                                                                  ": a page is removed or renamed in the plan"))
     elif outcome.status == LEFT_OUT:
         lines.append(f"  the next publish puts the {'source' if outcome.source else 'store'}'s text on the site")
-    elif outcome.status in NOT_TAKEN and outcome.save is None:
+    elif outcome.status in NOT_TAKEN and outcome.save is None and HEADING_IN_OPENING not in outcome.reasons:
         lines.append(f"  the next publish takes this edit off the site unless it is made in {where} first")
     lines += [f"  {undone}; the next publish undoes it on the site" for undone in outcome.undone]
     lines += [f"  warning: {warning}" for warning in outcome.warnings]

@@ -26,7 +26,8 @@ and ``_`` that starts with a letter, and an argument without spaces or braces:
 - ``{contact_email}``: ``site.contact_email``; ``{updated}``: ``site.accessibility.updated``.
 
 Other braces are text (``{#anchor}``, ``{dir=ltr}``, ``{.class}``) and are left as they are. A
-name of the placeholder form that nothing fills stops the build with a ``ValueError`` naming the
+name of the placeholder form that nothing fills, or a brace group that opens like the models'
+placeholder and is none (``{models:}``), stops the build with a ``ValueError`` naming the
 source file and the placeholder: a mistyped placeholder never reaches the site.
 
 The about page from what exists so far, for a look before the pipeline has run to the end (a
@@ -67,6 +68,8 @@ SOURCES = {HOME_FILE: SITE_CONFIG["home_source"], ABOUT_FILE: ABOUT_CONFIG["sour
            TERMS_FILE: TERMS_CONFIG["source"], STATEMENT_FILE: STATEMENT_CONFIG["source"]}
 PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)(?::([^{}\s]+))?\}")
 MODELS = "models"
+# A brace group that opens like the models' placeholder ({models:}, {models: x}): it must be one.
+MODELS_GROUP = re.compile(r"\{models\b[^{}]*\}")
 
 
 def config_value(path: str) -> Any:
@@ -140,6 +143,9 @@ class OwnPages:
 
     def _filled(self, where: str, block: str) -> str | None:
         """``block`` with its placeholders filled; ``None`` when one of its numbers is not shown."""
+        for group in MODELS_GROUP.finditer(block):
+            if not PLACEHOLDER.fullmatch(group.group(0)):
+                raise ValueError(f"{where}: {group.group(0)} is no placeholder: write {{{MODELS}:PATH,PATH}}")
         values = [self._value(where, match) for match in PLACEHOLDER.finditer(block)]
         if None in values:
             return None

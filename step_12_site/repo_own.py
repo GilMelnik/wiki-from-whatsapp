@@ -93,6 +93,9 @@ from step_12_site.repo_take import (
 OWN_FILES = (HOME_FILE, *INFO_FILES)
 TITLE = "title"
 IN_SOURCE = "already in the source"
+HEADING_IN_OPENING = ("A heading was put into the home page's opening, which holds none: everything from the first "
+                      "heading on is the plan's tree. Nothing of this edit is taken in: take the heading out, or make "
+                      "the change in the plan.")
 WHY_NOT_KEPT = ("it touches what the build fills in (a counted number, a model's name, a month, the contact "
                 "address) or text that stands more than once in the source")
 Difference = dict[str, Any]
@@ -241,9 +244,7 @@ class OwnTake:
 
         if docs_file == HOME_FILE and _heading_in_opening(theirs, start):
             standing = []
-            return outcome(NOT_PLACED, ["A heading was put into the home page's opening, which holds none: everything "
-                                        "from the first heading on is the plan's tree. Nothing of this edit is taken "
-                                        "in: take the heading out, or make the change in the plan."])
+            return outcome(NOT_PLACED, [HEADING_IN_OPENING])
         if merged.text is None:
             return outcome(NOT_PLACED, ["The owner and the source changed the same words differently: " + "; ".join(
                 f"the source gives «{mine.strip()}», the published branch «{their.strip()}»"
