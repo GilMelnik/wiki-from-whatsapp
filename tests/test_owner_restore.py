@@ -9,7 +9,8 @@ as they were. Synthetic pages (``tests.editor_support``); no model."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from page_engine.fixes.fixes_file import read_fixes
 from page_engine.fixes.owner_claims import BACK, GONE
 from page_engine.fixes.owner_edit import EditCheck
 from page_engine.model.points import REASONS, account
+from page_engine.runs import editor_store
 from page_engine.runs.fix_store import FixRefused
 from step_10_refine.run import read
 from step_10_refine.run import run as refine
@@ -26,6 +28,7 @@ from tests.editor_support import CHECKS, TOR, Owner, long_body
 from tests.fixes_support import place_claim
 from tests.pages_fixtures import IDS
 from tests.refine_support import FakeRefiner
+from utils.file_lock import file_locks
 from utils.json_io import read_json_file
 from utils.reconcile import fingerprint
 
@@ -203,3 +206,21 @@ def test_step_10_reads_a_sentence_whose_mark_alone_went_as_it_read_it_before(
     seen = read(read_fixes(owner.ws.fixes_path), "clinics", known)
     assert fingerprint("משפט על בדיקות.") in seen  # read before, it stays read
     assert fingerprint("משפט על תורים בעיר.") not in seen  # never read, it stays unread
+
+
+def test_a_check_made_before_the_locks_holds_only_when_all_it_read_is_the_same_under_them(
+        owner: Owner, monkeypatch: pytest.MonkeyPatch) -> None:
+    body = owner.replaced("clinics", f"מרפאות.[^{IDS[2]}]", "מרפאות.")
+
+    @contextmanager
+    def changed_first(*paths: Path) -> Iterator[None]:
+        claims = owner.ws.claims()  # the claims change while the save waits for the locks
+        claims[2]["contradicts"], claims[7]["contradicts"] = [IDS[7]], [IDS[2]]
+        owner.ws.write_claims(claims)
+        with file_locks(*paths):
+            yield
+
+    monkeypatch.setattr(editor_store, "file_locks", changed_first)
+    with pytest.raises(FixRefused, match="changed while it was saved"):
+        owner.save("clinics", body)
+    assert owner.saves("clinics") == []
