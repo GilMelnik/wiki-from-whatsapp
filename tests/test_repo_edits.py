@@ -8,6 +8,7 @@ the check after ``--apply``. No model, no network."""
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,10 +16,26 @@ from typing import Any
 
 import pytest
 
+from page_engine.fixes.fixes_file import read_fixes
 from page_engine.model.points import EDITOR_REASON
+from step_6_plan import operations
 from step_12_site.agent_hook import split_page
 from step_12_site.heading_anchors import load_records
-from step_12_site.repo_edits import NOT_PLACED, NOTHING, REFUSED, TAKEN, WOULD_TAKE, BuildFiles, Git, RepoEdits, run
+from step_12_site.repo_edits import (
+    ALREADY_TAKEN,
+    FAILED,
+    GONE,
+    IN_STORE,
+    NOT_PLACED,
+    NOTHING,
+    REFUSED,
+    TAKEN,
+    WOULD_TAKE,
+    BuildFiles,
+    RepoEdits,
+    run,
+)
+from step_12_site.repo_git import Git
 from step_12_site.run import run as build
 from tests.editor_support import Owner
 from tests.pages_fixtures import IDS
@@ -317,3 +334,126 @@ def test_a_retired_anchor_is_not_given_to_another_heading(repo: Repository) -> N
     page = _page(repo.take(repo.commit("an old anchor again"), apply=True), "clinics")
     assert page["status"] == REFUSED and old in page["reasons"][0] and "«שעות»" in page["reasons"][0]
     assert repo.owner.files_now() == files
+
+
+def _saves(repo: Repository) -> list[dict[str, Any]]:
+    return repo.owner.saves("clinics")
+
+
+def test_an_edit_is_never_taken_in_twice_and_a_later_commit_gives_only_its_own_differences(repo: Repository) -> None:
+    repo.edit("clinics", OPENING, "פתיח על כל מרפאות.")
+    first = repo.commit("all the clinics")
+    assert _page(repo.take(first, apply=True), "clinics")["status"] == TAKEN
+    files = repo.owner.files_now()
+    for apply in (False, True):  # a dry run after an apply says what the apply does: nothing
+        page = _page(repo.take(first, apply=apply), "clinics")
+        assert page["status"] == ALREADY_TAKEN and page["start"] == first and page["edits"] == []
+        assert repo.owner.files_now() == files
+    assert len(_saves(repo)) == 1 and "פתיח על כל מרפאות." in repo.owner.body("clinics")
+    repo.edit("clinics", "משפט על תורים.", "משפט קצר על תורים.")
+    second = repo.commit("a shorter sentence")
+    page = _page(repo.take(second, apply=True), "clinics")
+    assert page["status"] == TAKEN and page["start"] == first
+    assert page["edits"] == [{"old": "משפט על תורים", "new": "משפט קצר על תורים"}] and len(_saves(repo)) == 2
+    assert _saves(repo)[1]["repository"] == {"base": first, "commit": second}
+    body = repo.owner.body("clinics")
+    assert body.count("כל") == 1 and "משפט קצר על תורים." in body
+    assert _page(repo.take(second, apply=True), "clinics")["status"] == ALREADY_TAKEN
+
+
+def test_a_save_undone_in_the_editor_is_not_taken_in_again(repo: Repository) -> None:
+    repo.edit("clinics", OPENING, "פתיח על כל מרפאות.")
+    theirs = repo.commit("all the clinics")
+    result = repo.take(theirs, apply=True)
+    accept = read_fixes(repo.owner.ws.fixes_path)["accepts"][-1]["id"]
+    repo.owner.store.undo(accept)
+    files = repo.owner.files_now()
+    page = _page(repo.take(theirs, apply=True), "clinics")
+    assert page["status"] == ALREADY_TAKEN and "undone" in page["reasons"][0]
+    assert repo.owner.files_now() == files and _page(result, "clinics")["save"] == "clinics:E1"
+    assert OPENING in repo.owner.body("clinics")
+
+
+def test_a_page_whose_stored_text_reads_as_theirs_is_already_in_the_store(repo: Repository) -> None:
+    repo.owner.save("clinics", repo.owner.replaced("clinics", OPENING, "פתיח על כל מרפאות."))
+    repo.edit("clinics", OPENING, "פתיח על כל מרפאות.")
+    theirs = repo.commit("the same in both")
+    files = repo.owner.files_now()
+    for apply in (False, True):
+        page = _page(repo.take(theirs, apply=apply), "clinics")
+        assert page["status"] == IN_STORE
+        assert repo.owner.files_now() == files
+
+
+def test_a_body_that_would_not_read_as_theirs_is_not_placed(repo: Repository) -> None:
+    """A link to a planned page nobody wrote is published as the page's title; the owner's word
+    is found in the stored body only inside the link's id, so the edit would change the link,
+    not the words: refused before anything is stored."""
+    plan = repo.owner.ws.plan()
+    repo.owner.ws.write_plan(operations.add_page(plan, "later", parent_id=plan["tree"][0]["children"][0]["id"],
+                                                 title_he="דף later", description="ת", scope="ה").plan)
+    repo.owner.set_page("clinics", body_md=repo.owner.replaced("clinics", OPENING, f"{OPENING[:-1]} ראו [[later]]."))
+    repo.build()
+    base = repo.commit("a link to a page nobody wrote")
+    repo.edit("clinics", "דף later", "דף later2")
+    files = repo.owner.files_now()
+    page = _page(repo.take(repo.commit("the title in the link"), apply=True, base=base), "clinics")
+    assert page["status"] == NOT_PLACED and "does not read as THEIRS" in page["reasons"][0]
+    assert repo.owner.files_now() == files
+
+
+def test_the_log_names_base_and_theirs_and_the_same_commit_is_said_in_plain_words(
+        repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
+    repo.edit("clinics", OPENING, "פתיח קצר על מרפאות.")
+    theirs = repo.commit("published edit")
+    with caplog.at_level(logging.INFO):
+        result = run(theirs=theirs, edits=repo.edits())  # HEAD is THEIRS: the merge base is THEIRS
+    assert result["base"] == theirs and result["pages"] == [] and result["stopped"] is False
+    assert caplog.messages[0].startswith(f"BASE:   {theirs[:7]}") and "published edit" in caplog.messages[0]
+    assert caplog.messages[1].startswith(f"THEIRS: {theirs[:7]}") and "--base" in caplog.messages[2]
+    repo.edit("clinics", "משפט על תורים.", "משפט אחר על תורים.")
+    repo.commit("the pipeline's next build")
+    result = run(theirs=theirs, edits=repo.edits())  # THEIRS merged into this branch
+    assert result["stopped"] is True
+
+
+def test_one_page_that_fails_does_not_stop_the_others(repo: Repository) -> None:
+    repo.edit("clinics", "title: כותרת clinics\n", "title: [כותרת\n", front_matter=True)
+    repo.edit("costs", "פתיח על עלויות.", "פתיח קצר על עלויות.")
+    result = repo.take(repo.commit("a broken file and a good one"), apply=True)
+    clinics, costs = _page(result, "clinics"), _page(result, "costs")
+    assert clinics["status"] == FAILED and "clinics.md at THEIRS" in clinics["reasons"][0]
+    assert costs["status"] == TAKEN and "פתיח קצר על עלויות." in repo.owner.body("costs")
+
+
+def test_a_save_whose_anchors_cannot_be_stored_is_undone(repo: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> bool:
+        raise OSError("the disk is full")
+
+    repo.edit("clinics", OPENING, f"{OPENING}\n\n## שעות {{#opening-hours}}\n\nמשפט על השעות.")
+    theirs = repo.commit("a new heading")
+    body = repo.owner.body("clinics")
+    monkeypatch.setattr("step_12_site.repo_edits.store_records", refuse)
+    page = _page(repo.take(theirs, apply=True), "clinics")
+    assert page["status"] == FAILED and "disk is full" in page["reasons"][0]
+    assert repo.owner.body("clinics") == body and _saves(repo)[0]["status"] == "undone"
+
+
+@pytest.mark.parametrize(("change", "said"), [
+    (("mv", "docs/clinics.md", "docs/clinics-renamed.md"), "renamed to docs/clinics-renamed.md"),
+    (("rm", "-q", "docs/clinics.md"), "deleted"),
+])
+def test_a_page_file_gone_or_renamed_on_theirs_is_named(repo: Repository, change: tuple[str, ...], said: str) -> None:
+    repo.git(*change)
+    result = repo.take(repo.commit("the file moved"))
+    page = _page(result, "clinics")
+    assert page["status"] == GONE and said in page["reasons"][0] and "docs/clinics.md" in page["reasons"][0]
+
+
+def test_a_front_matter_change_says_what_the_publisher_must_do(repo: Repository,
+                                                                caplog: pytest.LogCaptureFixture) -> None:
+    repo.edit("clinics", "title: כותרת clinics\n", "title: כותרת חדשה\n", front_matter=True)
+    with caplog.at_level(logging.INFO):
+        repo.take(repo.commit("a new title"))
+    line = next(message for message in caplog.messages if "front matter" in message)
+    assert "title" in line and "in the plan" in line and "put the line back on the published branch" in line

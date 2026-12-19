@@ -244,8 +244,10 @@ class Site:
                 self._issue(WITHHELD_REFERENCE, page_id, short_id)
         return resolved.body
 
-    def resolve_links(self, page_id: str, href: Callable[[str], str], *, report: bool = True) -> str:
-        """The page's body with every wiki link turned into a markdown link to ``href(docs file)``.
+    def resolve_links(self, page_id: str, href: Callable[[str], str], *, report: bool = True,
+                      body: str | None = None) -> str:
+        """The page's body (or ``body``, its marks resolved) with every wiki link turned into a
+        markdown link to ``href(docs file)``.
 
         A link to anything not published becomes its plain text. With ``report`` the problems
         found go to ``issues`` (turn it off to render the same body a second time).
@@ -268,7 +270,16 @@ class Site:
             title, file = found
             return f"[{link.text or title}]({href(file)})"
 
-        return replace_wiki_links(self.bodies[page_id], resolve)
+        return replace_wiki_links(self.bodies[page_id] if body is None else body, resolve)
+
+    def docs_body(self, page_id: str, body: str | None = None) -> str:
+        """The body of the page's docs file: its links resolved, its addresses made links, its
+        references under it; ``body``: what it would be if the page's stored body were
+        ``body`` (its problems then go to no ``issues``)."""
+        source = page_file(page_id)
+        resolved = self.bodies[page_id] if body is None else self.references.resolve(body).body
+        linked = self.resolve_links(page_id, lambda file: _href(source, file), report=body is None, body=resolved)
+        return self.references.with_references(with_web_links(linked, self.web_opens))
 
     # ------------------------------------------------------------------------ nav
 
@@ -308,11 +319,7 @@ class Site:
     def _files(self) -> dict[str, str]:
         files = {HOME_FILE: self._home(), **self._info_pages()}
         for page_id in self.order:
-            front_matter = self.pages[page_id]["front_matter"]
-            source = page_file(page_id)
-            linked = with_web_links(self.resolve_links(page_id, lambda file: _href(source, file)), self.web_opens)
-            body = self.references.with_references(linked)
-            files[page_file(page_id)] = render_page(front_matter, body)
+            files[page_file(page_id)] = render_page(self.pages[page_id]["front_matter"], self.docs_body(page_id))
         for label_id in self.labels:
             files[label_file(label_id)] = self._label_page(label_id)
         for old, page_id in self._page_redirects.items():

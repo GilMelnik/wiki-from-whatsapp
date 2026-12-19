@@ -6,7 +6,9 @@ built site (``<dir>/georgia/index.md``) and keeps that folder out of the build w
 
 - drops, on every page, a reference mark whose definition line is gone and a definition whose
   mark is gone (``without_orphans``), so the owner deletes a reference in the repository by
-  deleting its mark and the page never shows a broken one;
+  deleting its mark and the page never shows a broken one; and puts an empty line between a
+  definition and text right under it (``separated``), which Python-Markdown would draw inside
+  the reference, so the page shows that text as the store takes it in: a paragraph;
 - marks each page that has a twin (``page.meta["markdown_twin"]`` = the twin's file name), so the
   theme can add ``<link rel="alternate" type="text/markdown">`` to its head;
 - after the build copies the twins into the site, byte for byte (the search, which only knows
@@ -25,8 +27,11 @@ taken off and the orphan marks dropped, an address link (``[text](<target>){dir=
 form ``[[target|text]]`` with the published target; a link step 12 found to nothing published
 is its plain text there); ``out_links`` are its page links' targets that are published, first
 appearance first, not the page itself. The twin's body is the same text with the links to the
-twins (absolute) and the marks taken out (``strip_marks``). Nothing inside fenced code is
-changed.
+twins (absolute) and the marks taken out (``strip_marks``). Where definitions are taken out,
+the text around them keeps one empty line between its paragraphs. Nothing inside fenced or
+inline code is read as a link or a mark. A file is read as mkdocs reads it (a byte order mark is
+no content), and a file without front matter, or whose front matter does not parse, stops the
+build with an error naming it.
 
 Loaded by mkdocs from its path (``hooks:`` in mkdocs.yml), so it imports nothing from this
 project (standard library, ``yaml`` and mkdocs only); its settings come from
@@ -240,9 +245,20 @@ class DocsPage:
 
 def read_docs_page(text: str, labels_dir: str, name: str) -> DocsPage:
     """The wiki page's docs file ``name`` (``text``) turned back into its text (see the module
-    docstring); where definitions are taken out, the text around them keeps one empty line
-    between its paragraphs."""
+    docstring)."""
     front_matter, body = split_page(text, name)
+    return DocsPage(front_matter, _cleaned(body), labels_dir)
+
+
+def body_text(body: str, labels_dir: str) -> str:
+    """The text of a docs file's ``body`` (``read_docs_page`` without the front matter)."""
+    return DocsPage({}, _cleaned(body), labels_dir).text
+
+
+def _cleaned(body: str) -> str:
+    """A docs file's body without orphans, anchors, references and address links; where
+    definitions are taken out, the text around them keeps one empty line between its
+    paragraphs."""
     lines: list[str] = []
     gap = False
     for line, code in _lines(separated(without_orphans(body))):
@@ -253,7 +269,7 @@ def read_docs_page(text: str, labels_dir: str, name: str) -> DocsPage:
             continue
         gap = gap and not line.strip()
         lines.append(line if code else _outside_code(_HEADING_ANCHOR.sub(r"\1", line), _unlinked))
-    return DocsPage(front_matter, "\n".join(lines).strip("\n").rstrip() + "\n", labels_dir)
+    return "\n".join(lines).strip("\n").rstrip() + "\n"
 
 
 def twin_text(page: DocsPage, docs_file: str, disclaimer: str, twins: Twins) -> str:
