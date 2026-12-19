@@ -278,3 +278,34 @@ def test_a_page_gone_from_the_published_branch_and_from_the_plan_is_no_problem(r
     assert page_of(result, "costs")["status"] == UP_TO_DATE and result["problems"] == 0
     _built(repo)
     assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
+
+
+def test_a_published_branch_the_pipeline_never_published_to_has_nothing_to_take_in(
+        repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
+    repo.git("checkout", "-q", "--orphan", "old")  # a published branch that never held the index
+    repo.git("rm", "-r", "-q", "-f", ".")
+    (repo.root / "docs").mkdir(exist_ok=True)
+    (repo.root / "docs" / "old.md").write_text("# an older site\n", encoding="utf-8")
+    repo.commit("the old site")
+    repo.git("branch", "-f", PUBLISHED, "old")
+    repo.git("checkout", "-q", PIPELINE)
+    with caplog.at_level(logging.INFO):
+        result = repo.take_published(apply=True)
+    assert result["base"] is None and result["stopped"] is False
+    assert result["pages"] == [] and result["problems"] == 0
+    assert any("has not published there yet" in message for message in caplog.messages)
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
+    with repo.on_main():  # the owner pushes before the first publish
+        (repo.root / "docs" / "old.md").write_text("# an older site, edited\n", encoding="utf-8")
+        repo.commit("the owner's edit")
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
+
+
+def test_check_publish_wants_an_index_at_head(repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    _built(repo)
+    repo.git("rm", "-q", "docs/wiki_index.json")
+    repo.commit("the index is gone from the pipeline's branch")
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
+    assert "holds no docs/wiki_index.json" in caplog.messages[-1]

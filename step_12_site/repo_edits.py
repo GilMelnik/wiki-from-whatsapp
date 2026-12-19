@@ -129,14 +129,15 @@ class RepoEdits:
     def index_path(self) -> str:
         return f"{self.docs}/{TWINS.index_file}"
 
-    def default_base(self, theirs: str) -> str:
+    def default_base(self, theirs: str) -> str | None:
         """The newest commit of ``theirs``' history that changed the index file (see the module
-        docstring); ``NoBase`` when there is none, or its index's ``generated_at`` is not later
-        than that of every earlier index of the history (step 12 moves it forward at every index
-        change): a hand edit, or a revert, also a revert of a revert, of a publish."""
+        docstring); ``None`` when no commit of it ever did (the pipeline has not published there
+        yet); ``NoBase`` when that commit's index's ``generated_at`` is not later than that of
+        every earlier index of the history (step 12 moves it forward at every index change): a
+        hand edit, or a revert, also a revert of a revert, of a publish."""
         commits = self.git.changes_of(theirs, self.index_path)
         if not commits:
-            raise NoBase(f"no commit of THEIRS changed {self.index_path}: give --base, the pipeline's last publish")
+            return None
         now, *earlier = (json.loads(self.git.show(commit, self.index_path) or "{}").get("generated_at") or ""
                          for commit in commits)
         if earlier and now <= max(earlier):
@@ -353,9 +354,10 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
         edits: RepoEdits | None = None, record_path: Path = RECORD_PATH) -> dict[str, Any]:
     """Take in the edits between BASE and THEIRS (see the module docstring); with ``apply``
     they are saved and checked, and what the run read and how it ended is recorded in
-    ``record_path`` (``check_publish``). Returns ``base`` and ``commit`` (the two commits),
-    ``applied``, ``stopped`` (no BASE, or nothing to compare while ``docs/`` at ``HEAD`` differs
-    from THEIRS'), ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files
+    ``record_path`` (``check_publish``). Returns ``base`` (``None`` also when the pipeline has
+    not published on THEIRS yet: nothing to take in, not stopped) and ``commit`` (the two
+    commits), ``applied``, ``stopped`` (no BASE, or nothing to compare while ``docs/`` at ``HEAD``
+    differs from THEIRS'), ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files
     under the docs folder, not taken in), ``check`` (``{page id: what differs}`` after
     ``apply``), ``counted`` (the pages by status), ``problems`` (how many: ``problems_of``) and
     ``accept`` (``accept_code``)."""
@@ -370,6 +372,11 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
         logger.error(f"THEIRS: {edits.git.describe(commit)}; {exc.args[0]}")
         since = None
         result["stopped"] = True
+    else:
+        if since is None:
+            logger.info(f"THEIRS: {edits.git.describe(commit)}; no commit of it ever changed {edits.index_path}: "
+                        f"the pipeline has not published there yet, so there is nothing to take in (the first "
+                        f"publish replaces {edits.docs}/ whole).")
     if since is not None:
         how = "given with --base" if base else f"the newest commit of THEIRS that changed {edits.index_path}"
         logger.info(f"BASE:   {edits.git.describe(since)} ({how})")
@@ -412,6 +419,9 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: str =
                      + (", and --accepted is not the code of that run" if accepted else "")
                      + ": deal with them (its log says how) and run the command again; when each of them is one you "
                      "decided to lose on the site, check again with the --accepted code its closing line gives.")
+        return False
+    if edits.git.show("HEAD", edits.index_path) is None:
+        logger.error(f"HEAD holds no {edits.index_path}: run step 12 and commit it, then check again.")
         return False
     unbuilt = edits.unbuilt(record.get("built", {}))
     if unbuilt:
