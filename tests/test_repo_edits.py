@@ -133,7 +133,7 @@ def test_a_text_edit_is_shown_then_taken_in_as_the_owners_edit(repo: Repository)
     assert save["note"] == NOTE.format(base=repo.base, commit=theirs) and theirs in save["note"]
     # step 12 on the data now writes THEIRS' file again, front matter aside (its summary follows)
     repo.build()
-    assert split_page(repo.docs("clinics"))[1] == split_page(repo.git("show", f"{theirs}:docs/clinics.md"))[1]
+    assert split_page(repo.docs("clinics"), "built")[1] == split_page(repo.git("show", f"{theirs}:docs/clinics.md"), "theirs")[1]
 
 
 def test_the_default_base_is_where_the_published_branch_left_this_one(repo: Repository) -> None:

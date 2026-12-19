@@ -60,6 +60,9 @@ _MARKS = re.compile(r"[ \t]*(?:\[\^[^\]\s]+\](?!:))+")
 _ADDRESS_LINK = re.compile(r"\[((?:\\.|[^\]\\\n])*)\]\(<[^<>\n]*>\)\{dir=ltr\}")
 _ESCAPED = re.compile(r"\\([\\`*_])")
 _LINK = re.compile(r"(?<!!)\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\(([\w\-./]+)\.md\)")
+_INLINE_CODE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
+_INDENTED = re.compile(r"[ \t]")
+_BOM = "\ufeff"
 _CLOSES = " \t\n.,;:!?)]"
 PAGE, LABEL = "page", "label"
 
@@ -99,15 +102,20 @@ class Twins:
         return [f"# {title}", "", f"> {disclaimer}", "", self.page_line.format(url=page_url), ""]
 
 
-def split_page(text: str) -> tuple[dict[str, Any], str]:
-    """A docs file's front matter (YAML) and its body (blank lines before it left out);
-    ``ValueError`` when the file opens with no front matter."""
+def split_page(text: str, name: str) -> tuple[dict[str, Any], str]:
+    """The front matter (YAML) and the body (blank lines before it left out) of the docs file
+    ``name``, read as mkdocs reads it (a byte order mark is no content); ``ValueError`` naming
+    the file when it opens with no front matter or its front matter is not a YAML mapping."""
+    text = text.removeprefix(_BOM)
     closing = _FRONT_MATTER_END.search(text, 4) if text.startswith("---\n") else None
     if closing is None:
-        raise ValueError("the file does not open with a '---' front-matter block")
-    front_matter = yaml.safe_load(text[4:closing.start()]) or {}
+        raise ValueError(f"{name}: the file does not open with a '---' front-matter block")
+    try:
+        front_matter = yaml.safe_load(text[4:closing.start()]) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{name}: the front matter is not valid YAML: {exc}") from exc
     if not isinstance(front_matter, dict):
-        raise ValueError("the front matter is not a YAML mapping")
+        raise ValueError(f"{name}: the front matter is not a YAML mapping")
     return front_matter, text[closing.end():].lstrip("\n")
 
 
@@ -120,6 +128,20 @@ def _lines(body: str) -> Iterator[tuple[str, bool]]:
             yield line, True
         else:
             yield line, fenced
+
+
+def _outside_code(line: str, change: Callable[[str], str]) -> str:
+    """``line`` with ``change`` made to each of its parts outside inline code."""
+    parts, last = [], 0
+    for match in _INLINE_CODE.finditer(line):
+        parts += [change(line[last:match.start()]), match.group(0)]
+        last = match.end()
+    return "".join([*parts, change(line[last:])])
+
+
+def _bare(line: str) -> str:
+    """``line`` with its inline code blanked out (where marks and links are looked for)."""
+    return _INLINE_CODE.sub(lambda match: " " * len(match.group(0)), line)
 
 
 def _dropped(match: re.Match[str]) -> str:
@@ -136,18 +158,36 @@ def strip_marks(body: str) -> str:
 
 def without_orphans(body: str) -> str:
     """``body`` without the marks whose definition line it does not hold and the definition
-    lines whose mark it does not hold (outside fenced code)."""
+    lines whose mark it does not hold (outside fenced and inline code)."""
     lines = list(_lines(body))
     defined = {match.group(1) for line, code in lines if not code and (match := _DEFINITION.match(line))}
-    marked = {mark for line, code in lines if not code for mark in _MARK.findall(line)}
+    marked = {mark for line, code in lines if not code for mark in _MARK.findall(_bare(line))}
+
+    def mark(match: re.Match[str]) -> str:
+        return match.group(0) if match.group(1) in defined else _dropped(match)
+
     out = []
     for line, code in lines:
         definition = None if code else _DEFINITION.match(line)
         if definition is None:
-            out.append(line if code else _MARK.sub(
-                lambda match: match.group(0) if match.group(1) in defined else _dropped(match), line))
+            out.append(line if code else _outside_code(line, lambda part: _MARK.sub(mark, part)))
         elif definition.group(1) in marked:
             out.append(line)
+    return "\n".join(out)
+
+
+def separated(body: str) -> str:
+    """``body`` with an empty line between a footnote definition and the text right under it
+    (outside fenced code), which Python-Markdown would draw inside the reference: a line of
+    text after the references is a paragraph of the page, as the store holds it."""
+    out: list[str] = []
+    after_definition = False
+    for line, code in _lines(body):
+        if (after_definition and not code and line.strip() and not _DEFINITION.match(line)
+                and not _INDENTED.match(line)):
+            out.append("")
+        out.append(line)
+        after_definition = not code and bool(_DEFINITION.match(line))
     return "\n".join(out)
 
 
@@ -176,7 +216,8 @@ class DocsPage:
         def link(match: re.Match[str]) -> str:
             return write(*self._target(match.group(2)), match.group(1))
 
-        return "\n".join(line if code else _LINK.sub(link, line) for line, code in _lines(self.body))
+        return "\n".join(line if code else _outside_code(line, lambda part: _LINK.sub(link, part))
+                         for line, code in _lines(self.body))
 
     @property
     def text(self) -> str:
@@ -192,20 +233,27 @@ class DocsPage:
     def out_links(self, page_id: str, published: Collection[str]) -> list[str]:
         """The published pages the text links to, first appearance first, not ``page_id``."""
         targets = [self._target(match.group(2)) for line, code in _lines(self.body) if not code
-                   for match in _LINK.finditer(line)]
+                   for match in _LINK.finditer(_bare(line))]
         return [target for kind, target in dict.fromkeys(targets)
                 if kind == PAGE and target != page_id and target in published]
 
 
-def read_docs_page(text: str, labels_dir: str) -> DocsPage:
-    """A wiki page's docs file (``text``) turned back into its text (see the module docstring)."""
-    front_matter, body = split_page(text)
-    lines = []
-    for line, code in _lines(without_orphans(body)):
+def read_docs_page(text: str, labels_dir: str, name: str) -> DocsPage:
+    """The wiki page's docs file ``name`` (``text``) turned back into its text (see the module
+    docstring); where definitions are taken out, the text around them keeps one empty line
+    between its paragraphs."""
+    front_matter, body = split_page(text, name)
+    lines: list[str] = []
+    gap = False
+    for line, code in _lines(separated(without_orphans(body))):
         if not code and _DEFINITION.match(line):
+            gap = True
             continue
-        lines.append(line if code else _unlinked(_HEADING_ANCHOR.sub(r"\1", line)))
-    return DocsPage(front_matter, "\n".join(lines).rstrip() + "\n", labels_dir)
+        if gap and not line.strip() and (not lines or not lines[-1].strip()):
+            continue
+        gap = gap and not line.strip()
+        lines.append(line if code else _outside_code(_HEADING_ANCHOR.sub(r"\1", line), _unlinked))
+    return DocsPage(front_matter, "\n".join(lines).strip("\n").rstrip() + "\n", labels_dir)
 
 
 def twin_text(page: DocsPage, docs_file: str, disclaimer: str, twins: Twins) -> str:
@@ -235,7 +283,7 @@ def agent_copies(index: Mapping[str, Any], docs_files: Mapping[str, str], twins:
     entries, made = [], {}
     for entry in index["pages"]:
         docs_file = f"{entry['id']}.md"
-        page = read_docs_page(docs_files[entry["id"]], twins.labels_dir)
+        page = read_docs_page(docs_files[entry["id"]], twins.labels_dir, docs_file)
         entries.append({**entry, "out_links": page.out_links(entry["id"], published), "text": page.text})
         made[twins.twin_path(docs_file)] = twin_text(page, docs_file, index["disclaimer"], twins)
     return {**index, "pages": entries}, made
@@ -249,7 +297,7 @@ def on_page_markdown(markdown: str, page: Page, config: MkDocsConfig, files: Fil
     twin_file = config.extra["agent_markdown"]["twin_file"]
     if (_twins_dir(config) / page.url / twin_file).is_file():
         page.meta["markdown_twin"] = twin_file
-    return without_orphans(markdown)
+    return separated(without_orphans(markdown))
 
 
 def on_post_build(config: MkDocsConfig) -> None:
@@ -271,7 +319,10 @@ def on_post_build(config: MkDocsConfig) -> None:
     index = json.loads(index_path.read_text(encoding="utf-8"))
     docs_files = {entry["id"]: (Path(config.docs_dir) / f"{entry['id']}.md").read_text(encoding="utf-8")
                   for entry in index["pages"]}
-    index, made = agent_copies(index, docs_files, twins)
+    try:
+        index, made = agent_copies(index, docs_files, twins)
+    except ValueError as exc:
+        raise PluginError(str(exc)) from exc
     for path, text in {twins.index_file: index_json(index), **made}.items():
         (site / path).parent.mkdir(parents=True, exist_ok=True)
         (site / path).write_text(text, encoding="utf-8")

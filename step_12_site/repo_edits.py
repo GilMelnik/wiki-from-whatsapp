@@ -145,7 +145,9 @@ class PageEdit:
 
     @staticmethod
     def of(page_id: str, base: str, theirs: str) -> PageEdit:
-        before, after = read_docs_page(base, TWINS.labels_dir), read_docs_page(theirs, TWINS.labels_dir)
+        name = page_file(page_id)
+        before, after = (read_docs_page(base, TWINS.labels_dir, f"{name} at BASE"),
+                         read_docs_page(theirs, TWINS.labels_dir, f"{name} at THEIRS"))
         keys = sorted({*before.front_matter, *after.front_matter})
         old = set(_anchored(base))
         return PageEdit(page_id, base, theirs,
@@ -156,7 +158,7 @@ class PageEdit:
 
     @property
     def theirs_page(self) -> DocsPage:
-        return read_docs_page(self.theirs, TWINS.labels_dir)
+        return read_docs_page(self.theirs, TWINS.labels_dir, f"{page_file(self.page_id)} at THEIRS")
 
 
 @dataclass
@@ -298,7 +300,7 @@ class RepoEdits:
             if docs_file not in site.files:
                 found[edit.page_id] = ["A build would not publish the page."]
                 continue
-            built, theirs = read_docs_page(site.files[docs_file], TWINS.labels_dir).text, edit.theirs_page.text
+            built, theirs = read_docs_page(site.files[docs_file], TWINS.labels_dir, docs_file).text, edit.theirs_page.text
             differs = [f"the build has «{one['old']}» where THEIRS has «{one['new']}»"
                        for one in replacements(built, theirs)] if built != theirs else []
             anchors = HeadingAnchors(build.anchors_path, {docs_file: site.files[docs_file]})

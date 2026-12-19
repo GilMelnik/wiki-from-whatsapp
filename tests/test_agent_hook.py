@@ -75,9 +75,9 @@ def _edit(built: Path, name: str, old: str, new: str) -> None:
 def test_a_docs_file_turns_back_into_its_text(built: Path) -> None:
     docs = _docs(built, "agencies.md")
     assert "{#" in docs and "](<https://" in docs and f"[^{IDS[1]}]: " in docs  # what the text has not
-    page = read_docs_page(docs, TWINS.labels_dir)
+    page = read_docs_page(docs, TWINS.labels_dir, "agencies.md")
     assert page.text == TEXT
-    assert page.front_matter == split_page(docs)[0] and page.front_matter["title"] == "כותרת agencies"
+    assert page.front_matter == split_page(docs, "agencies.md")[0] and page.front_matter["title"] == "כותרת agencies"
     assert page.out_links("agencies", ["agencies", "clinics"]) == ["clinics"]  # no self, no label
     index = json.loads(_docs(built, INDEX_FILE))
     assert index["pages"][0]["text"] == page.text and index["pages"][0]["out_links"] == ["clinics"]
@@ -179,3 +179,60 @@ def test_the_twins_are_the_ones_step_12_made_before(tmp_path: Path, body: str) -
     for page_id in ("agencies", "clinics"):
         twin = _docs(tmp_path, f"{AGENT['dir']}/{page_id}/{AGENT['twin_file']}")
         assert twin.split("\n\n", 3)[3].rsplit("\n\n---\n", 1)[0] == _old_twin_body(site, page_id), page_id
+
+
+# ------------------------------------------------------------------ review round (2026-12-19)
+
+def _text(body: str) -> str:
+    """The text of a docs file with ``body`` under a short front matter."""
+    return read_docs_page(f"---\ntitle: א\n---\n\n{body}", TWINS.labels_dir, "page.md").text
+
+
+@pytest.mark.parametrize(("body", "text"), [
+    ("א.[^a]\n\n[^a]: הגדרה\n\nב.\n", "א.[^a]\n\nב.\n"),  # a definition in the middle
+    ("א.[^a]\n\n[^a]: הגדרה\n[^b]: עוד\n\nנוסף.[^b]\n", "א.[^a]\n\nנוסף.[^b]\n"),  # a paragraph after the list
+    ("א.[^a]\n\n[^a]: הגדרה\nנוסף.\n", "א.[^a]\n\nנוסף.\n"),  # right under the last definition
+    ("א.[^a]\n[^a]: הגדרה\nנוסף.\n", "א.[^a]\n\nנוסף.\n"),
+])
+def test_text_around_definitions_gets_its_normal_spacing(body: str, text: str) -> None:
+    assert _text(body) == text
+
+
+def test_inline_code_is_neither_a_link_nor_a_mark() -> None:
+    body = "קוד `[x](clinics.md)` ו`[^q]` וגם [x](clinics.md).\n"
+    assert _text(body) == "קוד `[x](clinics.md)` ו`[^q]` וגם [[clinics|x]].\n"
+    assert without_orphans(body) == body
+    assert read_docs_page(f"---\ntitle: א\n---\n\n{body}", TWINS.labels_dir, "page.md").out_links("p", ["clinics"]) \
+        == ["clinics"]
+
+
+def test_a_byte_order_mark_is_no_content_and_a_broken_front_matter_names_its_file(built: Path) -> None:
+    docs = _docs(built, "agencies.md")
+    assert read_docs_page("\ufeff" + docs, TWINS.labels_dir, "agencies.md") == read_docs_page(
+        docs, TWINS.labels_dir, "agencies.md")
+    for broken in ("title: [\n", "- a list\n"):
+        with pytest.raises(ValueError, match="agencies.md"):
+            read_docs_page(f"---\n{broken}---\n\nטקסט\n", TWINS.labels_dir, "agencies.md")
+    with pytest.raises(ValueError, match="agencies.md"):
+        read_docs_page("טקסט\n", TWINS.labels_dir, "agencies.md")
+
+
+def test_the_hook_reads_a_page_with_a_byte_order_mark_and_names_a_broken_one(built: Path) -> None:
+    index = _docs(built, INDEX_FILE)
+    (built / "docs" / "agencies.md").write_text("\ufeff" + _docs(built, "agencies.md"), encoding="utf-8")
+    result = mkdocs_build(built / "mkdocs.yml", built / "out")
+    assert result.returncode == 0, result.stderr
+    assert _out(built, INDEX_FILE) == index
+    _edit(built, "agencies.md", "title: כותרת agencies\n", "title: [כותרת\n")
+    result = mkdocs_build(built / "mkdocs.yml", built / "out")
+    assert result.returncode != 0 and "agencies.md" in result.stderr, result.stderr
+
+
+def test_a_paragraph_right_under_the_last_definition_is_drawn_in_the_body(built: Path) -> None:
+    docs = _docs(built, "agencies.md")
+    (built / "docs" / "agencies.md").write_text(docs.rstrip("\n") + "\nפסקה שנוספה בסוף.\n", encoding="utf-8")
+    result = mkdocs_build(built / "mkdocs.yml", built / "out")
+    assert result.returncode == 0, result.stderr
+    html = _out(built, "agencies/index.html")
+    assert html.index("פסקה שנוספה בסוף.") < html.index('<div class="footnote">')
+    assert json.loads(_out(built, INDEX_FILE))["pages"][0]["text"].endswith("\n\nפסקה שנוספה בסוף.\n")
