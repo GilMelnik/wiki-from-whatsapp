@@ -19,13 +19,16 @@ subject) and how BASE was found. When they are the same commit there is nothing 
 run stops when ``docs/`` at ``HEAD`` differs from THEIRS' ``docs/``.
 
 Each wiki page published at BASE (BASE's ``wiki_index.json``) whose docs file differs between
-BASE and THEIRS is taken in by a three-way merge of its texts (``step_12_site.repo_take``); a
-page whose file THEIRS no longer has (deleted or renamed) is named as such; any other changed
-file under ``docs/`` is named and not taken in (step 12 writes it). What one page raises is
+BASE and THEIRS, or that was taken in since BASE (the owner may have taken the edit back), is
+taken in by a three-way merge of its texts (``step_12_site.repo_take``); a
+page whose file THEIRS no longer has (deleted or renamed) is named as such; any other file the
+owner changed, under ``docs/`` or the mkdocs file, is named and not taken in (step 12 writes
+it, or the pipeline's branch holds it). What one page raises is
 reported under it (``failed``) and the others go on. A PROBLEM is what of the owner's the next
 publish (which makes the published branch's ``docs/`` exactly step 12's) would undo on the site:
 a page ``failed``, ``refused``, ``not placed`` or ``gone``, a front matter change, an owner's
-anchor not kept, a changed file under ``docs/`` that is no wiki page's (``problems_of``). Each is
+anchor not kept, another file the owner changed, a page taken in that a build would not write
+as taken in (``problems_of``). Each is
 logged as a warning or an error with what to do, the log ends with the pages counted by status
 and the problems, and the exit status is 1 when there is a problem (or the run stopped): 0 means
 the next publish loses nothing the owner did.
@@ -35,17 +38,19 @@ it saves, checks that a step 12 build on the data now writes each page taken in 
 took in and THEIRS' anchors (naming any page where that does not hold), and records what it read
 and how it ended in ``site.repo_edits.record_file`` (step 12's data folder). ``--check-publish``,
 read only, right before the publish: whether the published ref is NOW still the commit that run
-took in and the run ended with no problem (exit status 1 and a plain sentence when not: an edit
-pushed since would be lost by the publish).
+took in, the run ended with no problem, and ``docs/`` at ``HEAD`` holds each page taken in with
+the text taken in (exit status 1 and a plain sentence when not: an edit pushed since, or one
+taken in and not built, would be lost by the publish).
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -61,6 +66,7 @@ from step_12_site.repo_git import Git, RepoError
 from step_12_site.repo_take import (
     FAILED,
     GONE,
+    IN_STORE,
     LEFT_OUT,
     PROBLEMS,
     TAKEN,
@@ -69,13 +75,14 @@ from step_12_site.repo_take import (
     PageTake,
     anchored,
     differences,
+    taken_since,
 )
 from step_12_site.run import build_site
 from step_12_site.web_links import find_addresses
 from utils.config import PROJECT_ROOT, section
 from utils.logging_setup import setup_step_logging
 from utils.json_io import read_json_if_present, write_json_file
-from utils.paths import DOCS_DIR, ENTITY_TAG_DECISIONS_PATH, STEP_12, resolve, step_path
+from utils.paths import DOCS_DIR, ENTITY_TAG_DECISIONS_PATH, MKDOCS_PATH, STEP_12, resolve, step_path
 from utils.timestamps import utc_now_z
 
 logger = logging.getLogger(__name__)
@@ -107,11 +114,13 @@ class RepoEdits:
     """Takes the repository's edits into the store of ``files`` (see the module docstring)."""
 
     def __init__(self, files: PageFiles, build: BuildFiles = BuildFiles(), git: Git = Git(PROJECT_ROOT),
-                 docs_folder: str = DOCS_DIR.relative_to(PROJECT_ROOT).as_posix()) -> None:
+                 docs_folder: str = DOCS_DIR.relative_to(PROJECT_ROOT).as_posix(),
+                 mkdocs_file: str = MKDOCS_PATH.relative_to(PROJECT_ROOT).as_posix()) -> None:
         self.files = files
         self.build = build
         self.git = git
         self.docs = docs_folder
+        self.mkdocs = mkdocs_file
 
     @property
     def index_path(self) -> str:
@@ -146,11 +155,13 @@ class RepoEdits:
         published = [] if index is None else [entry["id"] for entry in json.loads(index)["pages"]]
         changes = {change.path: change for change in self.git.changes(base, theirs, self.docs)}
         paths = {f"{self.docs}/{page_file(page_id)}": page_id for page_id in published}
-        others = [path for path in changes if path not in paths]
-        considered = [page_id for path, page_id in paths.items() if path in changes]
+        others = self._others([path for path in changes if path not in paths], base, theirs)
+        payload = self.files.load().fixes
+        # also a page taken in since BASE whose file is BASE's again: the owner took the edit back
+        considered = [page_id for path, page_id in paths.items()
+                      if path in changes or taken_since(page_proposals(payload, page_id, EDITOR), base)]
         if not considered:
             return [], others
-        payload = self.files.load().fixes
         take = PageTake(self.files, self.site(), self.build.anchors_path, self.git, self.docs)
         outcomes = []
         for page_id in considered:
@@ -158,7 +169,7 @@ class RepoEdits:
             try:
                 after = self.git.show(theirs, path)
                 if after is None:
-                    moved = changes[path].to
+                    moved = changes[path].to if path in changes else None
                     outcome = Outcome(page_id, GONE, reasons=[f"THEIRS has no {path} ("
                                                               + (f"renamed to {moved}" if moved else "deleted")
                                                               + "): not taken in; step 12 writes the page again."])
@@ -173,6 +184,29 @@ class RepoEdits:
             outcomes.append(outcome)
             _log(outcome)
         return outcomes, others
+
+    def _others(self, changed: Sequence[str], base: str, theirs: str) -> list[str]:
+        """The files that are no wiki page's and that the owner changed since BASE: ``changed``
+        (under the docs folder) and the mkdocs file when it differs between BASE and THEIRS,
+        without those THEIRS holds exactly as the pipeline's branch (``HEAD``) does: such a file
+        is the pipeline's own, published since BASE by a publish that left the index alone, and
+        the next publish keeps it. (When ``HEAD`` holds THEIRS itself, the published branch
+        merged back or checked out, nothing is left out.)"""
+        found = [*changed, *([self.mkdocs] if self.git.differ(base, theirs, self.mkdocs) else [])]
+        if self.git.is_ancestor(theirs, "HEAD"):
+            return found
+        return [path for path in found if self.git.differ("HEAD", theirs, path)]
+
+    def unbuilt(self, built: dict[str, str]) -> list[str]:
+        """The pages of ``built`` (``{page id: digest of the text taken in}``) whose docs file at
+        ``HEAD`` does not hold that text: step 12 was not run and committed since."""
+        found = []
+        for page_id, digest in built.items():
+            name = page_file(page_id)
+            file = self.git.show("HEAD", f"{self.docs}/{name}")
+            if file is None or _digest(read_docs_page(file, TWINS.labels_dir, name).text) != digest:
+                found.append(page_id)
+        return found
 
     def checked(self, outcomes: Sequence[Outcome], theirs: str) -> dict[str, list[str]]:
         """``{page id: what differs}`` for each page taken in whose docs file a step 12 build on
@@ -220,26 +254,38 @@ def _log(outcome: Outcome) -> None:
                      "change in the plan (the Plan tool), or the next publish puts the line back on the published "
                      "branch")
     lines += [f"  the owner's anchor is kept: {anchor}" for anchor in outcome.anchors]
-    lines += [f"  the owner's anchor is not kept: {anchor} (the heading's text holds a link, which the anchors "
-              "cannot follow; the heading gets a model's anchor at the next step 12)" for anchor in outcome.lost_anchors]
+    lines += [f"  the owner's anchor is not kept: {anchor} (the page's text has no such heading after the take-in, "
+              "or the heading's text holds a link, which the anchors cannot follow): a link to it breaks at the "
+              "next publish" for anchor in outcome.lost_anchors]
     lines += [f"  a heading without an anchor (the next step 12 asks the model for one): «{heading}»"
               for heading in outcome.unanchored]
     for line in lines:
         logger.log(level, line)
 
 
-def problems_of(outcomes: Sequence[Outcome], others: Sequence[str]) -> int:
+def problems_of(outcomes: Sequence[Outcome], others: Sequence[str], check: Mapping[str, Any]) -> int:
     """What of the owner's the next publish would undo on the site: the pages ``failed``,
     ``refused``, ``not placed`` or ``gone``, each front matter change, each page with an
-    owner's anchor not kept, and each other changed file under the docs folder."""
+    owner's anchor not kept, each other changed file (``RepoEdits._others``) and each other
+    page taken in that a step 12 build would not write as taken in (``check``)."""
+    lost = {outcome.page_id for outcome in outcomes if outcome.lost_anchors}
     return (sum(outcome.status in (*PROBLEMS, GONE) for outcome in outcomes)
             + sum(bool(outcome.front_matter) for outcome in outcomes)
-            + sum(bool(outcome.lost_anchors) for outcome in outcomes) + len(others))
+            + len(lost) + len(others) + sum(page_id not in lost for page_id in check))
 
 
-def _same(edits: RepoEdits, commit: str) -> bool:
-    """Say that BASE and THEIRS are the same commit; whether the run must stop (``docs/`` at
-    ``HEAD`` differs from THEIRS')."""
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _same(edits: RepoEdits, commit: str, given: bool) -> bool:
+    """Say that BASE and THEIRS are the same commit; whether the run must stop: BASE was
+    ``given`` with ``--base`` and ``docs/`` at ``HEAD`` differs from THEIRS' (a BASE found by
+    itself that is THEIRS is the pipeline's last publish with no edit since: nothing to take in)."""
+    if not given:
+        logger.info("BASE and THEIRS are the same commit: there is nothing to compare, the published branch's "
+                    "newest commit is the pipeline's last publish and nothing was edited there since.")
+        return False
     logger.warning("BASE and THEIRS are the same commit: there is nothing to compare.")
     if edits.git.differ("HEAD", commit, edits.docs):
         logger.error(f"{edits.docs}/ at HEAD differs from THEIRS' {edits.docs}/ and there is nothing to compare: "
@@ -253,19 +299,26 @@ def _taken_in(edits: RepoEdits, since: str, commit: str, apply: bool) -> dict[st
     outcomes, others = edits.outcomes(since, commit, apply)
     for path in others:
         logger.warning(f"{path} changed and is not a wiki page's docs file: not taken in; the next publish writes it "
-                       "over as step 12 makes it (from config.json and the plan): make the change there")
+                       "over as the pipeline's branch has it (step 12 makes it from config.json and the plan): make "
+                       "the change there")
     taken = [outcome for outcome in outcomes if outcome.status == TAKEN]
     check = edits.checked(taken, commit) if taken else {}
     for page_id, differs in check.items():
         logger.warning(f"{page_id}: a step 12 build would not write the text taken in: {'; '.join(differs)}")
     counted = Counter(outcome.status for outcome in outcomes)
-    problems = problems_of(outcomes, others)
+    problems = problems_of(outcomes, others, check)
     logger.log(logging.WARNING if problems else logging.INFO,
                f"pages by status: {dict(counted) or 'none changed'}; other files changed: {len(others)}; "
                f"front matter changes: {sum(bool(outcome.front_matter) for outcome in outcomes)}; "
                f"problems (what the next publish would undo on the site): {problems}")
     return {"pages": [outcome.as_json() for outcome in outcomes], "other_files": others, "check": check,
             "problems": problems, "counted": dict(counted)}
+
+
+def _built(pages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """``{page id: digest of its text}`` of the pages whose owner's edit is in the store after
+    the run: the text the docs file must hold at ``HEAD`` before the publish."""
+    return {page["page_id"]: _digest(page["expected"]) for page in pages if page["status"] in (TAKEN, IN_STORE)}
 
 
 def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
@@ -295,37 +348,44 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
                     + ("" if apply else " (nothing is written: --apply takes the edits in)"))
         result["base"] = since
         if since == commit:
-            result["stopped"] = _same(edits, commit)
+            result["stopped"] = _same(edits, commit, given=bool(base))
         else:
             result.update(_taken_in(edits, since, commit, apply))
     if apply:
         write_json_file({"published_ref": ref, "theirs": commit, "base": since, "at": utc_now_z(),
-                         "stopped": result["stopped"], "pages": result["counted"], "problems": result["problems"]},
-                        record_path)
+                         "stopped": result["stopped"], "pages": result["counted"], "problems": result["problems"],
+                         "built": _built(result["pages"])}, record_path)
     return result
 
 
-def check_publish(ref: str, git: Git, record_path: Path) -> bool:
+def check_publish(ref: str, edits: RepoEdits, record_path: Path) -> bool:
     """Whether the published ``ref`` is NOW still the commit the last ``--apply`` run (recorded
-    in ``record_path``) took in, and that run ended with no problem; says so in a plain
-    sentence either way. Read only."""
+    in ``record_path``) took in, that run ended with no problem, and ``HEAD`` holds a step 12
+    build made since (each page taken in stands at ``HEAD`` with the text taken in); says so in
+    a plain sentence either way. Read only."""
     record = read_json_if_present(record_path)
     if record is None:
         logger.error("No --apply run of the command is recorded: run it with --apply first.")
         return False
-    now = git.commit(ref)
+    now = edits.git.commit(ref)
     if now != record["theirs"]:
         logger.error(f"The --apply run of {record['at']} took in {record['theirs'][:12]}; {ref} is now "
-                     f"{git.describe(now)}, so the published branch moved since the edits were taken in: fetch and "
-                     "run the command again.")
+                     f"{edits.git.describe(now)}, so the published branch moved since the edits were taken in: fetch "
+                     "and run the command again.")
         return False
     if record["stopped"] or record["problems"]:
         logger.error(f"The --apply run of {record['at']} ended with {record['problems']} problems"
                      + (" and stopped" if record["stopped"] else "")
                      + ": deal with them (its log says how) and run the command again before you publish.")
         return False
+    unbuilt = edits.unbuilt(record.get("built", {}))
+    if unbuilt:
+        logger.error(f"{edits.docs}/ at HEAD does not hold the text the --apply run of {record['at']} took in "
+                     f"({', '.join(unbuilt)}): run step 12 and commit it, then check again; if this stays, run the "
+                     "command with --apply again (the store changed since).")
+        return False
     logger.info(f"The published branch is still {now[:12]}, which the --apply run of {record['at']} took in "
-                "with no problem: you may publish.")
+                "with no problem, and HEAD holds a build made since: you may publish.")
     return True
 
 
@@ -343,7 +403,7 @@ def main(argv: list[str] | None = None) -> None:
     setup_step_logging(STEP_12)
     edits = RepoEdits(PageFiles())
     if args.check_publish:
-        if not check_publish(args.theirs or REPO_CONFIG["published_ref"], edits.git, RECORD_PATH):
+        if not check_publish(args.theirs or REPO_CONFIG["published_ref"], edits, RECORD_PATH):
             raise SystemExit(1)
         return
     result = run(base=args.base, theirs=args.theirs, apply=args.apply, edits=edits, record_path=RECORD_PATH)

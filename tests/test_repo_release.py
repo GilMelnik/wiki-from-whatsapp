@@ -157,7 +157,8 @@ def test_the_log_names_base_and_theirs_and_how_base_was_found(repo: Repository,
     assert caplog.messages[1].startswith(f"THEIRS: {repo.base[:7]}") and "nothing to compare" in caplog.messages[2]
     repo.edit("clinics", QUEUE, SHORT_QUEUE)
     repo.commit("an unpublished build of the pipeline")
-    assert repo.take_published()["stopped"] is True
+    assert repo.take_published()["stopped"] is False  # a BASE found by itself: the last publish, no edit since
+    assert repo.take(PUBLISHED, base=PUBLISHED)["stopped"] is True  # a BASE given that is THEIRS
 
 
 def test_a_hand_edit_of_the_index_on_the_published_branch_stops_the_run(repo: Repository,
@@ -235,22 +236,29 @@ def test_identical_edits_on_both_sides_and_another_owners_edit_are_taken_in(repo
 
 
 def test_check_publish_says_whether_the_published_branch_moved_since_the_apply(repo: Repository) -> None:
-    check = repo_edits.check_publish
-    assert check(PUBLISHED, repo.edits().git, repo.record) is False  # no --apply run yet
+    def check() -> bool:
+        return repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record)
+
+    assert check() is False  # no --apply run yet
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     repo.take_published()  # a dry run records nothing
-    assert check(PUBLISHED, repo.edits().git, repo.record) is False
+    assert check() is False
     repo.take_published(apply=True)
-    assert check(PUBLISHED, repo.edits().git, repo.record) is True
+    assert check() is False  # taken in, and step 12 not run and committed since
+    repo.build()
+    repo.commit("step 12")
+    assert check() is True
     repo.owner_commit("B, pushed before the publish", ("clinics", QUEUE, SHORT_QUEUE))
-    assert check(PUBLISHED, repo.edits().git, repo.record) is False
+    assert check() is False
     assert repo.take_published(apply=True)["problems"] == 0
-    assert check(PUBLISHED, repo.edits().git, repo.record) is True
+    repo.build()
+    repo.commit("step 12")
+    assert check() is True
     with repo.on_main():
         repo.edit("clinics", "title: כותרת clinics\n", "title: כותרת חדשה\n", front_matter=True)
         repo.commit("a new title")
     assert repo.take_published(apply=True)["problems"] == 1  # the run that read THEIRS ended with a problem
-    assert check(PUBLISHED, repo.edits().git, repo.record) is False
+    assert check() is False
 
 
 def test_check_publish_through_the_command(repo: Repository, monkeypatch: pytest.MonkeyPatch,
@@ -259,6 +267,11 @@ def test_check_publish_through_the_command(repo: Repository, monkeypatch: pytest
     monkeypatch.setattr(repo_edits, "RepoEdits", lambda files: repo.edits())
     repo.owner_commit("A", ("clinics", OPENING, ALL))
     repo_edits.main(["--theirs", PUBLISHED, "--apply"])
+    with pytest.raises(SystemExit):  # taken in, not built yet
+        repo_edits.main(["--theirs", PUBLISHED, "--check-publish"])
+    assert "run step 12 and commit it" in caplog.text
+    repo.build()
+    repo.commit("step 12")
     repo_edits.main(["--theirs", PUBLISHED, "--check-publish"])
     repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
     with pytest.raises(SystemExit) as stopped:
@@ -321,3 +334,141 @@ def test_an_owners_anchor_on_a_heading_with_a_link_is_said_to_be_lost(repo: Repo
         result = repo.take_published(apply=True)
     assert _clinics(result)["status"] == TAKEN and result["problems"] == 1
     assert any("see-costs" in message and "not kept" in message for message in caplog.messages)
+
+
+# ------------------------------------------------------------------ round five (2026-12-19)
+
+def _undo_last(repo: Repository) -> None:
+    repo.owner.store.undo(read_fixes(repo.owner.ws.fixes_path)["accepts"][-1]["id"])
+
+
+def _left_out_for_good(repo: Repository) -> None:
+    """Two more runs leave the page out, write nothing and count no problem."""
+    files = repo.owner.files_now()
+    for _ in range(2):
+        result = repo.take_published(apply=True)
+        assert _clinics(result)["status"] == LEFT_OUT and result["problems"] == 0
+        assert repo.owner.files_now() == files
+
+
+def test_an_edit_undone_in_the_editor_stays_out_after_a_newer_edit_was_taken_in(repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    _undo_last(repo)
+    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
+    assert _clinics(repo.take_published(apply=True))["status"] == TAKEN
+    _left_out_for_good(repo)
+    body = repo.owner.body("clinics")
+    assert OPENING in body and ALL not in body and SHORT_QUEUE in body
+
+
+def test_an_older_take_in_restored_in_the_editor_stays_out(repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    repo.owner_commit("B", ("clinics", QUEUE, SHORT_QUEUE))
+    repo.take_published(apply=True)
+    repo.owner.save("clinics", restores="clinics:E1")  # the page as it was before A, B kept
+    _left_out_for_good(repo)
+    body = repo.owner.body("clinics")
+    assert OPENING in body and ALL not in body and SHORT_QUEUE in body
+
+
+def test_an_edit_typed_back_in_the_editor_stays_out(repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    repo.owner.save("clinics", repo.owner.replaced("clinics", ALL, OPENING))
+    _left_out_for_good(repo)
+    assert OPENING in repo.owner.body("clinics")
+
+
+def test_an_edit_the_owner_takes_back_in_the_repository_leaves_the_store(repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    repo.owner_commit("A out again", ("clinics", ALL, OPENING))
+    result = repo.take_published(apply=True)
+    page = _clinics(result)
+    assert page["status"] == TAKEN and result["problems"] == 0
+    assert page["edits"] == [{"old": "כל מרפאות", "new": "מרפאות"}] and OPENING in repo.owner.body("clinics")
+
+
+def test_an_undone_edit_made_again_after_a_publish_and_a_change_of_the_pipeline_is_taken_in(repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    _undo_last(repo)
+    repo.publish()  # A leaves the site; the index is as it was, so BASE does not move
+    repo.owner.save("clinics", repo.owner.replaced("clinics", QUEUE, SHORT_QUEUE))  # the pipeline goes on
+    repo.owner_commit("A again", ("clinics", OPENING, ALL))
+    result = repo.take_published(apply=True)
+    body = repo.owner.body("clinics")
+    assert _clinics(result)["status"] == TAKEN and result["problems"] == 0 and ALL in body and SHORT_QUEUE in body
+
+
+def test_a_taken_sentence_the_pipeline_reworded_is_left_out_and_its_removal_in_the_repository_is_not_placed(
+        repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    repo.owner.save("clinics", repo.owner.replaced("clinics", ALL, "פתיח על כלל המרפאות."))
+    result = repo.take_published(apply=True)
+    assert _clinics(result)["status"] == LEFT_OUT and result["problems"] == 0
+    repo.owner_commit("A out again", ("clinics", ALL, OPENING))
+    result = repo.take_published(apply=True)
+    assert _clinics(result)["status"] == NOT_PLACED and result["problems"] == 1
+
+
+@pytest.mark.parametrize("squash", [False, True])
+def test_the_routine_goes_on_after_a_publish_when_the_owner_edited_nothing(repo: Repository, squash: bool) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    repo.publish(squash=squash)
+    repo.owner.save("clinics", repo.owner.replaced("clinics", QUEUE, SHORT_QUEUE))  # the pipeline goes on
+    repo.build()
+    repo.commit("step 12")
+    result = repo.take_published(apply=True)
+    assert result["stopped"] is False and result["problems"] == 0
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
+
+
+def test_an_owners_anchor_on_a_heading_the_pipeline_renamed_is_said_to_be_lost(repo: Repository) -> None:
+    line = next(line for line in repo.docs("clinics").splitlines() if line.startswith("## בדיקות {#"))
+    repo.owner_commit("an anchor", ("clinics", line, "## בדיקות {#blood-tests}"))
+    repo.owner.save("clinics", repo.owner.replaced("clinics", "## בדיקות", "## בדיקות הדם"))
+    result = repo.take_published(apply=True)
+    assert _clinics(result)["lost_anchors"] == ["בדיקות {#blood-tests}"] and result["problems"] == 1
+
+
+def test_an_owners_anchor_that_is_kept_is_not_said_to_be_lost(repo: Repository) -> None:
+    line = next(line for line in repo.docs("clinics").splitlines() if line.startswith("## בדיקות {#"))
+    repo.owner_commit("an anchor", ("clinics", line, "## בדיקות {#blood-tests}"))
+    for _ in range(2):
+        result = repo.take_published(apply=True)
+        assert _clinics(result)["lost_anchors"] == [] and result["problems"] == 0
+
+
+def _change_file(repo: Repository, name: str, more: str) -> None:
+    path = repo.root / name
+    path.write_text(path.read_text(encoding="utf-8") + more, encoding="utf-8")
+
+
+def test_the_owners_edit_of_the_mkdocs_file_is_a_problem(repo: Repository) -> None:
+    with repo.on_main():
+        _change_file(repo, "mkdocs.yml", "\n# the owner's line\n")
+        repo.commit("the owner edits mkdocs.yml")
+    result = repo.take_published(apply=True)
+    assert result["other_files"] == ["mkdocs.yml"] and result["problems"] == 1
+
+
+def test_the_pipelines_own_files_published_without_an_index_change_are_no_problem(repo: Repository) -> None:
+    _change_file(repo, "mkdocs.yml", "\n# the pipeline's line\n")
+    _change_file(repo, "docs/about.md", "\nשורה של הצינור.\n")
+    repo.commit("the pipeline's own change of two files")
+    with repo.on_main():  # published as the routine does, the index as it was
+        repo.git("merge", "-q", "--no-ff", "--no-commit", PIPELINE, check=False)
+        repo.commit("publish")
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    result = repo.take_published(apply=True)
+    assert result["base"] == repo.base and result["other_files"] == [] and result["problems"] == 0
+    with repo.on_main():
+        _change_file(repo, "docs/about.md", "\nשורה של הבעלים.\n")
+        repo.commit("the owner edits the about page")
+    result = repo.take_published(apply=True)
+    assert result["other_files"] == ["docs/about.md"] and result["problems"] == 1

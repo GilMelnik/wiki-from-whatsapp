@@ -27,32 +27,36 @@ never makes an edit twice and never reads the pipeline's own changes since BASE 
 - a conflict (the owner and the pipeline changed the same words differently): ``not placed``,
   with both sides' passages.
 
-One exception, the owner's later decision in the Editor: when the page's last save made by the
-command was undone or restored since, and the published branch still holds what that save took
-in (the save's ``repository.base`` is this run's BASE, and at no commit of the published
-branch's own line after the save's commit was the page's text BASE's again; a commit git no
-longer has counts as no record), the page is ``left out`` while THEIRS' text is still that
-save's commit's; when THEIRS changed since, the merge starts from that commit's text instead
-of BASE's, so what the owner undid stays out and THEIRS' newer edits come in. Once the
-published branch went back to BASE's text (a publish took the undone edit off the site, or the
-owner did by hand), the exception is over: what THEIRS holds now is the owner's newer word,
-taken in as any edit (also the same edit made again).
+What was taken in since BASE is not read as new again. BASE does not move until a publish
+changes the index, so the page's latest save made by the command with this run's BASE (its
+``repository.base``) marks where the merge starts: from the page's text at that save's commit
+(a commit git no longer has counts as no such save), since the store held all of it then.
+What the store changed since (an undo, a restore or a hand change in the Editor, the pipeline)
+is then OURS' change and stands; what the published branch changed since is THEIRS' and comes
+in, also when it takes the earlier edit out again. When the merge takes nothing in although
+the store no longer holds all that save took in, the page is ``left out``. One case goes back
+to BASE: the store holds nothing of what that save took in any more, and at a commit of the
+published branch's own line after the save's commit the page's text was BASE's again (a
+publish took the edit off the site without changing the index, or the owner did by hand); what
+THEIRS holds now is the owner's newer word, taken in as any edit (also the same edit made
+again).
 
 The owner's anchors (``## כותרת {#my-anchor}``): every heading of THEIRS with an anchor that
 the page's text holds after the take-in (taken now, or already in the store) and whose anchor
 the stored record does not give it is stored in ``heading_anchors.json``
 (``heading_anchors.with_owner_anchors``, checked before the save: an anchor in use refuses the
-page) after the text is saved; an anchor on a heading whose text holds a link is never
-matched (the docs file and the page's text write the link differently): it is said, not kept,
-and the heading gets a model's anchor at the next step 12; when storing fails the page is ``failed`` ("text saved, anchors NOT
-stored: run again") and the next run stores them. A heading without an anchor is reported (the
+page) after the text is saved; when storing fails the page is ``failed`` ("text saved, anchors
+NOT stored: run again") and the next run stores them. An owner's anchor (one THEIRS' file gives
+a heading and BASE's did not) that is neither stored so nor in the stored record already is
+said as not kept: its heading is not in the page's text after the take-in (the pipeline renamed
+it, or the edit was not taken in), or the heading's text holds a link (the docs file and the
+page's text write a link differently, so it is never matched). A heading without an anchor is reported (the
 next step 12 asks the model for one). A front matter change is reported and not taken in.
 """
 
 from __future__ import annotations
 
 import difflib
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,8 +92,6 @@ TAKEN, WOULD_TAKE, IN_STORE, UP_TO_DATE = "taken", "would take", "already in the
 LEFT_OUT, REFUSED, NOT_PLACED, GONE, FAILED = "left out", "refused", "not placed", "gone", "failed"
 # The outcomes that leave an owner's edit out of the store; the command's exit status says so.
 PROBLEMS = (FAILED, REFUSED, NOT_PLACED)
-# A link in a heading's text as a docs file writes it.
-_LINKED = re.compile(r"\]\([^()\s]*\.md\)")
 
 
 def _headings(text: str) -> list[tuple[StoredHeading, bool]]:
@@ -118,8 +120,8 @@ def _text_headings(text: str) -> set[tuple[int, str]]:
 @dataclass(frozen=True)
 class PageEdit:
     """One page's docs file at BASE (``base``, the commit) and at THEIRS (``commit``; ``theirs``,
-    the file): their texts, the front matter keys that differ and THEIRS' headings without an
-    anchor."""
+    the file): their texts, the front matter keys that differ, THEIRS' headings without an
+    anchor and the owner's anchors (the anchored headings of THEIRS that BASE's file lacks)."""
 
     page_id: str
     base: str
@@ -129,6 +131,7 @@ class PageEdit:
     theirs_text: str
     front_matter: list[str]
     unanchored: list[str]
+    owner_anchors: list[StoredHeading]
 
     @staticmethod
     def of(page_id: str, commits: tuple[str, str], before: str, theirs: str) -> PageEdit:
@@ -136,9 +139,11 @@ class PageEdit:
         old = read_docs_page(before, TWINS.labels_dir, f"{name} at BASE")
         new = read_docs_page(theirs, TWINS.labels_dir, f"{name} at THEIRS")
         keys = sorted({*old.front_matter, *new.front_matter})
+        was = anchored(before)
         return PageEdit(page_id, *commits, theirs, old.text, new.text,
                         [key for key in keys if old.front_matter.get(key) != new.front_matter.get(key)],
-                        [heading.text for heading, carries in _headings(theirs) if not carries])
+                        [heading.text for heading, carries in _headings(theirs) if not carries],
+                        [heading for heading in anchored(theirs) if heading not in was])
 
 
 @dataclass
@@ -168,6 +173,25 @@ def _misfit(body: str, edits: Sequence[Mapping[str, str]]) -> str:
     if missing:
         return "These are not found exactly once in the page's text as it is stored now: " + ", ".join(missing)
     return "Two of its replacements touch the same text in the page as it is stored now."
+
+
+def taken_since(saves: Sequence[Mapping[str, Any]], base: str) -> Mapping[str, Any] | None:
+    """The page's latest save made by the command when that run's BASE was ``base`` (``None``:
+    its latest such save had another BASE, or it has none)."""
+    save = next((save for save in reversed(saves) if save.get("repository")), None)
+    return save if save is not None and save["repository"].get("base") == base else None
+
+
+@dataclass(frozen=True)
+class Before:
+    """The page's latest take-in since BASE: the page's ``text`` at its commit (the merge starts
+    from it), whether the store still holds all it took in (``held``), the save as said and
+    what became of it since (``how``)."""
+
+    text: str
+    held: bool
+    said: str
+    how: str
 
 
 def unwritten(merged: str, ours: str, theirs: str) -> list[str]:
@@ -205,35 +229,36 @@ class PageTake:
 
     def _outcome(self, edit: PageEdit, status: str, reasons: Sequence[str] = (), **found: Any) -> Outcome:
         return Outcome(edit.page_id, status, front_matter=edit.front_matter, unanchored=edit.unanchored,
-                       reasons=list(reasons), lost_anchors=self._lost(edit), **found)
+                       reasons=list(reasons), lost_anchors=self._lost(edit, found.get("anchors", ())), **found)
 
-    def _lost(self, edit: PageEdit) -> list[str]:
-        """The owner's anchors on THEIRS' headings whose text holds a link, which the stored record
-        does not give them: never kept (the heading's text is not the page text's), so the next
-        step 12 gives the heading a model's anchor."""
+    def _lost(self, edit: PageEdit, kept: Sequence[str]) -> list[str]:
+        """The owner's anchors that this take-in does not keep (``kept``: those it does) and the
+        stored record does not give their headings (see the module docstring)."""
         stored = {heading.text: heading.anchor
                   for heading in load_records(self.anchors_path).get(edit.page_id, PageAnchors()).headings}
-        return [f"{heading.text} {{#{heading.anchor}}}" for heading in anchored(edit.theirs)
-                if _LINKED.search(heading.text) and stored.get(heading.text) != heading.anchor]
+        said = [f"{heading.text} {{#{heading.anchor}}}" for heading in edit.owner_anchors
+                if stored.get(heading.text) != heading.anchor]
+        return [anchor for anchor in said if anchor not in kept]
 
-    def _undone(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]]) -> tuple[str, str] | None:
-        """When the page's last save made by the command was undone or restored in the Editor
-        since and the published branch still holds what it took in (see the module docstring):
-        the page's text at that save's commit, and the save said; ``None`` otherwise (also when
-        git no longer has the commit)."""
-        save = next((save for save in reversed(saves) if save.get("repository")), None)
-        if save is None or save["repository"].get("base") != edit.base:
-            return None
-        restored = next((other["id"] for other in saves if other.get("restores") == save["id"]), None)
-        if save["status"] != UNDONE and restored is None:
+    def _before(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]], ours: str) -> Before | None:
+        """The page's latest take-in since BASE, from whose commit's text the merge starts (see
+        the module docstring); ``None`` when the merge starts from BASE's text."""
+        save = taken_since(saves, edit.base)
+        if save is None:
             return None
         commit = save["repository"]["commit"]
         text = self._text_at(edit.page_id, commit)
-        if text is None or any(self._text_at(edit.page_id, later) == edit.base_text
-                               for later in self.git.line_since(commit, edit.commit)):
+        if text is None:
             return None
-        how = f"restored by {restored}" if restored else "undone"
-        return text, f"save {save['id']} (commit {commit[:12]}), {how} in the Editor since"
+        held = merge_texts(ours, edit.base_text, text).text == ours
+        if not held and merge_texts(ours, text, edit.base_text).text == ours and any(
+                self._text_at(edit.page_id, later) == edit.base_text
+                for later in self.git.line_since(commit, edit.commit)):
+            return None
+        restored = next((other["id"] for other in saves if other.get("restores") == save["id"]), None)
+        how = ("undone in the Editor" if save["status"] == UNDONE
+               else f"restored by {restored} in the Editor" if restored else "changed in the store")
+        return Before(text, held, f"save {save['id']} (commit {commit[:12]})", how)
 
     def _text_at(self, page_id: str, commit: str) -> str | None:
         """The page's text at ``commit`` (``None``: no such file there, or one that is no page file)."""
@@ -264,13 +289,9 @@ class PageTake:
         site, page_id = self.site, edit.page_id
         if page_file(page_id) not in site.files:
             return self._outcome(edit, NOT_PLACED, ["A build would not publish the page now."])
-        undone = self._undone(edit, saves)
-        if undone is not None and undone[0] == edit.theirs_text:
-            return self._outcome(edit, LEFT_OUT, [f"Taken in before by {undone[1]}: left out."])
         ours = body_text(site.docs_body(page_id), TWINS.labels_dir)
-        # after an undone take-in, the merge starts from what it took in: what the owner undid
-        # in the Editor stays out, what the published branch changed since comes in
-        merged = merge_texts(ours, edit.base_text if undone is None else undone[0], edit.theirs_text)
+        before = self._before(edit, saves, ours)
+        merged = merge_texts(ours, edit.base_text if before is None else before.text, edit.theirs_text)
         if merged.text is None:
             return self._outcome(edit, NOT_PLACED, [
                 "The owner and the pipeline changed the same words differently: "
@@ -282,9 +303,12 @@ class PageTake:
             return self._outcome(edit, REFUSED, [f"Its anchors cannot be stored: {exc}"])
         done = TAKEN if apply else WOULD_TAKE
         if merged.text == ours:
-            status = IN_STORE if edit.theirs_text == ours else UP_TO_DATE
-            reasons = [] if status == IN_STORE else ["The published branch lacks only what the pipeline changed "
-                                                     "since BASE."]
+            if before is not None and not before.held:
+                status, reasons = LEFT_OUT, [f"Taken in before by {before.said} and {before.how} since: left out."]
+            elif edit.theirs_text == ours:
+                status, reasons = IN_STORE, []
+            else:
+                status, reasons = UP_TO_DATE, ["The published branch lacks only what the pipeline changed since BASE."]
             if record is None:
                 return self._outcome(edit, status, reasons, expected=ours)
             if apply:
@@ -296,8 +320,8 @@ class PageTake:
             return self._outcome(edit, NOT_PLACED, ["The merge writes a sentence neither the store nor the published "
                                                     "branch has: " + "; ".join(strange)])
         outcome = self._save(edit, ours, merged.text, (record, anchors), apply)
-        if undone is not None:
-            outcome.reasons.insert(0, f"Merged from the text taken in by {undone[1]}: what the owner undid there "
+        if before is not None and not before.held:
+            outcome.reasons.insert(0, f"Merged from the text taken in by {before.said}: what was {before.how} since "
                                       "stays out, the published branch's newer edits come in.")
         return outcome
 
