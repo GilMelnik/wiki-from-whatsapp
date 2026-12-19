@@ -89,6 +89,15 @@ def test_a_warning_does_not_stop_a_save_the_owner_saw(owner: Owner) -> None:
     assert owner.saves("clinics")[0]["warnings"] == [warning["text"]]
 
 
+def test_a_heading_of_the_titles_level_is_a_warning(owner: Owner) -> None:
+    body = owner.replaced("clinics", "## תורים", "# תורים")
+    [warning] = owner.check("clinics").edited(body).warnings
+    assert warning["text"].startswith("A line is a heading of level 1") and warning["where"] == [[
+        "בדיקות"]]
+    assert owner.check("clinics").edited(owner.replaced("clinics", "## תורים",
+                                                        "## תורים בעיר")).warnings == []
+
+
 def test_a_deleted_last_mark_leaves_the_claim_out_by_the_owners_decision(owner: Owner) -> None:
     body = owner.replaced("clinics", TOR, "משפט על תורים.")
     answer = owner.save("clinics", body)

@@ -315,18 +315,6 @@ def record_side(payload: dict[str, Any], page_id: str, kind: str, ask: Mapping[s
                     for index, item in enumerate(items, start=1)]
 
 
-def add_save(payload: dict[str, Any], page_id: str, save: Mapping[str, Any]) -> dict[str, Any]:
-    """Add an owner's save of ``page_id`` (``EDITOR``) to ``payload`` with its id, as one the
-    store has still to take (``proposed``; the store's accept marks it ``accepted``); returns
-    it."""
-    page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
-    saves = page.setdefault(EDITOR, {SIDE_LISTS[EDITOR]: []})[SIDE_LISTS[EDITOR]]
-    entry = {"id": f"{page_id}:E{len(saves) + 1}", **save, "status": PROPOSED, "problem": "",
-             "decided_at": None}
-    saves.append(entry)
-    return entry
-
-
 def record_language(payload: dict[str, Any], page_id: str, ask: Mapping[str, Any],
                     edits: Sequence[Mapping[str, Any]]) -> None:
     """``record_side`` of a step-11 ask."""

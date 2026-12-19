@@ -25,7 +25,8 @@ the owner edits the text they see), its claims now, the plan and the fixes file.
   page did not have (``checks.new_problems``, with the sentences of the page before as kept
   text, as an accepted fix is checked), in plain English, with the sections it stands in
   (``where``: the headings, ``[]`` for the opening). A disputed claim that loses its last
-  mark is one of them ("must stay cited").
+  mark is one of them ("must stay cited"); so is a new heading line of level 1 (``#``, the
+  level of the page's title, which the site shows above the text).
 - ``stopped``: the proposals that wait for the owner (fixes, refined sections, language
   edits) whose text fits the page now and would not after the save.
 - ``sentences``: the fingerprints of the sentences the owner typed or changed (those of the
@@ -81,6 +82,9 @@ EDIT, RESTORE = "edit", "restore"
 WAITING_KINDS = (FIXES, REFINE, LANGUAGE)
 Place = dict[str, Any] | None
 _QUOTED = re.compile(r"«([^»]*)»")
+_TITLE_LINE = re.compile(r"^#[ \t].*$", re.MULTILINE)
+TITLE_WARNING = ("A line is a heading of level 1 (#), the level of the page's title: the site "
+                 "would show it as a second title. Use ## or ###")
 # Step 8's problems as the owner reads them: the start of a problem (its text up to ": "), and
 # the plain words said in its place; ``{0}`` takes a number of the start.
 _WORDINGS = (
@@ -345,6 +349,11 @@ class EditCheck:
         found = new_problems(problems(self.parts.answer(), rules), problems(after.answer(), rules))
         old = {fingerprint(sentence) for sentence in sentences(before)}
         typed = sorted({fingerprint(sentence) for sentence in sentences(body)} - old)
-        return OwnerEdit(edits, [], [owner_warning(problem, before, body) for problem in found],
-                         claims, self._stopped(body), typed, after)
+        warnings = [owner_warning(problem, before, body) for problem in found]
+        titles = [line for line in _TITLE_LINE.finditer(body)
+                  if line.group(0) not in _TITLE_LINE.findall(before)]
+        if titles:
+            warnings.append({"text": TITLE_WARNING,
+                             "where": [where_at(body, line.start()) for line in titles]})
+        return OwnerEdit(edits, [], warnings, claims, self._stopped(body), typed, after)
 

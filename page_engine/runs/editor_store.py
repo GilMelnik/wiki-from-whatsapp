@@ -5,7 +5,7 @@
 An owner's edit is a FOURTH KIND of the store (``OWNER_EDITS``, ``fixes_file.EDITOR``) that the
 owner accepts by saving it: ``EditorStore.save`` checks the new body on the page as it is under
 the store's locks (``page_engine.fixes.owner_edit``: refused, or with its warnings), files the
-save's record in the fixes file (``fixes_file.add_save``: the page's ``editor.saves``) and takes
+save's record in the fixes file (``add_save``: the page's ``editor.saves``) and takes
 it as an accept takes a proposal (``FixStore._accepted``): the page is written by the code an
 accepted fix is written by (``PageRun.fixed``, ``page_files.write_pages``: both pages files
 and the fixes file backed up, the front matter built in code, the summary and the entities
@@ -28,13 +28,15 @@ refused (``FixRefused``), so an edit made on an old screen never overwrites a ne
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
 from page_engine.fixes.fix import FixMisfit, PageParts
 from page_engine.fixes.fixes_file import (
     EDITOR,
-    add_save,
+    PROPOSED,
+    SIDE_LISTS,
     read_fixes,
     stored_parts,
     stored_state,
@@ -52,6 +54,18 @@ from page_engine.runs.fix_store import (
 from page_engine.runs.page_files import PageFiles, Wiki
 from page_engine.runs.planner import Job
 from utils.file_lock import file_locks
+
+
+def add_save(payload: dict[str, Any], page_id: str, save: Mapping[str, Any]) -> dict[str, Any]:
+    """Add an owner's save of ``page_id`` (``EDITOR``) to ``payload`` with its id, as one the
+    store has still to take (``proposed``; the store's accept marks it ``accepted``); returns
+    it."""
+    page = payload["pages"].setdefault(page_id, {"asks": [], "fixes": []})
+    saves = page.setdefault(EDITOR, {SIDE_LISTS[EDITOR]: []})[SIDE_LISTS[EDITOR]]
+    entry = {"id": f"{page_id}:E{len(saves) + 1}", **save, "status": PROPOSED, "problem": "",
+             "decided_at": None}
+    saves.append(entry)
+    return entry
 
 
 def edit_check(wiki: Wiki, job: Job | None, page_id: str) -> EditCheck:
