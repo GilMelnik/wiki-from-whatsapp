@@ -53,18 +53,14 @@ class Git:
         repository does not have ``one``)."""
         return self._run("merge-base", "--is-ancestor", one, two, check=False).returncode == 0
 
-    def last_change(self, ref: str, path: str) -> str | None:
-        """The newest commit in ``ref``'s history that changed ``path`` (``None``: none)."""
-        return self._run("log", "-1", "--format=%H", ref, "--", path).stdout.strip() or None
+    def changes_of(self, ref: str, path: str) -> list[str]:
+        """The commits in ``ref``'s history that changed ``path``, newest first."""
+        return self._run("log", "--format=%H", ref, "--", path).stdout.split()
 
     def line_since(self, one: str, two: str) -> list[str]:
         """The commits of ``two``'s own line (first parents only: the states the branch itself
         was in) that ``one`` does not reach, newest first."""
         return self._run("rev-list", "--first-parent", f"{one}..{two}").stdout.split()
-
-    def parent(self, commit: str) -> str | None:
-        """The first parent of ``commit`` (``None``: it has none)."""
-        return self._run("rev-parse", "--verify", "-q", f"{commit}^1", check=False).stdout.strip() or None
 
     def describe(self, commit: str) -> str:
         """``<short hash> <date> <subject>`` of a commit."""

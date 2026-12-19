@@ -227,9 +227,16 @@ def test_a_publish_the_owner_reverted_stops_the_run(repo: Repository, caplog: py
     published = repo.publish()
     with repo.on_main():
         repo.git("revert", "--no-edit", "-m", "1", published)
+        reverted = repo.git("rev-parse", "HEAD").strip()
     result = repo.take_published(apply=True)
     assert result["stopped"] is True and result["base"] is None
     assert any("revert" in message and "--base" in message for message in caplog.messages)
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
+    repo.owner_commit("the owner's edit in between", ("clinics", OPENING, ALL))
+    with repo.on_main():
+        repo.git("revert", "--no-edit", reverted)  # the publish's own index, and its stamp, are back
+    result = repo.take_published(apply=True)
+    assert result["stopped"] is True and result["base"] is None
     assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
 
 

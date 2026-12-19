@@ -131,19 +131,19 @@ class RepoEdits:
 
     def default_base(self, theirs: str) -> str:
         """The newest commit of ``theirs``' history that changed the index file (see the module
-        docstring); ``NoBase`` when there is none, or it did not move the index's ``generated_at``
-        forward (step 12 does at every index change): a hand edit, or a revert of a publish."""
-        commit = self.git.last_change(theirs, self.index_path)
-        if commit is None:
+        docstring); ``NoBase`` when there is none, or its index's ``generated_at`` is not later
+        than that of every earlier index of the history (step 12 moves it forward at every index
+        change): a hand edit, or a revert, also a revert of a revert, of a publish."""
+        commits = self.git.changes_of(theirs, self.index_path)
+        if not commits:
             raise NoBase(f"no commit of THEIRS changed {self.index_path}: give --base, the pipeline's last publish")
-        parent = self.git.parent(commit)
-        before = None if parent is None else self.git.show(parent, self.index_path)
-        now = json.loads(self.git.show(commit, self.index_path) or "{}")
-        if before is not None and (now.get("generated_at") or "") <= (json.loads(before).get("generated_at") or ""):
-            raise NoBase(f"the newest commit that changed {self.index_path}, {self.git.describe(commit)}, kept its "
-                         "generated_at or put an older one back: a hand edit or a revert, not step 12's publish. "
-                         "Give --base, the pipeline's last publish.")
-        return commit
+        now, *earlier = (json.loads(self.git.show(commit, self.index_path) or "{}").get("generated_at") or ""
+                         for commit in commits)
+        if earlier and now <= max(earlier):
+            raise NoBase(f"the newest commit that changed {self.index_path}, {self.git.describe(commits[0])}, kept "
+                         "its generated_at or put an earlier one back: a hand edit or a revert, not step 12's "
+                         "publish. Give --base, the pipeline's last publish.")
+        return commits[0]
 
     def site(self) -> Site:
         """A step 12 build of the data as it is now, in memory (no model, no link check)."""
@@ -407,7 +407,7 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path, accepted: str =
         logger.error(f"The --apply run of {record['at']} stopped: its log says why. Run the command again before "
                      "you publish.")
         return False
-    if record["problems"] and accepted != record["accept"]:
+    if record["problems"] and accepted != record.get("accept"):
         logger.error(f"The --apply run of {record['at']} ended with {record['problems']} problems"
                      + (", and --accepted is not the code of that run" if accepted else "")
                      + ": deal with them (its log says how) and run the command again; when each of them is one you "
