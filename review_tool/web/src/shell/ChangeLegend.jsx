@@ -14,10 +14,11 @@ function Sample({ className, children }) {
 }
 
 /** What each colour of the preview means (`counts`: changes.legendCounts, or for the fixes
- *  proposals.fixLegendCounts; a line per kind shown; `plainNote`: what the plain text is). Folded to one row of samples with a word or two
+ *  proposals.fixLegendCounts; a line per kind shown; `plainNote`: what the plain text is;
+ *  `noun`: what a proposal is called). Folded to one row of samples with a word or two
  *  each; opened, a line per kind. Open or folded is remembered in the browser, per tool
  *  (`toolId`). */
-export function ChangeLegend({ toolId, counts, plainNote = "Plain text does not change; runs of it are folded to their headings." }) {
+export function ChangeLegend({ toolId, counts, plainNote = "Plain text does not change; runs of it are folded to their headings.", noun = "fix" }) {
   const [open, setOpen] = useStoredState(toolId, "legendOpen", false);
   const rows = [
     counts.leaves > 0 && { key: "leaves", short: "leaves", sample: <Sample className={DELETED_CLASS}>טקסט</Sample>, text: "Struck through in red, “Leaves this page”: the text that leaves the page it is on." },
@@ -53,8 +54,8 @@ export function ChangeLegend({ toolId, counts, plainNote = "Plain text does not 
         </>
       ),
     },
-    counts.removed > 0 && { key: "removed", short: "taken out", sample: <Sample className={DELETED_CLASS}>מילים</Sample>, text: "Struck through in red: the words the fix takes out of the page." },
-    counts.added > 0 && { key: "added", short: "put in", sample: <Sample className={ADDED_CLASS}>מילים</Sample>, text: "Bold in green: the words the fix puts in, where they go." },
+    counts.removed > 0 && { key: "removed", short: "taken out", sample: <Sample className={DELETED_CLASS}>מילים</Sample>, text: `Struck through in red: the words the ${noun} takes out of the page.` },
+    counts.added > 0 && { key: "added", short: "put in", sample: <Sample className={ADDED_CLASS}>מילים</Sample>, text: `Bold in green: the words the ${noun} puts in, where they go.` },
     counts.versionAdded > 0 && { key: "versionAdded", short: "a reviewer's", sample: <Sample className={VERSION_ADDED_CLASS}>מילים</Sample>, text: "Bold in violet, underlined: words only the reviewer's version puts in." },
     counts.versionLeftOut > 0 && {
       key: "versionLeftOut",
@@ -90,7 +91,7 @@ export function ChangeLegend({ toolId, counts, plainNote = "Plain text does not 
               <span>{row.text}</span>
             </p>
           ))}
-          {counts.versionsOverModel > 0 && <p>Inside a reviewer's version, green and red keep their meaning: the same as the model's fix.</p>}
+          {counts.versionsOverModel > 0 && <p>Inside a reviewer's version, green and red keep their meaning: the same as the model's {noun}.</p>}
           <p>{plainNote}</p>
         </>
       )}

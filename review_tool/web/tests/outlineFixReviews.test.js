@@ -2,22 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHANGE_CLOSE, CHANGE_OPEN, inline } from "../src/shell/markdown.js";
 import { filteredSections, fixLegendCounts } from "../src/shell/proposals.js";
-import {
-  FIX_FILTERS,
-  FIXES_KIND,
-  fixPageActions,
-  fixSections,
-  isSound,
-  namesText,
-  needsLook,
-  pageNotes,
-  reviewBadges,
-  reviewerName,
-  soundConfirm,
-  soundIds,
-  suggestionGroups,
-  versionDifferences,
-} from "../src/tools/outline/fixes.js";
+import { namesText, reviewBadges, reviewerName, suggestionGroups, versionDifferences } from "../src/shell/reviews.js";
+import { FIX_FILTERS, FIXES_KIND, fixPageActions, fixSections, isSound, needsLook, pageNotes, soundConfirm, soundIds } from "../src/tools/outline/fixes.js";
 
 // Synthetic answers of GET /fixes/page with the reviews of each fix (task 116).
 const review = (by, verdict = "sound", suggestion = null) => ({ by, verdict, note: "A note.", suggestion });

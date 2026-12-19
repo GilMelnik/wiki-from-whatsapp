@@ -1,12 +1,13 @@
 // Pure helpers of the Outline tool's Fixes list (no React): what is particular to the fixes the
 // update call proposes (the short word of each kind, the claims a reject would leave off the
-// page, what the list and its confirmations say, the reviews of a fix: who said what, the
-// versions the reviewers proposed, the fixes sound for every reviewer), gathered in FIXES_KIND. The list itself, a
-// page of fixes and the decisions are the shell's code for every kind of proposal
-// (proposals.js, ProposalsPanel.jsx, ProposalsList.jsx, useProposals.js); the Proofreading tool
-// draws the language edits with the same code and its own words.
+// page, what the list and its confirmations say, the fixes sound for every reviewer and their
+// accept), gathered in FIXES_KIND. The list itself, a page of fixes, the decisions and the
+// reviews of a proposal (who said what, the versions the reviewers proposed) are the shell's
+// code for every kind of proposal (proposals.js, reviews.js, ProposalsPanel.jsx,
+// FixReviews.jsx, ProposalsList.jsx, useProposals.js); the Proofreading tool draws the
+// language edits with the same code and its own words.
 
-import { accountingLines, countText, formatCount, listSummary, pageCounts, PROPOSED, REJECT } from "@shell";
+import { countText, formatCount, listSummary, pageCounts, PROPOSED, REJECT, reviewBadges, reviewsProblemNotes } from "@shell";
 
 // What a proposal is called in the counts and confirmations of a kind: the fixes', and the
 // refined sections' (refine.js).
@@ -37,74 +38,8 @@ export function emptyText(list) {
   return null;
 }
 
-// A review's verdict (GET /fixes/page `reviews.shown[].verdict`): its word and its chip.
-export const VERDICTS = {
-  sound: { label: "Sound", badge: "badge-emerald" },
-  minor: { label: "Small flaw", badge: "badge-amber" },
-  fault: { label: "Fault", badge: "badge-rose" },
-};
-// The route of "Accept this version" and of "Accept all sound" (POST /fixes/<route>).
-export const ACCEPT_VERSION = "accept_version";
+// The route of "Accept all sound" (POST /fixes/accept_sound).
 export const ACCEPT_SOUND = "accept_sound";
-
-/** "Orchestrator", "Reader 2": who wrote a review (`by`). */
-export function reviewerName(by) {
-  if (by === "orchestrator") return "Orchestrator";
-  const reader = /^reader-(\d+)$/.exec(by ?? "");
-  return reader ? `Reader ${reader[1]}` : by;
-}
-
-/** "Reader 1", "Reader 1 and Reader 2", "Orchestrator, Reader 1 and Reader 2". */
-export function namesText(names) {
-  const shown = names.map(reviewerName);
-  return shown.length < 2 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
-}
-
-/** A value as JSON with its keys in order: equal values give equal text. */
-function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
-  return JSON.stringify(value);
-}
-
-/** The versions the reviewers of a fix proposed, each once with every reviewer who proposed the
- *  same change (its `why` aside): [{key, by: [by], suggestion}] in the reviews' order. */
-export function suggestionGroups(fix) {
-  const groups = new Map();
-  for (const review of fix.reviews?.shown ?? []) {
-    const { suggestion } = review;
-    if (!suggestion) continue;
-    const key = canonical([suggestion.edits, suggestion.joins, suggestion.points, suggestion.left_out]);
-    if (groups.has(key)) groups.get(key).by.push(review.by);
-    else groups.set(key, { key, by: [review.by], suggestion });
-  }
-  return [...groups.values()];
-}
-
-/** A claim line as compared between versions: what it does, not the words on why (`why`). */
-function lineKey({ why: _why, ...line }) {
-  return canonical(line);
-}
-
-/** How a reviewer's version (`suggestion`) differs from the model's fix (`model`; both with a
- *  fix's fields): `sameText` when its edits are the model's; its claim lines
- *  (proposals.accountingLines), each with `differs` when the model's fix has no line of the
- *  same whole content; the model's lines it does not have (`dropped`); and whether any of
- *  its claim lines differs (`claimsDiffer`). */
-export function versionDifferences(model, suggestion) {
-  const modelLines = accountingLines(model);
-  const versionLines = accountingLines(suggestion);
-  const ours = new Set(modelLines.map(lineKey));
-  const theirs = new Set(versionLines.map(lineKey));
-  const lines = versionLines.map((line) => ({ ...line, differs: !ours.has(lineKey(line)) }));
-  const dropped = modelLines.filter((line) => !theirs.has(lineKey(line)));
-  return {
-    sameText: canonical(model.edits ?? []) === canonical(suggestion.edits ?? []),
-    claimsDiffer: dropped.length > 0 || lines.some((line) => line.differs),
-    lines,
-    dropped,
-  };
-}
 
 /** A proposed fix that every reviewer called sound (enough of them) and that fits the page now. */
 export function isSound(fix) {
@@ -127,23 +62,10 @@ export const FIX_FILTERS = [
   { id: "look", label: "Needs a look", keep: needsLook },
 ];
 
-/** The badges of a page in the list (GET /fixes `pages[].reviews`): how many of its waiting
- *  fixes are sound for every reviewer, carry a reviewer's version, have a "Fault", have no
- *  review yet. */
-export function reviewBadges(page) {
-  const counts = page.reviews ?? {};
-  return [
-    counts.sound > 0 && { key: "sound", text: `${formatCount(counts.sound)} sound`, title: "Sound for every reviewer", tone: "badge-emerald" },
-    counts.suggestion > 0 && { key: "suggestion", text: `${formatCount(counts.suggestion)} with a version`, title: "A reviewer proposed another version", tone: "badge-sky" },
-    counts.fault > 0 && { key: "fault", text: `${formatCount(counts.fault)} fault`, title: "A reviewer found a fault", tone: "badge-rose" },
-    counts.unreviewed > 0 && { key: "unreviewed", text: `${formatCount(counts.unreviewed)} not reviewed`, title: "No review yet", tone: "badge-slate" },
-  ].filter(Boolean);
-}
-
 /** The notes above a page's fixes: the reviews file's problem, and how many fixes are sound
  *  (`nouns`: what a proposal is called, FIX_NOUNS). */
 export function pageNotes(page, nouns = FIX_NOUNS) {
-  const notes = page.reviews_problem ? [{ tone: "warning", text: `The reviews cannot be shown: ${page.reviews_problem}` }] : [];
+  const notes = reviewsProblemNotes(page);
   const waiting = pageCounts(page).proposed;
   if (!waiting) return notes;
   const sound = soundIds(page).length;
@@ -219,7 +141,7 @@ export function rowBadges(page, title = ROW_TITLE) {
 // What the Fixes view says and where it asks: its routes (GET /fixes, /fixes/page, POST
 // /fixes/accept | reject | undo | accept_version | accept_sound), its words, the keys its
 // choices are remembered under, its filter ("Needs a look") and its notes. The reviews of each
-// fix are drawn by FixReviews.jsx (the tool adds it as `FixExtra`).
+// fix are drawn by the shell's FixReviews.jsx (the tool adds it as `FixExtra`).
 export const FIXES_KIND = {
   route: "/fixes",
   title: "Proposed fixes",

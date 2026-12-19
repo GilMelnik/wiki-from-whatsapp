@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
-import { Bidi, countText, FIXES_ARTIFACT, formatCount, Layout, Panel, PanelState, ProposalsOverview, ProposalsPanel, UpdateFilter, useNarrow, useProposals, useResource, useStoredState, useToast } from "@shell";
+import { Bidi, countText, FIXES_ARTIFACT, FixReviews, formatCount, Layout, Panel, PanelState, ProposalsOverview, ProposalsPanel, UpdateFilter, useNarrow, useProposals, useResource, useStoredState, useToast } from "@shell";
 import { api } from "./api.js";
 import { FIXES_KIND } from "./fixes.js";
-import { FixReviews } from "./FixReviews.jsx";
 import { REFINE_KIND } from "./refine.js";
 import { DecidedSuggestion, MovePanel } from "./MovePanel.jsx";
 import { OutlineList } from "./OutlineList.jsx";

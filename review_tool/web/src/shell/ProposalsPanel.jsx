@@ -30,8 +30,9 @@ import { useResource } from "./useResource.js";
 // the last accept" and the pages before and after stay in the footer. A decision goes with the
 // digest the page was loaded with: a page that changed meanwhile is refused and shown again.
 // A kind may add filters of the proposals shown (`kind.filters`, the first chosen first), notes
-// above them (`kind.pageNotes`) and a block under each proposal (`kind.FixExtra`: the Outline's
-// reviews of a fix, with its own decisions sent through the panel); a heading of each proposal
+// above them (`kind.pageNotes`) and a block under each proposal (`kind.FixExtra`: the reviews of
+// a proposal, FixReviews.jsx, with its own decisions sent through the panel); what a proposal
+// is called in the legend and the reviews (`kind.noun`, "fix" when none); a heading of each proposal
 // in place of its kind's chip (`kind.cardHeading(fix)`: a refined section's) and a line above
 // its claim accounting (`kind.accountingTitle`). A proposal's `warnings` show as amber notes;
 // the claims a page gives the texts of (`page.claims`) show those texts.
@@ -101,7 +102,7 @@ function CodeNote({ code }) {
 }
 
 /** The numbers an edit keeps but puts in another order: check each still belongs where it is. */
-function NumbersWarning({ warning }) {
+export function NumbersWarning({ warning }) {
   const lines = warningLines(warning);
   return (
     <div className="note note-warning space-y-1 text-xs">
@@ -188,7 +189,7 @@ function FixCard({ fix, page, kind, selected, onSelect, busy, onDecide, send, ti
       ))}
       {!fix.edits?.length && <p className="text-xs text-slate-500">This fix changes no text of the page.</p>}
       <Accounting fix={fix} claims={page.claims ?? null} title={kind.accountingTitle ?? null} />
-      {kind.FixExtra && <kind.FixExtra fix={fix} page={page} busy={busy} send={send} titles={titles} marks={marks} />}
+      {kind.FixExtra && <kind.FixExtra fix={fix} page={page} busy={busy} send={send} titles={titles} marks={marks} noun={kind.noun} />}
     </section>
   );
 }
@@ -346,7 +347,7 @@ export function ProposalsPanel({ kind, api, toolId, pageId, title, fixId, onFix,
                 </p>
               ))}
               <CodeNote code={page.code} />
-              <ChangeLegend toolId={toolId} counts={fixLegendCounts(page)} plainNote={kind.plainNote} />
+              <ChangeLegend toolId={toolId} counts={fixLegendCounts(page)} plainNote={kind.plainNote} noun={kind.noun} />
               {filters.length > 0 && <FilterChoice filters={filters} value={filterId} onChange={setFilterId} />}
               {sections.map((section) => (
                 <ProposalSection key={section.id} section={section} busy={busy} onAsk={setConfirming}>
