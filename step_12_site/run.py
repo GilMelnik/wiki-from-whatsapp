@@ -85,14 +85,14 @@ from step_5_same_complaint.release import withheld_ids
 from step_6_plan.hebrew_first import fails, latin_first
 from step_11_proofread.proofreader import sentence_split
 from step_12_site import agent_hook, heading_hook, hebrew_search
-from step_12_site.agent_pages import AgentPages
+from step_12_site.agent_pages import AgentPages, agent_settings
 from step_12_site.anchor_writer import AnchorWriter
 from step_12_site.browser import Browser, find_browser
 from step_12_site.content import HOME_FILE, INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site, label_file
 from step_12_site.entity_tags import load_decisions
 from step_12_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
 from step_12_site.info_pages import STATEMENT_CONFIG
-from step_12_site.index import index_text
+from step_12_site.index import agent_files
 from step_12_site.link_check import (
     ELSEWHERE,
     MOVED,
@@ -172,7 +172,7 @@ def build_config(
             "terms_path": SITE_CONFIG["terms"]["file"].removesuffix(".md") + "/",
             "terms_footer_text": SITE_CONFIG["terms"]["footer_link_text"],
             "accessibility": {**STATEMENT_CONFIG, "path": STATEMENT_CONFIG["file"].removesuffix(".md") + "/"},
-            "agent_markdown": {key: AGENT_CONFIG[key] for key in ("dir", "twin_file")},
+            "agent_markdown": agent_settings(),
             "heading_links": {
                 **{key: HEADING_LINKS[key] for key in ("copied", "copy_failed", "message_seconds", "icon")},
                 "anchors": {key: ANCHORS_CONFIG[key] for key in ("levels", "pattern")},
@@ -344,8 +344,8 @@ def run(
     links = _link_checks(pages, links_path, check_links, recheck_links, openers)
     site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
                 load_decisions(decisions_path), ProcessNumbers(counted, strict=True), links.opens)
-    files = {**_anchored(site.files, anchors_path, llm, use_batch), **AgentPages(site).files(),
-             WIKI_INDEX_FILE: index_text(site, docs_dir / WIKI_INDEX_FILE)}
+    docs = _anchored(site.files, anchors_path, llm, use_batch)
+    files = {**docs, **AgentPages(site).files(), **agent_files(site, docs, docs_dir / WIKI_INDEX_FILE)}
     config = build_config(
         site.nav,
         docs_dir=docs_dir,

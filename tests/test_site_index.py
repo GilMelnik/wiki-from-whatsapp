@@ -71,7 +71,12 @@ def test_index_fields_follow_the_contract_table(tmp_path: Path) -> None:
     assert agencies["out_links"] == ["clinics", "costs"]  # distinct, in order, no self, no code
     assert agencies["claims"]["total"] == 1
     assert agencies["updated_at"] == GENERATED_AT
-    assert agencies["text"] == BODY  # before link resolution
+    # the published text: every link [[published target|text]], a link to nothing published its
+    # text, the code as it is
+    assert agencies["text"] == (
+        "## רקע\n\n[[clinics|כותרת clinics]] ו-[[costs|עלויות]], שוב [[clinics|מרפאות]], [[agencies|עצמי]], "
+        "כותרת hospital [[label:usa|ארצות הברית]].\n\n```\n[[later-page]]\n```\n"
+    )
     assert "status" not in agencies
     costs, clinics = index["pages"][1:]
     assert costs["status"] == "draft" and costs["questions"] == [] and "summary" not in costs

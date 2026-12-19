@@ -3,12 +3,15 @@
 An agent that reads the Material HTML pays for navigation, scripts and markup around the text.
 Step 12 therefore also publishes, for every content page (home, wiki pages, label pages, the about,
 terms and accessibility pages), a markdown twin at ``<page url>index.md`` (``/georgia/`` -> ``/georgia/index.md``)
-and an ``/llms.txt`` that lists them (https://llmstxt.org). The twin of a wiki page is built from
-``Site.bodies``, the very text that ``wiki_index.json`` (and so the MCP ``get_page``) holds as
-``text``; only two things are done to it: wiki links become absolute links to the twins, and the
-reference marks (``[^g-…]``, meaningless without the list) are removed. Every twin starts with
-the site's disclaimer, so an agent passes the warning on; the MCP ``get_page`` opens every page with
-the same line (``wiki_index.json``).
+and an ``/llms.txt`` that lists them (https://llmstxt.org). The twin of a wiki page is made from
+the page's docs file as step 12 has just written it, by the functions the mkdocs hook makes it
+with again at every build (``agent_hook.read_docs_page``, ``agent_hook.twin_text``, called by
+``step_12_site.index.agent_files``): its text, the very text that ``wiki_index.json`` (and so the
+MCP ``get_page``) holds as ``text``, with two things done to it: wiki links become absolute
+links to the twins, and the reference marks (``[^g-…]``, meaningless without the list) are
+removed. This module writes the other twins and ``llms.txt``. Every twin starts with the site's
+disclaimer, so an agent passes the warning on; the MCP ``get_page`` opens every page with the
+same line (``wiki_index.json``).
 
 mkdocs would turn a ``.md`` file in ``docs/`` into an HTML page, so the twins are written under
 ``docs/<site.agent_markdown.dir>/`` (left out of the build with ``exclude_docs``) and the mkdocs
@@ -19,10 +22,9 @@ markdown for mkdocs: it sits in ``docs/`` and is copied as it is.
 from __future__ import annotations
 
 import re
-from typing import Any
 from urllib.parse import urljoin
 
-from page_engine.model.checks import CITATION
+from step_12_site.agent_hook import Twins
 from step_12_site.content import (
     ABOUT_CONFIG,
     ABOUT_FILE,
@@ -44,7 +46,6 @@ TWIN_FILE = AGENT_CONFIG["twin_file"]
 LLMS_FILE = AGENT_CONFIG["llms_file"]
 MCP_ROUTE = section("mcp")["route"]
 
-_MARKS = re.compile(rf"[ \t]*(?:{CITATION.pattern})+")
 _ADMONITION = re.compile(r'^(?:!!!|\?\?\?\+?)\s+[\w-]+(?:\s+"([^"]*)")?\s*$')
 _INDENT = "    "
 
@@ -84,14 +85,15 @@ def disclaimer_line() -> str:
     )
 
 
-def strip_marks(body: str) -> str:
-    """``body`` without its reference marks (and the space before them)."""
+def agent_settings() -> dict[str, str]:
+    """What the mkdocs hook needs to make the agents' copies of the wiki pages
+    (``extra.agent_markdown`` of mkdocs.yml, ``agent_hook.Twins``), from config.json."""
+    keys = ("dir", "twin_file", "page_line", "updated_line", "claims_line", "claims_dates_line")
+    return {**{key: AGENT_CONFIG[key] for key in keys}, "index_file": section("mcp")["index_file"],
+            "site_url": SITE_CONFIG["url"], "labels_dir": SITE_CONFIG["labels_dir"]}
 
-    def drop(match: re.Match[str]) -> str:
-        following = match.string[match.end() : match.end() + 1]
-        return "" if not following or following in " \t\n.,;:!?)]" else " "
 
-    return _MARKS.sub(drop, body)
+TWINS = Twins.of(agent_settings())
 
 
 def plain_admonitions(text: str) -> str:
@@ -114,20 +116,20 @@ def plain_admonitions(text: str) -> str:
 
 
 class AgentPages:
-    """The markdown twins and ``llms.txt`` of one :class:`Site`."""
+    """The markdown twins of one :class:`Site` other than the wiki pages', and ``llms.txt``."""
 
     def __init__(self, site: Site) -> None:
         self.site = site
 
     def files(self) -> dict[str, str]:
-        """``{docs-relative path: text}``: every twin under the agent folder, plus ``llms.txt``."""
+        """``{docs-relative path: text}``: the twins of the home, about, terms, accessibility and
+        label pages under the agent folder, plus ``llms.txt``."""
         site = self.site
         twins = {
             HOME_FILE: self._home(),
             ABOUT_FILE: self._plain(ABOUT_CONFIG["title"], ABOUT_FILE, site.about),
             TERMS_FILE: self._plain(TERMS_CONFIG["title"], TERMS_FILE, terms_body()),
             STATEMENT_FILE: self._plain(STATEMENT_CONFIG["title"], STATEMENT_FILE, statement_body()),
-            **{page_file(page_id): self._wiki_page(page_id) for page_id in site.order},
             **{label_file(label_id): self._label_page(label_id) for label_id in site.labels},
         }
         files = {twin_docs_path(docs_file): text for docs_file, text in twins.items()}
@@ -138,14 +140,7 @@ class AgentPages:
 
     def _header(self, title: str, docs_file: str) -> list[str]:
         """Title, the disclaimer in one line, the address of the HTML page."""
-        return [
-            f"# {title}",
-            "",
-            f"> {disclaimer_line()}",
-            "",
-            AGENT_CONFIG["page_line"].format(url=page_url(docs_file)),
-            "",
-        ]
+        return TWINS.header(title, page_url(docs_file), disclaimer_line())
 
     def _item(self, page_id: str) -> str:
         site = self.site
@@ -155,28 +150,6 @@ class AgentPages:
         return "\n".join([*self._header(title, docs_file), plain_admonitions(body).strip(), ""])
 
     # ---------------------------------------------------------------------- pages
-
-    def _wiki_page(self, page_id: str) -> str:
-        site = self.site
-        front_matter = site.pages[page_id]["front_matter"]
-        body = strip_marks(site.resolve_links(page_id, twin_url, report=False)).strip()
-        return "\n".join(
-            [*self._header(site.title(page_id), page_file(page_id)), body, "", "---", "", *self._about_page(front_matter), ""]
-        )
-
-    @staticmethod
-    def _about_page(front_matter: dict[str, Any]) -> list[str]:
-        """When the page was generated and how many claims it rests on (counts, no text)."""
-        claims = front_matter["claims"]
-        line = [
-            AGENT_CONFIG["updated_line"].format(updated=front_matter["generated"]["at"][:10]),
-            AGENT_CONFIG["claims_line"].format(**claims),
-        ]
-        if claims["first_claim_at"] and claims["last_claim_at"]:
-            line.append(
-                AGENT_CONFIG["claims_dates_line"].format(first=claims["first_claim_at"], last=claims["last_claim_at"])
-            )
-        return [" ".join(line)]
 
     def _label_page(self, label_id: str) -> str:
         """A label's twin; an entity tag's has no description (``Site._label_page``)."""
