@@ -32,6 +32,15 @@ The owner may edit the file by hand (e.g. to give a heading an anchor the model 
 it is checked when read (each anchor matches ``site.heading_links.anchors.pattern`` and is used
 once on its page), and a broken file stops the build.
 
+A heading the owner wrote in a docs file in the git repository with an anchor of their own
+(``## כותרת {#my-anchor}``) is stored here by ``step_12_site.repo_edits`` (``with_owner_anchors``,
+``store_records``), so the link they published keeps working and no model is asked for it: a
+stored heading with that anchor that the page no longer has takes the heading's text and level
+(the owner reworded it), else a stored heading with the same text takes the anchor (its old
+anchor is retired), else the heading is added after the headings before it. An anchor the page
+holds twice, the anchor of another heading the page still has, and a retired anchor are refused:
+an old link would open another section.
+
 ``HeadingAnchors.files`` writes each anchor into the heading's markdown line as an ``attr_list``
 id (``## כותרת {#choosing-a-donor}``), which ``toc`` keeps as the heading's id: the permalink,
 the table of contents and the search index follow it. Only ``docs/`` pages get it: the markdown
@@ -42,12 +51,12 @@ without an anchor never gets this far: ``MissingAnchor`` names the page and the 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from utils.config import section
+from utils.config import LLM_CONFIG, section
 from utils.json_io import read_json_if_present
 from utils.logging_setup import git_commit
 from utils.markdown import FENCE_OPEN_UNINDENTED, heading_scan
@@ -185,6 +194,64 @@ def _record(path: Path, key: str, entry: Any) -> PageAnchors:
     return record
 
 
+def with_owner_anchors(path: Path, key: str, record: PageAnchors, given: Sequence[StoredHeading],
+                       page: Sequence[StoredHeading], texts: Collection[str]) -> PageAnchors:
+    """``record`` (of the page ``key`` in ``path``) with the headings ``given`` their own
+    anchors by the owner (see the module docstring); ``page``: every heading of the page that
+    carries an anchor, in page order (``given`` among them); ``texts``: the texts of all the
+    page's headings. ``ValueError``, naming the headings, when the page holds one anchor twice,
+    when a given anchor is the stored anchor of another heading the page still has or a retired
+    one, or when an anchor is not one."""
+    where = f"{path}: page {key!r}"
+    for heading in page:
+        other = next((other for other in page if other.anchor == heading.anchor and other is not heading), None)
+        if other is not None:
+            raise ValueError(f"{where}: the headings «{heading.text}» and «{other.text}» both carry the "
+                             f"anchor {heading.anchor}")
+    for heading in given:
+        other = next((old for old in record.headings if old.anchor == heading.anchor
+                      and old.text != heading.text and old.text in texts), None)
+        if other is not None:
+            raise ValueError(f"{where}: the heading «{heading.text}» is given the anchor {heading.anchor} of "
+                             f"the heading «{other.text}», which the page still has")
+        if heading.anchor in record.retired:
+            raise ValueError(f"{where}: the heading «{heading.text}» is given the anchor {heading.anchor}, "
+                             "retired from a heading the page no longer has (an old link to it would open "
+                             "this section)")
+    headings, retired = list(record.headings), list(record.retired)
+    for heading in given:
+        same_anchor = next((spot for spot, old in enumerate(headings) if old.anchor == heading.anchor), None)
+        same_text = next((spot for spot, old in enumerate(headings) if old.text == heading.text), None)
+        if same_anchor is not None:
+            headings[same_anchor] = heading
+        elif same_text is not None:
+            retired.append(headings[same_text].anchor)
+            headings[same_text] = heading
+        else:
+            before = {old.anchor for old in page[:page.index(heading)]}
+            spot = max((spot + 1 for spot, old in enumerate(headings) if old.anchor in before), default=0)
+            headings.insert(spot, heading)
+    return _record(path, key, PageAnchors(tuple(headings), tuple(retired)).as_json())
+
+
+def store_records(path: Path, records: Mapping[str, PageAnchors], model: str | None = None) -> bool:
+    """Store ``records`` over the stored ones (every other page kept), with a backup of the old
+    file, only when a record changed; ``model``: who wrote the anchors (default: the model the
+    file names, else the stage's)."""
+    stored = load_records(path)
+    merged = {**stored, **records}
+    if merged == stored:
+        return False
+    named = ((read_json_if_present(path) or {}).get("metadata") or {}).get("model")
+    guarded_write(path, {
+        "pages": {key: merged[key].as_json() for key in sorted(merged)},
+        "metadata": {"stage": ANCHORS_CONFIG["stage"],
+                     "model": model or named or LLM_CONFIG["stages"][ANCHORS_CONFIG["stage"]]["model"],
+                     "config": ANCHORS_CONFIG, "git_commit": git_commit(), "updated_at": utc_now_z()},
+    }, backup=True)
+    return True
+
+
 def load_records(path: Path) -> dict[str, PageAnchors]:
     """The stored records of ``path`` (none when there is no file); ``ValueError`` names a broken one."""
     payload = read_json_if_present(path)
@@ -240,12 +307,5 @@ class HeadingAnchors:
     def save(self, records: Mapping[str, PageAnchors], model: str) -> bool:
         """Store ``records`` (with every record of a page this build does not write); written,
         with a backup of the old file, only when a record changed."""
-        merged = {**self.stored, **{key: record for key, record in records.items() if record != PageAnchors()}}
-        if merged == self.stored:
-            return False
-        guarded_write(self.path, {
-            "pages": {key: merged[key].as_json() for key in sorted(merged)},
-            "metadata": {"stage": ANCHORS_CONFIG["stage"], "model": model, "config": ANCHORS_CONFIG,
-                         "git_commit": git_commit(), "updated_at": utc_now_z()},
-        }, backup=True)
-        return True
+        return store_records(self.path, {key: record for key, record in records.items() if record != PageAnchors()},
+                             model)

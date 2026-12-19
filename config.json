@@ -384,6 +384,9 @@
       "suggestions_file": "section_suggestions.json",
       "move_mode": "section_move"
     },
+    "owner_edits": {
+      "diff_max_unit_pairs": 1000000
+    },
     "fixes": {
       "file": "page_fixes.json",
       "reviews_file": "fix_reviews.json",
@@ -540,6 +543,11 @@
     "docs_dir": "docs",
     "mkdocs_file": "mkdocs.yml",
     "keep": ["stylesheets"],
+    "repo_edits": {
+      "published_ref": "origin/main",
+      "record_file": "repo_edits_last_apply.json",
+      "note": "Edited in the git repository: commit {commit}, taken in against {base}."
+    },
     "labels_dir": "labels",
     "home_nav_title": "בית",
     "home": {
@@ -661,6 +669,29 @@
         "participants_one": "משתתף אחד",
         "participants_many": "{count} משתתפים",
         "in_conversation": "{participants} בשיחה"
+      },
+      "web_links": {
+        "domain_endings": ["com", "org", "net", "gov", "edu", "il", "me", "ai", "io", "guru", "info", "uk",
+                           "co", "ly", "be", "tv", "us", "ca", "eu", "de", "fr", "app", "biz"],
+        "check": {
+          "file": "web_links.json",
+          "recheck_days": 7,
+          "workers": 8,
+          "timeout_seconds": 25,
+          "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "accept_language": "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7",
+          "refused_statuses": [401, 403, 429],
+          "trusted_sites": ["amazon.com"],
+          "approved_destinations": {
+            "https://internationalfertilityinsurance.com": "goifi.com"
+          },
+          "title_scan_chars": 50000,
+          "title_max_chars": 120,
+          "browsers": ["google-chrome", "chromium", "chromium-browser"],
+          "browser_timeout_seconds": 45,
+          "browser_settle_seconds": 7,
+          "browser_call_seconds": 20
+        }
       },
       "about": {
         "file": "about.md",

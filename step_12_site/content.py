@@ -24,7 +24,10 @@ Entities the owner still has to decide on (``waiting``) get no tag.
 Wiki links in page bodies are resolved here: ``[[page_id|text]]`` becomes a relative markdown
 link to that page, ``[[label:label_id|text]]`` a link to the label's page; a link to a merged
 id goes to the survivor; a link to anything not published becomes its plain text. The
-references under a page are rendered from the claim records (``step_12_site.references``).
+e-mail addresses a page names in plain text, and the web addresses the link check has
+opened (``web_opens``, from ``step_12_site.link_check``), become links in its ``docs/``
+file (``step_12_site.web_links``). The references under a page are rendered from the
+claim records (``step_12_site.references``).
 
 A page that cites a withheld claim (``withheld``: a negative statement about a named entity
 that fewer than two members reported, ``step_5_same_complaint.withhold``) is an issue of kind
@@ -47,6 +50,7 @@ from step_12_site.entity_tags import TAG_KIND, Candidate, cited_claims, entity_t
 from step_12_site.info_pages import STATEMENT_CONFIG, about_body, statement_body, terms_body
 from step_12_site.process_numbers import ProcessNumbers
 from step_12_site.references import References
+from step_12_site.web_links import with_web_links
 from utils.config import section
 from utils.okf import render_page, validate_front_matter
 from utils.wiki_links import WikiLink, replace_wiki_links
@@ -126,8 +130,10 @@ class Site:
         entity_names: Mapping[str, Sequence[str]] | None = None,
         tag_decisions: Mapping[str, str] | None = None,
         numbers: ProcessNumbers | None = None,
+        web_opens: Mapping[str, str] | None = None,
     ) -> None:
         self.plan = check_plan(plan)
+        self.web_opens = web_opens or {}
         self.period = period
         unplanned = sorted(set(pages) - set(plan["pages"]))
         if unplanned:
@@ -238,8 +244,10 @@ class Site:
                 self._issue(WITHHELD_REFERENCE, page_id, short_id)
         return resolved.body
 
-    def resolve_links(self, page_id: str, href: Callable[[str], str], *, report: bool = True) -> str:
-        """The page's body with every wiki link turned into a markdown link to ``href(docs file)``.
+    def resolve_links(self, page_id: str, href: Callable[[str], str], *, report: bool = True,
+                      body: str | None = None) -> str:
+        """The page's body (or ``body``, its marks resolved) with every wiki link turned into a
+        markdown link to ``href(docs file)``.
 
         A link to anything not published becomes its plain text. With ``report`` the problems
         found go to ``issues`` (turn it off to render the same body a second time).
@@ -262,7 +270,16 @@ class Site:
             title, file = found
             return f"[{link.text or title}]({href(file)})"
 
-        return replace_wiki_links(self.bodies[page_id], resolve)
+        return replace_wiki_links(self.bodies[page_id] if body is None else body, resolve)
+
+    def docs_body(self, page_id: str, body: str | None = None) -> str:
+        """The body of the page's docs file: its links resolved, its addresses made links, its
+        references under it; ``body``: what it would be if the page's stored body were
+        ``body`` (its problems then go to no ``issues``)."""
+        source = page_file(page_id)
+        resolved = self.bodies[page_id] if body is None else self.references.resolve(body).body
+        linked = self.resolve_links(page_id, lambda file: _href(source, file), report=body is None, body=resolved)
+        return self.references.with_references(with_web_links(linked, self.web_opens))
 
     # ------------------------------------------------------------------------ nav
 
@@ -302,10 +319,7 @@ class Site:
     def _files(self) -> dict[str, str]:
         files = {HOME_FILE: self._home(), **self._info_pages()}
         for page_id in self.order:
-            front_matter = self.pages[page_id]["front_matter"]
-            source = page_file(page_id)
-            body = self.references.with_references(self.resolve_links(page_id, lambda file: _href(source, file)))
-            files[page_file(page_id)] = render_page(front_matter, body)
+            files[page_file(page_id)] = render_page(self.pages[page_id]["front_matter"], self.docs_body(page_id))
         for label_id in self.labels:
             files[label_file(label_id)] = self._label_page(label_id)
         for old, page_id in self._page_redirects.items():

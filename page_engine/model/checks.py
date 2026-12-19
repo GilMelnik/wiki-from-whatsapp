@@ -31,8 +31,9 @@ claim cannot be repaired; it is recorded. ``new_problems`` says which problems o
 new to it after a change (a fix, a proofreading pass, a section move): a problem whose list
 only shrank is not. A page body holds the marks only: step 12 renders the
 references from the claims. A mark is ``[^<short id>]``, the short id's prefix from the
-``claim_records`` section of ``config.json``. ``strip_definitions`` takes the definitions out of a body stored
-before that change.
+``claim_records`` section of ``config.json``; ``any_marks`` lists every ``[^…]`` mark of a body, a
+claim's or not (the review site's Editor refuses one the page did not hold).
+``strip_definitions`` takes the definitions out of a body stored before that change.
 """
 
 from __future__ import annotations
@@ -76,6 +77,11 @@ SENTENCES = "sentences"
 def cited_ids(body: str) -> list[str]:
     """Short ids cited in ``body``, in order of first citation."""
     return list(dict.fromkeys(CITATION.findall(body)))
+
+
+def any_marks(body: str) -> list[str]:
+    """The ids of every ``[^…]`` mark in ``body``, a claim's or not, in order of first use."""
+    return list(dict.fromkeys(_ANY_MARK.findall(body)))
 
 
 def strip_definitions(body: str) -> str:
@@ -224,7 +230,7 @@ def _latin_first(body: str, rules: AnswerRules) -> list[str]:
 
 def _body_problems(body: str, rules: AnswerRules) -> list[str]:
     found: list[str] = []
-    marks = list(dict.fromkeys(_ANY_MARK.findall(body)))
+    marks = any_marks(body)
     withheld = [mark for mark in marks if mark in rules.withheld]
     if withheld:
         found.append(f"cites claims that may appear on no page: {', '.join(withheld)}; delete "

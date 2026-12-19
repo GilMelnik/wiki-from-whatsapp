@@ -55,7 +55,7 @@ def _fenced_ranges(body: str) -> list[tuple[int, int]]:
     return ranges
 
 
-def _code_ranges(body: str) -> list[tuple[int, int]]:
+def code_ranges(body: str) -> list[tuple[int, int]]:
     fenced = _fenced_ranges(body)
     masked = body
     for start, end in fenced:
@@ -85,7 +85,7 @@ def _read_text(body: str, pos: int) -> tuple[str, int] | None:
 
 def find_wiki_links(body_md: str) -> list[WikiLink]:
     """Return every wiki link in ``body_md`` outside code, in document order."""
-    code = _code_ranges(body_md)
+    code = code_ranges(body_md)
     links: list[WikiLink] = []
     pos = 0
     while match := _OPEN.search(body_md, pos):

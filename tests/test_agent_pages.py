@@ -11,7 +11,8 @@ import pytest
 import yaml
 
 from step_6_plan import operations
-from step_12_site.agent_pages import disclaimer_line, plain_admonitions, strip_marks, twin_docs_path, twin_url
+from step_12_site.agent_hook import strip_marks
+from step_12_site.agent_pages import agent_settings, disclaimer_line, plain_admonitions, twin_docs_path, twin_url
 from step_12_site.run import build_config
 from tests.site_fixtures import IDS, build_html, make_page, make_site_plan
 from utils.config import PROJECT_ROOT, section
@@ -51,7 +52,7 @@ def _site_file(built: Path, url: str) -> Path:
 def test_strip_marks_removes_marks_and_the_space_before_them() -> None:
     assert strip_marks("א [^g-0000000a]. ב.[^g-0000000a][^g-0000000b]\nג [^g-0000000a] ד\n") == "א. ב.\nג ד\n"
     assert strip_marks("א[^g-0000000a]ב") == "א ב"
-    assert strip_marks("[^note] stays") == "[^note] stays"
+    assert strip_marks("[^g-0000000a]: a definition stays") == "[^g-0000000a]: a definition stays"
 
 
 def test_plain_admonitions_become_block_quotes() -> None:
@@ -73,7 +74,8 @@ def test_generated_config_keeps_twins_out_of_the_build_and_loads_the_hook() -> N
     assert config["exclude_docs"] == f"/{AGENT['dir']}/"
     assert any(hook.endswith("agent_hook.py") for hook in config["hooks"])
     assert any(hook.endswith("hebrew_search.py") for hook in config["hooks"])
-    assert config["extra"]["agent_markdown"] == {"dir": AGENT["dir"], "twin_file": AGENT["twin_file"]}
+    assert config["extra"]["agent_markdown"] == agent_settings()
+    assert {key: agent_settings()[key] for key in ("dir", "twin_file")} == {"dir": AGENT["dir"], "twin_file": AGENT["twin_file"]}
 
 
 def test_twins_exist_for_every_page_and_only_for_pages(built: Path) -> None:

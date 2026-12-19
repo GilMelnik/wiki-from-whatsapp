@@ -8,8 +8,10 @@ effective conversations of step 1
 of the latest one), then writes:
 
 - ``docs/<page_id>.md``: each planned page that has a written page, OKF front matter (hidden by
-  mkdocs) + body with its wiki links resolved and its references (short id, when, how many
-  people took part) rendered as footnotes from the claim records;
+  mkdocs) + body with its wiki links resolved, the e-mail addresses and the web addresses it
+  names made links (``web_links``; a web address only once the link check has opened it) and
+  its references (short id, when, how many people took part) rendered as footnotes from the
+  claim records;
 - ``docs/<labels_dir>/<label_id>.md``: one page per label that a published page carries, and
   one per entity tag (``entity_tags``: an entity named often that the plan does not cover; the
   owner's decisions in ``ENTITY_TAG_DECISIONS_PATH``; entities still waiting for one are
@@ -27,7 +29,11 @@ of the latest one), then writes:
 - ``docs/<agent_markdown.dir>/…/index.md`` (a markdown twin of every content page, shipped by the
   hook ``agent_hook.py``) and ``docs/llms.txt``: the site for AI agents (``agent_pages.py``);
 - a redirect stub at the old id of every merged page / label;
-- ``docs/wiki_index.json``: the MCP index (contract C11);
+- ``docs/wiki_index.json``: the MCP index (contract C11). Its pages' ``text`` and
+  ``out_links`` and the twins of the wiki pages are made from the docs files just written, by
+  the functions the mkdocs hook ``agent_hook.py`` makes them with again at every build
+  (``index.agent_files``), so a docs file edited in the git repository reaches the agents' copy
+  in the deploy that publishes it;
 - ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``;
   every section heading carries a copy-link icon (the ``toc`` permalink, named by
   ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link);
@@ -39,10 +45,21 @@ of the latest one), then writes:
   ``docs/`` (``## כותרת {#choosing-a-donor}``), so the section's link is
   ``…/<page>/#choosing-a-donor``; a heading left without one stops the build
   (``MissingAnchor``, naming the page and the heading) before anything is written, and the
-  mkdocs hook ``heading_hook.py`` refuses to build a page that has one.
+  mkdocs hook ``heading_hook.py`` refuses to build a page that has one;
+- ``web_links.json`` (step 12's data folder): the link check (``step_12_site.link_check``).
+  Every web address the pages name is opened, by a plain request and, when a site refuses
+  that, in a real browser (``step_12_site.browser``); a record is opened again after
+  ``site.web_links.check.recheck_days`` (``--recheck-links``: all of them now;
+  ``--skip-link-check``: none, and the file is left as it is). An address that does not open,
+  that leads to another site or page than the one written, or that was never opened is named
+  in a warning and in ``web_link_problems`` / ``web_links_unchecked``: the text is the owner's
+  to correct, the build goes on. So is each dotted name that looks like a site's but ends in
+  no known ending (``unlinked_names``).
 
 The step owns ``docs/``: files it did not write are removed, except the top-level entries in
-``site.keep``. A file whose content is unchanged is not rewritten, so a re-run on unchanged
+``site.keep``. A wiki page edited in its docs file in the git repository (on GitHub, say) would
+be written over from the store: ``python -m step_12_site.repo_edits`` (``--apply``) takes such
+edits into the store first, as the owner's edits (``step_12_site.repo_edits``). A file whose content is unchanged is not rewritten, so a re-run on unchanged
 inputs changes nothing. Problems (a planned page nobody wrote, a link to a page that is not
 published, a label nobody carries...) are logged and returned under ``issues``; a page citing a
 withheld claim (``withheld_reference``) is logged as an error: re-run step 8 before publishing.
@@ -58,9 +75,10 @@ from __future__ import annotations
 import argparse
 import copy
 import dataclasses
+import functools
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -73,15 +91,26 @@ from step_5_same_complaint.release import withheld_ids
 from step_6_plan.hebrew_first import fails, latin_first
 from step_11_proofread.proofreader import sentence_split
 from step_12_site import agent_hook, heading_hook, hebrew_search
-from step_12_site.agent_pages import AgentPages
+from step_12_site.agent_pages import AgentPages, agent_settings
 from step_12_site.anchor_writer import AnchorWriter
+from step_12_site.browser import Browser, find_browser
 from step_12_site.content import HOME_FILE, INFO_FILES, WITHHELD_REFERENCE, NavEntry, Site, label_file
 from step_12_site.entity_tags import load_decisions
 from step_12_site.heading_anchors import ANCHORS_CONFIG, HEADING_ANCHORS_PATH, HeadingAnchors
 from step_12_site.info_pages import STATEMENT_CONFIG
-from step_12_site.index import index_text
+from step_12_site.index import agent_files
+from step_12_site.link_check import (
+    ELSEWHERE,
+    MOVED,
+    WEB_LINKS_PATH,
+    BrowserFactory,
+    LinkChecks,
+    Opener,
+    open_plain,
+)
 from step_12_site.process_numbers import PipelineFiles, ProcessNumbers
 from step_12_site.rtl import HEBREW_CSS
+from step_12_site.web_links import find_addresses, unlinked_names
 from utils.config import LLM_CONFIG, PROJECT_ROOT, section
 from utils.json_io import read_input
 from utils.llm_client import LLMClient
@@ -149,7 +178,7 @@ def build_config(
             "terms_path": SITE_CONFIG["terms"]["file"].removesuffix(".md") + "/",
             "terms_footer_text": SITE_CONFIG["terms"]["footer_link_text"],
             "accessibility": {**STATEMENT_CONFIG, "path": STATEMENT_CONFIG["file"].removesuffix(".md") + "/"},
-            "agent_markdown": {key: AGENT_CONFIG[key] for key in ("dir", "twin_file")},
+            "agent_markdown": agent_settings(),
             "heading_links": {
                 **{key: HEADING_LINKS[key] for key in ("copied", "copy_failed", "message_seconds", "icon")},
                 "anchors": {key: ANCHORS_CONFIG[key] for key in ("levels", "pattern")},
@@ -232,6 +261,29 @@ def _anchored(files: dict[str, str], anchors_path: Path, llm: LLMClient | None, 
     return {**files, **anchors.files(records)}
 
 
+def _link_checks(pages: Mapping[str, Mapping[str, Any]], links_path: Path, check: bool, everything: bool,
+                 openers: tuple[Opener, BrowserFactory | None] | None) -> LinkChecks:
+    """The link check of this build: the stored records for the web addresses of ``pages``;
+    with ``check`` those due (all of them with ``everything``) are opened through ``openers``
+    (default: a plain request, and the installed browser if there is one) and stored."""
+    links = LinkChecks(links_path, {page_id: find_addresses(page["body_md"]) for page_id, page in pages.items()})
+    if check:
+        if openers is None:
+            executable = find_browser()
+            openers = (open_plain, functools.partial(Browser, executable) if executable else None)
+        links.check(*openers, logger, everything=everything)
+        if links.save():
+            logger.info(f"link check stored in {links_path}")
+    return links
+
+
+def _link_note(record: Mapping[str, Any]) -> str:
+    """What the link check found wrong with a record's address, in a few words."""
+    if record["verdict"] in (MOVED, ELSEWHERE):
+        return f"leads to {record['final']} ({record['title']})"
+    return record["error"] or f"HTTP {record['http']} ({record['title']})"
+
+
 def latin_first_texts(files: Mapping[str, str], names: Sequence[str]) -> list[str]:
     """Each title, description, heading, list item and sentence start of the pages ``names`` of
     ``files`` that holds Hebrew and opens with a word in Latin letters
@@ -243,6 +295,35 @@ def latin_first_texts(files: Mapping[str, str], names: Sequence[str]) -> list[st
                   if isinstance(front_matter.get(key), str) and fails(front_matter[key])]
         found += [f"{name}: {unit.kind} «{unit.text}»" for unit in latin_first(body)]
     return found
+
+
+def build_site(
+    *,
+    plan_path: Path | None,
+    pages_path: Path | None,
+    sources: ClaimSources,
+    threads_path: Path | None,
+    decisions_path: Path,
+    numbers_files: PipelineFiles | None,
+    links: Callable[[Mapping[str, Mapping[str, Any]]], LinkChecks],
+) -> tuple[Site, dict[str, dict[str, Any]], LinkChecks]:
+    """The site of the files given (default: the pipeline's plan, effective pages and
+    conversations), in memory, with the written pages and the link check ``links`` makes for
+    them. The about page's numbers are counted from ``numbers_files`` (``None``: the page shows
+    none, for a build that is not written), whose plan, pages, conversations and claim sources
+    are always the ones this build reads."""
+    plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
+    threads_path = threads_path or resolve_threads_path()
+    plan = read_input(plan_path, "step 12", "plan (step 6)")
+    pages = read_input(pages_path, "step 12", "written pages (step 8)")["pages"]
+    claims = load_claim_records(sources)
+    period = messages_period(read_input(threads_path, "step 12", "conversations (step 1)"))
+    numbers = None if numbers_files is None else ProcessNumbers(dataclasses.replace(
+        numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources), strict=True)
+    checks = links(pages)
+    site = Site(plan, pages, claims, period, withheld_ids(claims, sources), load_entity_names(sources),
+                load_decisions(decisions_path), numbers, checks.opens)
+    return site, pages, checks
 
 
 def run(
@@ -258,6 +339,10 @@ def run(
     anchors_path: Path = HEADING_ANCHORS_PATH,
     use_batch: bool = True,
     llm: LLMClient | None = None,
+    links_path: Path = WEB_LINKS_PATH,
+    check_links: bool = True,
+    recheck_links: bool = False,
+    openers: tuple[Opener, BrowserFactory | None] | None = None,
 ) -> dict[str, Any]:
     """Build the site into ``docs_dir`` + ``mkdocs_path``; nothing is written if an input fails.
 
@@ -267,27 +352,28 @@ def run(
 
     The about page's numbers are counted from ``numbers_files`` (strict: ``MissingNumber`` when
     a file is missing), whose plan, pages, conversations and claim sources are always the ones
-    this build reads.
+    this build reads (``build_site``).
+
+    The web addresses of the pages are opened first (``_link_checks``: ``links_path``,
+    ``check_links``, ``recheck_links``, ``openers``), since only an address that opens becomes
+    a link.
 
     Returns ``published`` (page count), ``labels`` (label pages of the plan), ``entity_tags``
     (tag pages), ``entity_tags_waiting`` (entities waiting for the owner's decision),
     ``redirects``, ``written`` / ``removed`` (docs-relative paths; ``mkdocs.yml`` by its file
     name), ``issues``, ``issue_counts``, ``unproofread`` (published pages holding text never
-    proofread) and ``latin_first`` (``latin_first_texts`` of the site's own pages: the home,
-    about, terms and accessibility pages and the label and tag pages).
+    proofread), ``web_link_problems`` (the link check's records that are not ``ok``, each with
+    its ``target``), ``web_links_unchecked`` (targets never opened), ``unlinked_names``
+    (``page id: name`` for each dotted name left plain) and ``latin_first``
+    (``latin_first_texts`` of the site's own pages: the home, about, terms and accessibility
+    pages and the label and tag pages).
     """
-    plan_path, pages_path = plan_path or resolve_plan_path(), pages_path or resolve_wiki_pages_path()
-    threads_path = threads_path or resolve_threads_path()
-    plan = read_input(plan_path, "step 12", "plan (step 6)")
-    pages = read_input(pages_path, "step 12", "written pages (step 8)")["pages"]
-    claims = load_claim_records(sources)
-    period = messages_period(read_input(threads_path, "step 12", "conversations (step 1)"))
-    names = load_entity_names(sources)
-    counted = dataclasses.replace(numbers_files, plan=plan_path, pages=pages_path, threads=threads_path, sources=sources)
-    site = Site(plan, pages, claims, period, withheld_ids(claims, sources), names,
-                load_decisions(decisions_path), ProcessNumbers(counted, strict=True))
-    files = {**_anchored(site.files, anchors_path, llm, use_batch), **AgentPages(site).files(),
-             WIKI_INDEX_FILE: index_text(site, docs_dir / WIKI_INDEX_FILE)}
+    site, pages, links = build_site(
+        plan_path=plan_path, pages_path=pages_path, sources=sources, threads_path=threads_path,
+        decisions_path=decisions_path, numbers_files=numbers_files,
+        links=lambda pages: _link_checks(pages, links_path, check_links, recheck_links, openers))
+    docs = _anchored(site.files, anchors_path, llm, use_batch)
+    files = {**docs, **AgentPages(site).files(), **agent_files(site, docs, docs_dir / WIKI_INDEX_FILE)}
     config = build_config(
         site.nav,
         docs_dir=docs_dir,
@@ -312,6 +398,17 @@ def run(
     latin = latin_first_texts(files, [HOME_FILE, *INFO_FILES, *map(label_file, site.labels)])
     for text in latin:
         logger.warning(f"opens with a word in Latin letters though it holds Hebrew: {text}")
+    link_problems, unchecked = links.problems(), links.unchecked()
+    for problem in link_problems:
+        logger.warning(f"web address {problem['verdict']}: {problem['target']} on {problem['pages']}: "
+                       f"{_link_note(problem)}")
+    if unchecked:
+        logger.warning(f"{len(unchecked)} web addresses were never opened by the link check and stay "
+                       f"plain text: {unchecked}")
+    unlinked = [f"{page_id}: {name}" for page_id in site.order for name in unlinked_names(pages[page_id]["body_md"])]
+    for name in unlinked:
+        logger.warning(f"looks like a site's name but ends in no ending of site.web_links.domain_endings, "
+                       f"left as plain text: {name}")
     result = {
         "published": len(site.order),
         "labels": len(site.labels) - len(site.entity_tags),
@@ -323,6 +420,9 @@ def run(
         "issues": site.issues,
         "issue_counts": dict(Counter(issue["issue"] for issue in site.issues)),
         "unproofread": unproofread,
+        "web_link_problems": link_problems,
+        "web_links_unchecked": unchecked,
+        "unlinked_names": unlinked,
         "latin_first": latin,
         "docs_dir": str(docs_dir),
         "mkdocs_path": str(mkdocs_path),
@@ -330,8 +430,9 @@ def run(
     logger.info(
         f"{result['published']} pages, {result['labels']} label pages, {result['entity_tags']} "
         f"entity tag pages, {result['redirects']} redirects -> {docs_dir}: {len(written)} files written, {len(removed)} removed; "
-        f"issues: {result['issue_counts'] or 'none'}; {len(latin)} texts of the site's own pages "
-        "open with a word in Latin letters though they hold Hebrew"
+        f"issues: {result['issue_counts'] or 'none'}; {len(links.opens)} web addresses are links, "
+        f"{len(link_problems)} need a look, {len(unchecked)} were never opened; {len(latin)} texts of the "
+        "site's own pages open with a word in Latin letters though they hold Hebrew"
     )
     return result
 
@@ -342,9 +443,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--mkdocs-file", type=Path, default=MKDOCS_PATH, help="mkdocs.yml to write")
     parser.add_argument("--sync", action="store_true",
                         help="ask the anchors of new headings one page at a time instead of through the batch API")
+    parser.add_argument("--skip-link-check", action="store_true",
+                        help="open no web address: only those a stored record says open become links")
+    parser.add_argument("--recheck-links", action="store_true",
+                        help="open every web address again, also those opened in the last days")
     args = parser.parse_args(argv)
     setup_step_logging(STEP_12)
-    run(docs_dir=args.docs_dir, mkdocs_path=args.mkdocs_file, use_batch=not args.sync)
+    run(docs_dir=args.docs_dir, mkdocs_path=args.mkdocs_file, use_batch=not args.sync,
+        check_links=not args.skip_link_check, recheck_links=args.recheck_links)
 
 
 if __name__ == "__main__":
