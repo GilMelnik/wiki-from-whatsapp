@@ -8,54 +8,27 @@ agents' copies from the edited docs file, ``step_12_site.agent_hook``). The next
 write the page over again from the store; this command takes the edits into the store first,
 so they stay.
 
-What it reads, from this repository's git, read only (``step_12_site.repo_git``): BASE, the
-commit the pipeline last published (default: the merge base of ``HEAD`` and THEIRS; after a
-squash or cherry-pick release give the published branch's commit that holds the release), and
-THEIRS, the published branch as edited (default ``site.repo_edits.published_ref``,
-``origin/main``: fetch it first). The log opens with both (short hash, date, subject). When
-they are the same commit there is nothing to compare: it says so, and why that may be wrong,
-and the run fails (``stopped``) when ``docs/`` at ``HEAD`` differs from THEIRS' ``docs/``.
+It reads this repository's git, read only (``step_12_site.repo_git``): THEIRS, the published
+branch as edited (default ``site.repo_edits.published_ref``, ``origin/main``: fetch it first),
+and BASE, the pipeline's last publish: by default the newest commit in THEIRS' history that
+changed the index file (``docs/wiki_index.json``), which only step 12 writes, so that commit is
+the last publish whether it came by a merge, a squash or a cherry-pick; ``--base`` overrides it.
+A newest index change that kept the index's ``generated_at`` is a hand edit, not a publish: the
+command stops and says to give ``--base``. The log opens with BASE and THEIRS (short hash, date,
+subject) and how BASE was found. When they are the same commit there is nothing to compare; the
+run stops when ``docs/`` at ``HEAD`` differs from THEIRS' ``docs/``.
 
-Each wiki page published at BASE (BASE's ``wiki_index.json``) is compared from its START to
-THEIRS: START is BASE, or the commit of the page's latest save made by this command
-(``repository.commit``) when that commit is newer than BASE and THEIRS holds it, so an edit is
-never taken in twice (a save undone or restored since in the Editor still counts as taken in:
-the owner's later decision stands). A page's docs file is compared as its text
-(``agent_hook.read_docs_page``: front matter, anchors and references off, links back to wiki
-links, marks kept); a page whose file THEIRS no longer has (deleted or renamed) is named as
-such; any other changed file under ``docs/`` is named and not taken in (step 12 writes it).
-For each page:
+Each wiki page published at BASE (BASE's ``wiki_index.json``) whose docs file differs between
+BASE and THEIRS is taken in by a three-way merge of its texts (``step_12_site.repo_take``); a
+page whose file THEIRS no longer has (deleted or renamed) is named as such; any other changed
+file under ``docs/`` is named and not taken in (step 12 writes it). What one page raises is
+reported under it (``failed``) and the others go on. Every page that ends ``failed``,
+``refused`` or ``not placed`` is logged as a warning or an error, the log ends with the pages
+counted by status, and the exit status is 1 when any page ended so (or the run stopped).
 
-- ``already taken in``: nothing changed since its START; ``already in the store``: the text a
-  build of the stored body writes (``content.Site.docs_body``) reads as THEIRS' text already;
-  nothing is written for either;
-- else the differences of the two texts, the fewest replacements (``page_engine.model.
-  body_diff``), are made on the page's stored body as it is NOW, each ``old`` found there
-  exactly once, and the new body must read, built, as the stored page's text with the same
-  replacements made (so as THEIRS' text wherever the store did not move on since START); a
-  page where either fails is ``not placed``, reported with its differences, and nothing of it
-  is stored;
-- the new body is the owner's edit, checked and saved by the Editor's engine
-  (``page_engine.runs.editor_store``, its locks and backups, undoable like a save in the
-  Editor): what it refuses is reported and not stored; what it warns about is stored and the
-  warning reported (the owner's rule: "warn"); a claim whose last mark is deleted is left out
-  as the Editor leaves it out. The save's note names the commit (``site.repo_edits.note``) and
-  its record holds ``repository: {base: START, commit: THEIRS}``;
-- a heading the owner wrote with an anchor of their own (``## כותרת {#my-anchor}``) keeps it:
-  the anchor is stored in ``heading_anchors.json`` with the save
-  (``heading_anchors.with_owner_anchors``; when it cannot be stored the save is undone), so
-  the link they published keeps working and no model is asked; an anchor the page holds twice,
-  another heading's or a retired one refuses the page; a new heading without an anchor is
-  reported (the next step 12 asks the model for one);
-- a change of the front matter (title, description...) is reported and not taken in: the
-  published branch keeps the owner's line until it is put back there or the change is made
-  in the plan.
-
-What one page raises is reported under it (``failed``) and the others go on. Without
-``--apply`` nothing is written: it logs what it would take in, page by page, as an apply would.
-With it, it saves, and then checks that a step 12 build on the same data writes, for every page
-taken in, a docs file whose text equals THEIRS' text and whose headings carry THEIRS' anchors;
-a page where that does not hold is named with the differences.
+Without ``--apply`` nothing is written: it logs, page by page, what an apply would do. With it,
+it saves, and then checks that a step 12 build on the data now writes each page taken in with
+the text it took in and THEIRS' anchors, naming any page where that does not hold.
 """
 
 from __future__ import annotations
@@ -63,33 +36,32 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from page_engine.fixes.fixes_file import EDITOR, UNDONE, page_proposals
-from page_engine.fixes.owner_edit import normalized
-from page_engine.model.body_diff import applied, replacements
-from page_engine.model.edits import find_once
-from page_engine.runs.editor_store import EditorStore, edit_check
-from page_engine.runs.fix_store import page_digest
+from page_engine.fixes.fixes_file import EDITOR, page_proposals
 from page_engine.runs.page_files import PageFiles, Refused
-from step_12_site.agent_hook import body_text, read_docs_page
+from step_12_site.agent_hook import read_docs_page
 from step_12_site.agent_pages import TWINS
 from step_12_site.content import Site, page_file
-from step_12_site.heading_anchors import (
-    HEADING_ANCHORS_PATH,
-    HeadingAnchors,
-    PageAnchors,
-    StoredHeading,
-    load_records,
-    read_page,
-    store_records,
-    with_owner_anchors,
-)
+from step_12_site.heading_anchors import HEADING_ANCHORS_PATH, HeadingAnchors
 from step_12_site.link_check import WEB_LINKS_PATH, LinkChecks
-from step_12_site.repo_git import Change, Git, RepoError
+from step_12_site.repo_git import Git, RepoError
+from step_12_site.repo_take import (
+    FAILED,
+    GONE,
+    LEFT_OUT,
+    PROBLEMS,
+    TAKEN,
+    Outcome,
+    PageEdit,
+    PageTake,
+    anchored,
+    differences,
+)
 from step_12_site.run import build_site
 from step_12_site.web_links import find_addresses
 from utils.config import PROJECT_ROOT, section
@@ -98,90 +70,14 @@ from utils.paths import DOCS_DIR, ENTITY_TAG_DECISIONS_PATH, STEP_12, resolve
 
 logger = logging.getLogger(__name__)
 REPO_CONFIG = section("site")["repo_edits"]
-# What became of a page (see the module docstring).
-TAKEN, WOULD_TAKE, NOTHING, REFUSED, NOT_PLACED = "taken", "would take", "nothing", "refused", "not placed"
-ALREADY_TAKEN, IN_STORE, GONE, FAILED = "already taken in", "already in the store", "gone", "failed"
 # What one page may raise; it is reported under the page and the others go on.
 PAGE_ERRORS = (Refused, RepoError, ValueError, KeyError, OSError)
+# The pages whose owner's edit is not in the store after the run.
+NOT_TAKEN = (*PROBLEMS, LEFT_OUT, GONE)
 
 
-def _headings(text: str) -> list[tuple[StoredHeading, bool]]:
-    """The headings of a wiki page's docs file (``heading_anchors``' levels), in page order,
-    each with its text and the anchor it carries (``""``: none), and whether it carries one."""
-    found = []
-    for heading in read_page(page_file("page"), text).headings:
-        words, mark, anchor = heading.text.rpartition(" {#")
-        given = bool(mark) and anchor.endswith("}")
-        found.append((StoredHeading(heading.level, words.rstrip() if given else heading.text,
-                                    anchor[:-1] if given else ""), given))
-    return found
-
-
-def _anchored(text: str) -> list[StoredHeading]:
-    """The headings of a docs file that carry an anchor, as stored headings."""
-    return [heading for heading, given in _headings(text) if given]
-
-
-@dataclass(frozen=True)
-class PageEdit:
-    """One page's docs file at its START and at THEIRS: ``front_matter``, the keys that differ;
-    ``anchors``, THEIRS' headings with an anchor START did not give them; ``unanchored``,
-    THEIRS' headings without one; ``edits``, the replacements from START's text to THEIRS'."""
-
-    page_id: str
-    start: str
-    commit: str
-    theirs: str
-    text: str
-    front_matter: list[str]
-    anchors: list[StoredHeading]
-    unanchored: list[str]
-    edits: list[dict[str, str]]
-
-    @staticmethod
-    def of(page_id: str, start: str, commit: str, before: str, theirs: str) -> PageEdit:
-        name = page_file(page_id)
-        old = read_docs_page(before, TWINS.labels_dir, f"{name} at {start[:12]}")
-        new = read_docs_page(theirs, TWINS.labels_dir, f"{name} at THEIRS")
-        keys = sorted({*old.front_matter, *new.front_matter})
-        given = set(_anchored(before))
-        return PageEdit(page_id, start, commit, theirs, new.text,
-                        [key for key in keys if old.front_matter.get(key) != new.front_matter.get(key)],
-                        [heading for heading in _anchored(theirs) if heading not in given],
-                        [heading.text for heading, carries in _headings(theirs) if not carries],
-                        replacements(old.text, new.text) if old.text != new.text else [])
-
-
-@dataclass
-class Outcome:
-    """What became of one page (see ``RepoEdits.take``)."""
-
-    page_id: str
-    status: str
-    start: str = ""
-    edits: list[dict[str, str]] = field(default_factory=list)
-    front_matter: list[str] = field(default_factory=list)
-    anchors: list[str] = field(default_factory=list)
-    unanchored: list[str] = field(default_factory=list)
-    reasons: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-    leaving: list[str] = field(default_factory=list)
-    save: str | None = None
-
-    def as_json(self) -> dict[str, Any]:
-        return dict(self.__dict__)
-
-
-def _misfit(body: str, edits: Sequence[Mapping[str, str]]) -> str:
-    """Why ``edits`` cannot be made on the stored ``body``."""
-    missing = [f"«{edit['old']}»" for edit in edits if find_once(body, edit["old"]) is None]
-    if missing:
-        return "These are not found exactly once in the page's text as it is stored now: " + ", ".join(missing)
-    return "Two of its replacements touch the same text in the page as it is stored now."
-
-
-def _differences(built: str, wanted: str, what: str) -> list[str]:
-    return [f"the build has «{one['old']}» where {what} has «{one['new']}»" for one in replacements(built, wanted)]
+class NoBase(RuntimeError):
+    """The default BASE cannot be found or is not a publish; ``args[0]`` says why."""
 
 
 @dataclass(frozen=True)
@@ -205,6 +101,24 @@ class RepoEdits:
         self.git = git
         self.docs = docs_folder
 
+    @property
+    def index_path(self) -> str:
+        return f"{self.docs}/{TWINS.index_file}"
+
+    def default_base(self, theirs: str) -> str:
+        """The newest commit of ``theirs``' history that changed the index file (see the module
+        docstring); ``NoBase`` when there is none or it is a hand edit."""
+        commit = self.git.last_change(theirs, self.index_path)
+        if commit is None:
+            raise NoBase(f"no commit of THEIRS changed {self.index_path}: give --base, the pipeline's last publish")
+        parent = self.git.parent(commit)
+        before = None if parent is None else self.git.show(parent, self.index_path)
+        now = json.loads(self.git.show(commit, self.index_path) or "{}")
+        if before is not None and json.loads(before).get("generated_at") == now.get("generated_at"):
+            raise NoBase(f"the newest commit that changed {self.index_path}, {self.git.describe(commit)}, kept its "
+                         "generated_at: a hand edit, not step 12's publish. Give --base, the pipeline's last publish.")
+        return commit
+
     def site(self) -> Site:
         """A step 12 build of the data as it is now, in memory (no model, no link check)."""
         files, build = self.files, self.build
@@ -214,140 +128,43 @@ class RepoEdits:
             links=lambda pages: LinkChecks(build.links_path, {
                 page_id: find_addresses(page["body_md"]) for page_id, page in pages.items()}))[0]
 
-    def _path(self, page_id: str) -> str:
-        return f"{self.docs}/{page_file(page_id)}"
-
-    def _start(self, saves: Sequence[Mapping[str, Any]], base: str, theirs: str) -> tuple[str, str]:
-        """The page's START (see the module docstring) and, when a save of this command set
-        it, what the owner did with that save since in the Editor."""
-        for save in reversed(saves):
-            commit = (save.get("repository") or {}).get("commit")
-            if commit and commit != base and self.git.is_ancestor(commit, theirs) \
-                    and not self.git.is_ancestor(commit, base):
-                later = next((other["id"] for other in saves if other.get("restores") == save["id"]), None)
-                since = (f"its save {save['id']} was undone since in the Editor" if save["status"] == UNDONE
-                         else f"its save {save['id']} was restored since by {later}" if later else "")
-                return commit, (f"{since}: the owner's decision stands, it is not taken in again" if since else "")
-        return base, ""
-
     def outcomes(self, base: str, theirs: str, apply: bool) -> tuple[list[Outcome], list[str]]:
-        """Each page's outcome (taken in with ``apply``), and the other changed files."""
-        index = self.git.show(base, f"{self.docs}/{TWINS.index_file}")
+        """Each changed page's outcome (taken in with ``apply``), and the other changed files."""
+        index = self.git.show(base, self.index_path)
         published = [] if index is None else [entry["id"] for entry in json.loads(index)["pages"]]
         changes = {change.path: change for change in self.git.changes(base, theirs, self.docs)}
-        payload = self.files.load().fixes
-        starts = {page_id: self._start(page_proposals(payload, page_id, EDITOR), base, theirs)
-                  for page_id in published}
-        considered = [page_id for page_id in published if self._path(page_id) in changes or starts[page_id][0] != base]
-        named = {self._path(page_id) for page_id in published}
-        others = [path for path in changes if path not in named]
+        paths = {f"{self.docs}/{page_file(page_id)}": page_id for page_id in published}
+        others = [path for path in changes if path not in paths]
+        considered = [page_id for path, page_id in paths.items() if path in changes]
         if not considered:
             return [], others
-        site = self.site()
+        payload = self.files.load().fixes
+        take = PageTake(self.files, self.site(), self.build.anchors_path, self.git, self.docs)
         outcomes = []
         for page_id in considered:
+            path = f"{self.docs}/{page_file(page_id)}"
             try:
-                outcome = self._page(page_id, starts[page_id], changes.get(self._path(page_id)), (base, theirs),
-                                     site, apply)
+                after = self.git.show(theirs, path)
+                if after is None:
+                    moved = changes[path].to
+                    outcome = Outcome(page_id, GONE, reasons=[f"THEIRS has no {path} ("
+                                                              + (f"renamed to {moved}" if moved else "deleted")
+                                                              + "): not taken in; step 12 writes the page again."])
+                else:
+                    before = self.git.show(base, path)
+                    if before is None:
+                        raise RepoError(f"{path} is not in BASE {base[:12]}")
+                    edit = PageEdit.of(page_id, (base, theirs), before, after)
+                    outcome = take.take(edit, page_proposals(payload, page_id, EDITOR), apply)
             except PAGE_ERRORS as exc:
                 outcome = Outcome(page_id, FAILED, reasons=[f"{type(exc).__name__}: {exc}"])
             outcomes.append(outcome)
             _log(outcome)
         return outcomes, others
 
-    def _page(self, page_id: str, start: tuple[str, str], change: Change | None, commits: tuple[str, str],
-              site: Site, apply: bool) -> Outcome:
-        """One page's outcome (see ``outcomes``); ``commits``: BASE and THEIRS."""
-        (commit, since), (base, theirs) = start, commits
-        path = self._path(page_id)
-        after = self.git.show(theirs, path)
-        if after is None:
-            gone = f"renamed to {change.to}" if change and change.to else "deleted"
-            return Outcome(page_id, GONE, commit, reasons=[
-                f"THEIRS has no {path} ({gone}): not taken in; the next step 12 writes the page again"])
-        before = self.git.show(commit, path)
-        if before is None:
-            raise RepoError(f"{path} is not in the commit {commit[:12]}")
-        edit = PageEdit.of(page_id, commit, theirs, before, after)
-        reasons = [since] if since else []
-        if not edit.edits and not edit.anchors:
-            return self._outcome(edit, ALREADY_TAKEN if commit != base else NOTHING, reasons)
-        return self.take(edit, site, apply, reasons)
-
-    def _outcome(self, edit: PageEdit, status: str, reasons: list[str] | None = None, **found: Any) -> Outcome:
-        return Outcome(edit.page_id, status, edit.start, edit.edits, edit.front_matter,
-                       [f"{heading.text} {{#{heading.anchor}}}" for heading in edit.anchors], edit.unanchored,
-                       reasons or [], **found)
-
-    def _anchors(self, edit: PageEdit) -> PageAnchors | None:
-        """The page's anchors record with the owner's anchors (``None``: nothing to store);
-        ``ValueError`` when they cannot be stored."""
-        if not edit.anchors:
-            return None
-        stored = load_records(self.build.anchors_path).get(edit.page_id, PageAnchors())
-        record = with_owner_anchors(self.build.anchors_path, edit.page_id, stored, edit.anchors,
-                                    _anchored(edit.theirs), [heading.text for heading, _ in _headings(edit.theirs)])
-        return None if record == stored else record
-
-    def take(self, edit: PageEdit, site: Site, apply: bool, reasons: list[str]) -> Outcome:
-        """Take one page's edit in (see the module docstring); its ``Outcome``."""
-        try:
-            record = self._anchors(edit)
-        except ValueError as exc:
-            return self._outcome(edit, REFUSED, [*reasons, f"Its anchors cannot be stored: {exc}"])
-        done = TAKEN if apply else WOULD_TAKE
-        docs_file = page_file(edit.page_id)
-        stored_text = body_text(site.docs_body(edit.page_id), TWINS.labels_dir) if docs_file in site.files else None
-        if not edit.edits or stored_text == edit.text:
-            if record is None:
-                return self._outcome(edit, IN_STORE if edit.edits else ALREADY_TAKEN, reasons)
-            if apply:
-                store_records(self.build.anchors_path, {edit.page_id: record})
-            return self._outcome(edit, done, reasons)
-        wiki = self.files.load()
-        page = wiki.page(edit.page_id)
-        if page is None or stored_text is None:
-            return self._outcome(edit, NOT_PLACED, [*reasons, "The page has no text in the store, or a build "
-                                                               "would not publish it."])
-        body = applied(page["body_md"], edit.edits)
-        if body is None:
-            return self._outcome(edit, NOT_PLACED, [*reasons, _misfit(page["body_md"], edit.edits)])
-        wanted = applied(stored_text, edit.edits)
-        built = body_text(site.docs_body(edit.page_id, normalized(body)), TWINS.labels_dir)
-        if wanted is None or built != wanted:
-            differs = _differences(built, wanted, "THEIRS' edits on the stored text") if wanted else []
-            return self._outcome(edit, NOT_PLACED, [*reasons, "The body it would store does not read as THEIRS' "
-                                                               "text where the store did not move on: "
-                                                               + ("; ".join(differs) or "its edits do not fit "
-                                                                  "the stored page's text")])
-        try:
-            check = edit_check(wiki, self.files.runner(wiki, wiki.corpus)[1].get(edit.page_id), edit.page_id)
-            found = check.edited(body)
-            if found.refused:
-                return self._outcome(edit, REFUSED, [*reasons, *found.refused])
-            seen = {"warnings": [warning["text"] for warning in found.warnings],
-                    "leaving": [move["claim"] for move in found.leaving]}
-            if not apply:
-                return self._outcome(edit, done, reasons, **seen)
-            repository = {"base": edit.start, "commit": edit.commit}
-            store = EditorStore(self.files)
-            answer = store.save(edit.page_id, page_digest(page, check.saves), body=body,
-                                note=REPO_CONFIG["note"].format(**repository),
-                                warnings_digest=found.warnings_digest, repository=repository)
-        except Refused as exc:
-            return self._outcome(edit, REFUSED, [*reasons, exc.args[0]])
-        if record is not None:
-            try:
-                store_records(self.build.anchors_path, {edit.page_id: record})
-            except (OSError, ValueError) as exc:
-                store.undo(answer["accept"])
-                return self._outcome(edit, FAILED, [*reasons, f"Its anchors could not be stored ({exc}): its "
-                                                               f"save {answer['save']} is undone."], **seen)
-        return self._outcome(edit, done, reasons, save=answer["save"], **seen)
-
     def checked(self, outcomes: Sequence[Outcome], theirs: str) -> dict[str, list[str]]:
         """``{page id: what differs}`` for each page taken in whose docs file a step 12 build on
-        the data as it is now would not write with THEIRS' text and THEIRS' anchors."""
+        the data as it is now would not write with the text taken in and THEIRS' anchors."""
         site = self.site()
         found = {}
         for outcome in outcomes:
@@ -355,12 +172,11 @@ class RepoEdits:
             if docs_file not in site.files:
                 found[outcome.page_id] = ["A build would not publish the page."]
                 continue
-            text = self.git.show(theirs, self._path(outcome.page_id)) or ""
             built = read_docs_page(site.files[docs_file], TWINS.labels_dir, docs_file).text
-            wanted = read_docs_page(text, TWINS.labels_dir, f"{docs_file} at THEIRS").text
-            differs = _differences(built, wanted, "THEIRS") if built != wanted else []
+            differs = differences(built, outcome.expected, "the text taken in") if built != outcome.expected else []
+            given = {heading.text: heading.anchor
+                     for heading in anchored(self.git.show(theirs, f"{self.docs}/{docs_file}") or "---\n---\n")}
             anchors = HeadingAnchors(self.build.anchors_path, {docs_file: site.files[docs_file]})
-            given = {heading.text: heading.anchor for heading in _anchored(text)}
             if outcome.page_id in anchors.pages:
                 differs += [f"the heading «{heading.text}» takes the anchor {anchor}, THEIRS gives "
                             f"{given[heading.text]}"
@@ -373,53 +189,61 @@ class RepoEdits:
 
 
 def _log(outcome: Outcome) -> None:
-    """What became of one page, line by line."""
-    since = f" since {outcome.start[:12]}" if outcome.start else ""
-    logger.info(f"{outcome.page_id}: {outcome.status}{since}" + (f" (save {outcome.save})" if outcome.save else ""))
+    """What became of one page, line by line: a warning (an error for ``failed``) for a page
+    whose edit is not taken in."""
+    level = (logging.ERROR if outcome.status == FAILED else logging.WARNING if outcome.status in NOT_TAKEN
+             else logging.INFO)
+    logger.log(level, f"{outcome.page_id}: {outcome.status}" + (f" (save {outcome.save})" if outcome.save else ""))
     lines = [f"  replace «{edit['old']}» with «{edit['new']}»" for edit in outcome.edits]
     lines += [f"  {why}" for why in outcome.reasons]
+    if outcome.status in NOT_TAKEN and outcome.save is None:
+        lines.append("  the next publish takes this edit off the site unless it is made in the Editor first")
     lines += [f"  warning: {warning}" for warning in outcome.warnings]
     lines += [f"  the claim {claim} leaves the page (its last mark is deleted)" for claim in outcome.leaving]
     if outcome.front_matter:
-        lines.append(f"  the front matter changed ({', '.join(outcome.front_matter)}) and is not taken in: the "
-                     "published branch keeps the owner's line for good, so make the change in the plan (the Plan "
-                     "tool) or put the line back on the published branch")
+        lines.append(f"  the front matter changed ({', '.join(outcome.front_matter)}) and is not taken in: make the "
+                     "change in the plan (the Plan tool), or the next publish puts the line back on the published "
+                     "branch")
     lines += [f"  the owner's anchor is kept: {anchor}" for anchor in outcome.anchors]
     lines += [f"  a heading without an anchor (the next step 12 asks the model for one): «{heading}»"
               for heading in outcome.unanchored]
     for line in lines:
-        logger.info(line)
+        logger.log(level, line)
 
 
 def _same(edits: RepoEdits, commit: str) -> bool:
-    """Say that BASE and THEIRS are the same commit and why that may be wrong; whether the run
-    must stop (``docs/`` at ``HEAD`` differs from THEIRS')."""
-    logger.warning("BASE and THEIRS are the same commit: there is nothing to compare. That is wrong when this "
-                   "branch already holds THEIRS (the published branch merged into it, or checked out): the merge "
-                   "base is then THEIRS itself and the owner's edits are not seen. Give --base, the commit step 12 "
-                   "last published.")
+    """Say that BASE and THEIRS are the same commit; whether the run must stop (``docs/`` at
+    ``HEAD`` differs from THEIRS')."""
+    logger.warning("BASE and THEIRS are the same commit: there is nothing to compare.")
     if edits.git.differ("HEAD", commit, edits.docs):
-        logger.error(f"{edits.docs}/ at HEAD differs from THEIRS' {edits.docs}/: the next step 12 may write over "
-                     "the owner's edits. Stopped: give --base.")
+        logger.error(f"{edits.docs}/ at HEAD differs from THEIRS' {edits.docs}/ and there is nothing to compare: "
+                     "check BASE, or give --base. Stopped.")
         return True
     return False
 
 
 def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
         edits: RepoEdits | None = None) -> dict[str, Any]:
-    """Take in the edits between ``base`` and ``theirs`` (see the module docstring); with
-    ``apply`` they are saved and checked. Returns ``base`` and ``commit`` (the two commits),
-    ``applied``, ``stopped`` (BASE is THEIRS and ``docs/`` at ``HEAD`` differs from THEIRS'),
-    ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files under the docs
-    folder, not taken in) and ``check`` (``{page id: what differs}`` after ``apply``)."""
+    """Take in the edits between BASE and THEIRS (see the module docstring); with ``apply``
+    they are saved and checked. Returns ``base`` and ``commit`` (the two commits), ``applied``,
+    ``stopped`` (no BASE, or nothing to compare while ``docs/`` at ``HEAD`` differs from
+    THEIRS'), ``pages`` (each page's ``Outcome``), ``other_files`` (the other changed files
+    under the docs folder, not taken in), ``check`` (``{page id: what differs}`` after
+    ``apply``) and ``problems`` (the pages that ended ``failed``, ``refused`` or ``not placed``)."""
     edits = edits or RepoEdits(PageFiles())
     commit = edits.git.commit(theirs or REPO_CONFIG["published_ref"])
-    since = edits.git.commit(base) if base else edits.git.merge_base("HEAD", commit)
-    logger.info(f"BASE:   {edits.git.describe(since)}" + ("" if base else " (the merge base of HEAD and THEIRS)"))
+    result: dict[str, Any] = {"base": None, "commit": commit, "applied": apply, "stopped": False, "pages": [],
+                              "other_files": [], "check": {}, "problems": 0}
+    try:
+        since = edits.git.commit(base) if base else edits.default_base(commit)
+    except NoBase as exc:
+        logger.error(f"THEIRS: {edits.git.describe(commit)}; {exc.args[0]}")
+        return {**result, "stopped": True}
+    how = "given with --base" if base else f"the newest commit of THEIRS that changed {edits.index_path}"
+    logger.info(f"BASE:   {edits.git.describe(since)} ({how})")
     logger.info(f"THEIRS: {edits.git.describe(commit)}"
                 + ("" if apply else " (nothing is written: --apply takes the edits in)"))
-    result: dict[str, Any] = {"base": since, "commit": commit, "applied": apply, "stopped": False, "pages": [],
-                              "other_files": [], "check": {}}
+    result["base"] = since
     if since == commit:
         return {**result, "stopped": _same(edits, commit)}
     outcomes, others = edits.outcomes(since, commit, apply)
@@ -428,21 +252,26 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
     taken = [outcome for outcome in outcomes if outcome.status == TAKEN]
     check = edits.checked(taken, commit) if taken else {}
     for page_id, differs in check.items():
-        logger.warning(f"{page_id}: a step 12 build would not write THEIRS' text: {'; '.join(differs)}")
-    return {**result, "pages": [outcome.as_json() for outcome in outcomes], "other_files": others, "check": check}
+        logger.warning(f"{page_id}: a step 12 build would not write the text taken in: {'; '.join(differs)}")
+    counted = Counter(outcome.status for outcome in outcomes)
+    problems = sum(counted[status] for status in PROBLEMS)
+    logger.log(logging.WARNING if problems else logging.INFO,
+               f"pages by status: {dict(counted) or 'none changed'}; other files changed: {len(others)}")
+    return {**result, "pages": [outcome.as_json() for outcome in outcomes], "other_files": others, "check": check,
+            "problems": problems}
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Take in the edits of the wiki pages made in the git repository.")
-    parser.add_argument("--base", help="the commit the pipeline last published (default: the merge base of HEAD "
-                                       "and --theirs; after a squash or cherry-pick release, the published "
-                                       "branch's commit that holds the release)")
+    parser.add_argument("--base", help="the pipeline's last publish (default: the newest commit of --theirs that "
+                                       "changed the index file)")
     parser.add_argument("--theirs", help=f"the published branch as edited (default {REPO_CONFIG['published_ref']}; "
                                          "fetch it first)")
     parser.add_argument("--apply", action="store_true", help="save the edits (without it nothing is written)")
     args = parser.parse_args(argv)
     setup_step_logging(STEP_12)
-    if run(base=args.base, theirs=args.theirs, apply=args.apply)["stopped"]:
+    result = run(base=args.base, theirs=args.theirs, apply=args.apply)
+    if result["stopped"] or result["problems"]:
         raise SystemExit(1)
 
 

@@ -10,117 +10,38 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from page_engine.fixes.fixes_file import read_fixes
 from page_engine.model.points import EDITOR_REASON
 from step_6_plan import operations
 from step_12_site.agent_hook import split_page
 from step_12_site.heading_anchors import load_records
-from step_12_site.repo_edits import (
-    ALREADY_TAKEN,
+from step_12_site.repo_take import (
     FAILED,
     GONE,
     IN_STORE,
     NOT_PLACED,
-    NOTHING,
     REFUSED,
     TAKEN,
     WOULD_TAKE,
-    BuildFiles,
-    RepoEdits,
-    run,
 )
-from step_12_site.repo_git import Git
-from step_12_site.run import run as build
 from tests.editor_support import Owner
 from tests.pages_fixtures import IDS
-from tests.site_fixtures import (
-    ANCHORS_FILE,
-    LINKS_FILE,
-    PLAN_CLAIMS,
-    PLAN_PROMPT_CLAIMS,
-    FakeAnchors,
-    mkdocs_build,
-    opens_all,
-    write_count_inputs,
-)
-from utils.config import PROJECT_ROOT, section
-
-NOTE = section("site")["repo_edits"]["note"]
-OPENING = "פתיח על מרפאות."
-
-
-class Repository:
-    """A git repository in ``root / "repo"`` whose ``docs/`` step 12 built from the owner's
-    wiki, committed as BASE; ``edit`` and ``commit`` make THEIRS."""
-
-    def __init__(self, owner: Owner, root: Path) -> None:
-        self.owner = owner
-        self.root = root / "repo"
-        self.root.mkdir()
-        self.git("init", "-q")
-        plan = owner.ws.plan()  # the claim counts the about page shows
-        plan["metadata"].update(claim_count=PLAN_CLAIMS, shown_claim_count=PLAN_PROMPT_CLAIMS)
-        owner.ws.write_plan(plan)
-        self.build_files = BuildFiles(threads_path=owner.ws.threads, decisions_path=root / "decisions.json",
-                                      links_path=root / LINKS_FILE, anchors_path=root / ANCHORS_FILE)
-        self.build()
-        self.base = self.commit("step 12")
-
-    def git(self, *args: str) -> str:
-        command = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
-                   "-c", "commit.gpgsign=false", *args]
-        return subprocess.run(command, cwd=self.root, capture_output=True, text=True, check=True).stdout
-
-    def build(self) -> dict[str, Any]:
-        """Step 12 on the owner's wiki into the repository (no model: fake anchors)."""
-        ws, files = self.owner.ws, self.build_files
-        return build(plan_path=ws.plan_path, pages_path=self.owner.ws.artifact.edited
-                     if ws.artifact.edited.is_file() else ws.artifact.original, sources=ws.sources,
-                     threads_path=files.threads_path, docs_dir=self.root / "docs",
-                     mkdocs_path=self.root / "mkdocs.yml", decisions_path=files.decisions_path,
-                     numbers_files=write_count_inputs(self.root.parent / "counted"),
-                     anchors_path=files.anchors_path, llm=FakeAnchors(), links_path=files.links_path,
-                     openers=(opens_all, None))
-
-    def commit(self, message: str) -> str:
-        self.git("add", "-A")
-        self.git("commit", "-q", "--allow-empty", "-m", message)
-        return self.git("rev-parse", "HEAD").strip()
-
-    def docs(self, page_id: str) -> str:
-        return (self.root / "docs" / f"{page_id}.md").read_text(encoding="utf-8")
-
-    def edit(self, page_id: str, old: str, new: str, *, front_matter: bool = False) -> None:
-        """``old`` (once in the page's body, or in its front matter) made ``new``."""
-        head, mark, body = self.docs(page_id).partition("\n---\n")
-        if front_matter:
-            head, body = body, head
-        assert body.count(old) == 1, old
-        body = body.replace(old, new)
-        text = head + mark + body if not front_matter else body + mark + head
-        (self.root / "docs" / f"{page_id}.md").write_text(text, encoding="utf-8")
-
-    def edits(self) -> RepoEdits:
-        return RepoEdits(self.owner.files, self.build_files, Git(self.root), "docs")
-
-    def take(self, theirs: str, apply: bool = False, base: str | None = None) -> dict[str, Any]:
-        return run(base=base or self.base, theirs=theirs, apply=apply, edits=self.edits())
+from tests.repo_edits_support import NOTE, OPENING, Repository, clock, page_of
+from tests.site_fixtures import mkdocs_build
+from utils.config import PROJECT_ROOT
 
 
 @pytest.fixture()
-def repo(tmp_path: Path) -> Repository:
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repository:
+    monkeypatch.setattr("step_12_site.index.utc_now_z", clock())
     return Repository(Owner(tmp_path), tmp_path)
 
 
-def _page(result: dict[str, Any], page_id: str) -> dict[str, Any]:
-    [found] = [page for page in result["pages"] if page["page_id"] == page_id]
-    return found
+_page = page_of
 
 
 def test_nothing_to_take_in(repo: Repository) -> None:
@@ -153,15 +74,6 @@ def test_a_text_edit_is_shown_then_taken_in_as_the_owners_edit(repo: Repository)
     assert split_page(repo.docs("clinics"), "built")[1] == split_page(repo.git("show", f"{theirs}:docs/clinics.md"), "theirs")[1]
 
 
-def test_the_default_base_is_where_the_published_branch_left_this_one(repo: Repository) -> None:
-    repo.git("checkout", "-q", "-b", "published")
-    repo.edit("clinics", OPENING, "פתיח קצר על מרפאות.")
-    repo.commit("on the published branch")
-    repo.git("checkout", "-q", "-")
-    result = run(theirs="published", edits=repo.edits())
-    assert result["base"] == repo.base and _page(result, "clinics")["status"] == WOULD_TAKE
-
-
 def test_a_deleted_last_reference_leaves_its_claim_out_as_the_editor_does(repo: Repository) -> None:
     mark = f"[^{IDS[10]}]"
     repo.edit("clinics", f"משפט על תורים.{mark}", "משפט על תורים.")  # its definition stays
@@ -190,8 +102,8 @@ def test_an_edit_the_store_moved_away_from_is_not_placed(repo: Repository) -> No
     theirs = repo.commit("the same sentence")
     files = repo.owner.files_now()
     page = _page(repo.take(theirs, apply=True), "clinics")
-    assert page["status"] == NOT_PLACED and "«פתיח על »" in page["reasons"][0]
-    assert page["edits"] == [{"old": "פתיח על ", "new": "פתיח קצר על "}]
+    assert page["status"] == NOT_PLACED and page["edits"] == []
+    assert f"the store has «אחר.[^{IDS[2]}]», the published branch «קצר על מרפאות.[^{IDS[2]}]»" in page["reasons"][0]
     assert repo.owner.files_now() == files
 
 
@@ -211,7 +123,7 @@ def test_a_front_matter_change_is_reported_and_not_taken_in(repo: Repository) ->
     files = repo.owner.files_now()
     result = repo.take(theirs, apply=True)
     page = _page(result, "clinics")
-    assert page["status"] == NOTHING and page["front_matter"] == ["title"] and page["edits"] == []
+    assert page["status"] == IN_STORE and page["front_matter"] == ["title"] and page["edits"] == []
     assert result["other_files"] == ["docs/notes.md"]
     assert repo.owner.files_now() == files
 
@@ -237,14 +149,6 @@ def test_a_reworded_heading_with_its_anchor_keeps_the_anchor(repo: Repository) -
     result = repo.take(repo.commit("a heading reworded"), apply=True)
     assert _page(result, "clinics")["status"] == TAKEN and result["check"] == {}
     assert f"## בדיקות הדם {{#{anchor}}}" in (repo.build() and repo.docs("clinics"))
-
-
-def test_the_check_names_a_page_the_build_would_not_write_as_theirs(repo: Repository) -> None:
-    repo.owner.save("clinics", repo.owner.replaced("clinics", "משפט על תורים.", "משפט על התורים."))
-    repo.edit("clinics", OPENING, "פתיח קצר על מרפאות.")
-    result = repo.take(repo.commit("an opening"), apply=True)
-    assert _page(result, "clinics")["status"] == TAKEN
-    assert result["check"] == {"clinics": ["the build has « התורים.» where THEIRS has « תורים.»"]}
 
 
 def _twin_body(twin: str) -> str:
@@ -340,40 +244,6 @@ def _saves(repo: Repository) -> list[dict[str, Any]]:
     return repo.owner.saves("clinics")
 
 
-def test_an_edit_is_never_taken_in_twice_and_a_later_commit_gives_only_its_own_differences(repo: Repository) -> None:
-    repo.edit("clinics", OPENING, "פתיח על כל מרפאות.")
-    first = repo.commit("all the clinics")
-    assert _page(repo.take(first, apply=True), "clinics")["status"] == TAKEN
-    files = repo.owner.files_now()
-    for apply in (False, True):  # a dry run after an apply says what the apply does: nothing
-        page = _page(repo.take(first, apply=apply), "clinics")
-        assert page["status"] == ALREADY_TAKEN and page["start"] == first and page["edits"] == []
-        assert repo.owner.files_now() == files
-    assert len(_saves(repo)) == 1 and "פתיח על כל מרפאות." in repo.owner.body("clinics")
-    repo.edit("clinics", "משפט על תורים.", "משפט קצר על תורים.")
-    second = repo.commit("a shorter sentence")
-    page = _page(repo.take(second, apply=True), "clinics")
-    assert page["status"] == TAKEN and page["start"] == first
-    assert page["edits"] == [{"old": "משפט על תורים", "new": "משפט קצר על תורים"}] and len(_saves(repo)) == 2
-    assert _saves(repo)[1]["repository"] == {"base": first, "commit": second}
-    body = repo.owner.body("clinics")
-    assert body.count("כל") == 1 and "משפט קצר על תורים." in body
-    assert _page(repo.take(second, apply=True), "clinics")["status"] == ALREADY_TAKEN
-
-
-def test_a_save_undone_in_the_editor_is_not_taken_in_again(repo: Repository) -> None:
-    repo.edit("clinics", OPENING, "פתיח על כל מרפאות.")
-    theirs = repo.commit("all the clinics")
-    result = repo.take(theirs, apply=True)
-    accept = read_fixes(repo.owner.ws.fixes_path)["accepts"][-1]["id"]
-    repo.owner.store.undo(accept)
-    files = repo.owner.files_now()
-    page = _page(repo.take(theirs, apply=True), "clinics")
-    assert page["status"] == ALREADY_TAKEN and "undone" in page["reasons"][0]
-    assert repo.owner.files_now() == files and _page(result, "clinics")["save"] == "clinics:E1"
-    assert OPENING in repo.owner.body("clinics")
-
-
 def test_a_page_whose_stored_text_reads_as_theirs_is_already_in_the_store(repo: Repository) -> None:
     repo.owner.save("clinics", repo.owner.replaced("clinics", OPENING, "פתיח על כל מרפאות."))
     repo.edit("clinics", OPENING, "פתיח על כל מרפאות.")
@@ -398,23 +268,8 @@ def test_a_body_that_would_not_read_as_theirs_is_not_placed(repo: Repository) ->
     repo.edit("clinics", "דף later", "דף later2")
     files = repo.owner.files_now()
     page = _page(repo.take(repo.commit("the title in the link"), apply=True, base=base), "clinics")
-    assert page["status"] == NOT_PLACED and "does not read as THEIRS" in page["reasons"][0]
+    assert page["status"] == NOT_PLACED and "does not read as the merged text" in page["reasons"][0]
     assert repo.owner.files_now() == files
-
-
-def test_the_log_names_base_and_theirs_and_the_same_commit_is_said_in_plain_words(
-        repo: Repository, caplog: pytest.LogCaptureFixture) -> None:
-    repo.edit("clinics", OPENING, "פתיח קצר על מרפאות.")
-    theirs = repo.commit("published edit")
-    with caplog.at_level(logging.INFO):
-        result = run(theirs=theirs, edits=repo.edits())  # HEAD is THEIRS: the merge base is THEIRS
-    assert result["base"] == theirs and result["pages"] == [] and result["stopped"] is False
-    assert caplog.messages[0].startswith(f"BASE:   {theirs[:7]}") and "published edit" in caplog.messages[0]
-    assert caplog.messages[1].startswith(f"THEIRS: {theirs[:7]}") and "--base" in caplog.messages[2]
-    repo.edit("clinics", "משפט על תורים.", "משפט אחר על תורים.")
-    repo.commit("the pipeline's next build")
-    result = run(theirs=theirs, edits=repo.edits())  # THEIRS merged into this branch
-    assert result["stopped"] is True
 
 
 def test_one_page_that_fails_does_not_stop_the_others(repo: Repository) -> None:
@@ -424,19 +279,6 @@ def test_one_page_that_fails_does_not_stop_the_others(repo: Repository) -> None:
     clinics, costs = _page(result, "clinics"), _page(result, "costs")
     assert clinics["status"] == FAILED and "clinics.md at THEIRS" in clinics["reasons"][0]
     assert costs["status"] == TAKEN and "פתיח קצר על עלויות." in repo.owner.body("costs")
-
-
-def test_a_save_whose_anchors_cannot_be_stored_is_undone(repo: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(*args: Any, **kwargs: Any) -> bool:
-        raise OSError("the disk is full")
-
-    repo.edit("clinics", OPENING, f"{OPENING}\n\n## שעות {{#opening-hours}}\n\nמשפט על השעות.")
-    theirs = repo.commit("a new heading")
-    body = repo.owner.body("clinics")
-    monkeypatch.setattr("step_12_site.repo_edits.store_records", refuse)
-    page = _page(repo.take(theirs, apply=True), "clinics")
-    assert page["status"] == FAILED and "disk is full" in page["reasons"][0]
-    assert repo.owner.body("clinics") == body and _saves(repo)[0]["status"] == "undone"
 
 
 @pytest.mark.parametrize(("change", "said"), [
@@ -456,4 +298,39 @@ def test_a_front_matter_change_says_what_the_publisher_must_do(repo: Repository,
     with caplog.at_level(logging.INFO):
         repo.take(repo.commit("a new title"))
     line = next(message for message in caplog.messages if "front matter" in message)
-    assert "title" in line and "in the plan" in line and "put the line back on the published branch" in line
+    assert "title" in line and "in the plan" in line and "puts the line back on the published branch" in line
+
+
+def test_the_stores_own_changes_since_base_are_kept_with_the_owners(repo: Repository) -> None:
+    repo.owner.save("clinics", repo.owner.replaced("clinics", "משפט על תורים.", "משפט על התורים."))
+    repo.edit("clinics", OPENING, "פתיח קצר על מרפאות.")
+    result = repo.take(repo.commit("an opening"), apply=True)
+    page = _page(result, "clinics")
+    assert page["status"] == TAKEN and page["edits"] == [{"old": "פתיח על ", "new": "פתיח קצר על "}]
+    assert result["check"] == {}
+    body = repo.owner.body("clinics")
+    assert "פתיח קצר על מרפאות." in body and "משפט על התורים." in body
+
+
+def test_anchors_that_cannot_be_stored_leave_the_text_saved_and_the_next_run_stores_them(
+        repo: Repository, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> bool:
+        raise OSError("the disk is full")
+
+    repo.edit("clinics", OPENING, f"{OPENING}\n\n## שעות {{#opening-hours}}\n\nמשפט על השעות.")
+    theirs = repo.commit("a new heading")
+    with monkeypatch.context() as patched:
+        patched.setattr("step_12_site.repo_take.store_records", refuse)
+        with caplog.at_level(logging.INFO):
+            result = repo.take(theirs, apply=True)
+    page = _page(result, "clinics")
+    assert page["status"] == FAILED and "anchors NOT stored" in page["reasons"][0] and "disk is full" in page["reasons"][0]
+    assert result["problems"] == 1 and "## שעות" in repo.owner.body("clinics")
+    assert any(record.levelno == logging.ERROR and "clinics: failed" in record.message for record in caplog.records)
+    assert "clinics" not in load_records(repo.build_files.anchors_path) or all(
+        heading.anchor != "opening-hours" for heading in load_records(repo.build_files.anchors_path)["clinics"].headings)
+    again = _page(repo.take(theirs, apply=True), "clinics")
+    assert again["status"] == TAKEN and again["save"] is None and again["anchors"] == ["שעות {#opening-hours}"]
+    assert ("שעות", "opening-hours") in [(heading.text, heading.anchor)
+                                         for heading in load_records(repo.build_files.anchors_path)["clinics"].headings]
+    assert len(repo.owner.saves("clinics")) == 1
