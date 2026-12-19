@@ -144,6 +144,14 @@ def _outside_code(line: str, change: Callable[[str], str]) -> str:
     return "".join([*parts, change(line[last:])])
 
 
+def _outside_code_sub(pattern: re.Pattern[str], change: Callable[[re.Match[str]], str], line: str) -> str:
+    """``line`` with each match of ``pattern`` that does not start inside inline code made
+    ``change(match)`` (a match may hold inline code: a link whose text does)."""
+    spans = [match.span() for match in _INLINE_CODE.finditer(line)]
+    return pattern.sub(lambda match: match.group(0) if any(start <= match.start() < end for start, end in spans)
+                       else change(match), line)
+
+
 def _bare(line: str) -> str:
     """``line`` with its inline code blanked out (where marks and links are looked for)."""
     return _INLINE_CODE.sub(lambda match: " " * len(match.group(0)), line)
@@ -221,8 +229,7 @@ class DocsPage:
         def link(match: re.Match[str]) -> str:
             return write(*self._target(match.group(2)), match.group(1))
 
-        return "\n".join(line if code else _outside_code(line, lambda part: _LINK.sub(link, part))
-                         for line, code in _lines(self.body))
+        return "\n".join(line if code else _outside_code_sub(_LINK, link, line) for line, code in _lines(self.body))
 
     @property
     def text(self) -> str:

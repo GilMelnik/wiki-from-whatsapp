@@ -236,3 +236,23 @@ def test_a_paragraph_right_under_the_last_definition_is_drawn_in_the_body(built:
     html = _out(built, "agencies/index.html")
     assert html.index("פסקה שנוספה בסוף.") < html.index('<div class="footnote">')
     assert json.loads(_out(built, INDEX_FILE))["pages"][0]["text"].endswith("\n\nפסקה שנוספה בסוף.\n")
+
+
+def test_a_link_whose_text_holds_inline_code_is_a_link(tmp_path: Path) -> None:
+    """Its twin and its index text are what step 12 made before the twins were made from the
+    docs files (f28d956)."""
+    plan = make_site_plan()
+    body = f"ראו [[clinics|עם `קוד` בטקסט]] וגם `[x](clinics.md)`.[^{IDS[1]}]\n"
+    sources = write_claim_inputs(claim_records(4), tmp_path)
+    run_site(tmp_path, plan, {"agencies": make_page(plan, "agencies", body), "clinics": make_page(plan, "clinics", "ט.\n")},
+             sources=sources)
+    site = build_site(plan_path=tmp_path / "plan.json", pages_path=tmp_path / "wiki_pages.json",
+                      sources=sources, threads_path=tmp_path / "threads.json",
+                      decisions_path=tmp_path / "none.json", numbers_files=None,
+                      links=lambda found: LinkChecks(tmp_path / "web_links.json", {}))[0]
+    twin = _docs(tmp_path, f"{AGENT['dir']}/agencies/{AGENT['twin_file']}")
+    assert twin.split("\n\n", 3)[3].rsplit("\n\n---\n", 1)[0] == _old_twin_body(site, "agencies")
+    assert f"[עם `קוד` בטקסט]({BASE}clinics/index.md)" in twin
+    entry = json.loads(_docs(tmp_path, INDEX_FILE))["pages"][0]
+    assert entry["text"] == f"ראו [[clinics|עם `קוד` בטקסט]] וגם `[x](clinics.md)`.[^{IDS[1]}]\n"
+    assert entry["out_links"] == ["clinics"]
