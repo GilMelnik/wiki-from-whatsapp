@@ -69,10 +69,11 @@ def stored(ws: SectionWorkspace) -> dict[str, Any]:
 
 
 def without_times(value: Any) -> Any:
-    """``value`` without its timestamps (``at``, ``generated_at``) and run metadata."""
+    """``value`` without its timestamps (``at``, ``generated_at``, a page's ``stale_after``,
+    which is worked out from ``at``) and run metadata."""
     if isinstance(value, dict):
         return {key: without_times(item) for key, item in value.items()
-                if key not in ("at", "generated_at", "git_commit", "run", "batch")}
+                if key not in ("at", "generated_at", "stale_after", "git_commit", "run", "batch")}
     if isinstance(value, list):
         return [without_times(item) for item in value]
     return value
