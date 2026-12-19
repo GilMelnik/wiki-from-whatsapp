@@ -38,9 +38,9 @@ it saves, checks that a step 12 build on the data now writes each page taken in 
 took in and THEIRS' anchors (naming any page where that does not hold), and records what it read
 and how it ended in ``site.repo_edits.record_file`` (step 12's data folder). ``--check-publish``,
 read only, right before the publish: whether the published ref is NOW still the commit that run
-took in, the run ended with no problem, and ``docs/`` at ``HEAD`` holds each page taken in with
-the text taken in (exit status 1 and a plain sentence when not: an edit pushed since, or one
-taken in and not built, would be lost by the publish).
+took in, the run ended with no problem, and ``docs/`` at ``HEAD`` holds each page the run
+looked at with the store's text after the run (exit status 1 and a plain sentence when not: an
+edit pushed since, or one taken in and not built, would be lost by the publish).
 """
 
 from __future__ import annotations
@@ -70,6 +70,7 @@ from step_12_site.repo_take import (
     LEFT_OUT,
     PROBLEMS,
     TAKEN,
+    UP_TO_DATE,
     Outcome,
     PageEdit,
     PageTake,
@@ -198,7 +199,7 @@ class RepoEdits:
         return [path for path in found if self.git.differ("HEAD", theirs, path)]
 
     def unbuilt(self, built: dict[str, str]) -> list[str]:
-        """The pages of ``built`` (``{page id: digest of the text taken in}``) whose docs file at
+        """The pages of ``built`` (``{page id: digest of the store's text}``) whose docs file at
         ``HEAD`` does not hold that text: step 12 was not run and committed since."""
         found = []
         for page_id, digest in built.items():
@@ -316,9 +317,11 @@ def _taken_in(edits: RepoEdits, since: str, commit: str, apply: bool) -> dict[st
 
 
 def _built(pages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """``{page id: digest of its text}`` of the pages whose owner's edit is in the store after
-    the run: the text the docs file must hold at ``HEAD`` before the publish."""
-    return {page["page_id"]: _digest(page["expected"]) for page in pages if page["status"] in (TAKEN, IN_STORE)}
+    """``{page id: digest of its text}`` of the pages the run looked at and found no problem
+    with: the store's text after the run, which the docs file must hold at ``HEAD`` before the
+    publish."""
+    return {page["page_id"]: _digest(page["expected"]) for page in pages
+            if page["status"] in (TAKEN, IN_STORE, UP_TO_DATE, LEFT_OUT)}
 
 
 def run(*, base: str | None = None, theirs: str | None = None, apply: bool = False,
@@ -361,8 +364,8 @@ def run(*, base: str | None = None, theirs: str | None = None, apply: bool = Fal
 def check_publish(ref: str, edits: RepoEdits, record_path: Path) -> bool:
     """Whether the published ``ref`` is NOW still the commit the last ``--apply`` run (recorded
     in ``record_path``) took in, that run ended with no problem, and ``HEAD`` holds a step 12
-    build made since (each page taken in stands at ``HEAD`` with the text taken in); says so in
-    a plain sentence either way. Read only."""
+    build made since (each page the run looked at stands at ``HEAD`` with the store's text after
+    the run); says so in a plain sentence either way. Read only."""
     record = read_json_if_present(record_path)
     if record is None:
         logger.error("No --apply run of the command is recorded: run it with --apply first.")
@@ -380,7 +383,7 @@ def check_publish(ref: str, edits: RepoEdits, record_path: Path) -> bool:
         return False
     unbuilt = edits.unbuilt(record.get("built", {}))
     if unbuilt:
-        logger.error(f"{edits.docs}/ at HEAD does not hold the text the --apply run of {record['at']} took in "
+        logger.error(f"{edits.docs}/ at HEAD does not hold the store's text of the --apply run of {record['at']} "
                      f"({', '.join(unbuilt)}): run step 12 and commit it, then check again; if this stays, run the "
                      "command with --apply again (the store changed since).")
         return False

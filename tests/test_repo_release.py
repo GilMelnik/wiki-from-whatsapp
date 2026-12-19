@@ -472,3 +472,13 @@ def test_the_pipelines_own_files_published_without_an_index_change_are_no_proble
         repo.commit("the owner edits the about page")
     result = repo.take_published(apply=True)
     assert result["other_files"] == ["docs/about.md"] and result["problems"] == 1
+
+
+def test_check_publish_wants_the_build_also_when_the_last_run_took_nothing_in(repo: Repository) -> None:
+    repo.owner_commit("A", ("clinics", OPENING, ALL))
+    repo.take_published(apply=True)
+    assert _clinics(repo.take_published(apply=True))["status"] == IN_STORE  # the record is this run's
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is False
+    repo.build()
+    repo.commit("step 12")
+    assert repo_edits.check_publish(PUBLISHED, repo.edits(), repo.record) is True
