@@ -13,8 +13,8 @@ stored with its proofreading record (``stored_page``, which step 11's run uses t
   same ``old``, ``reviews_file.EditVersions``) is checked and applied the same way with the
   version's text; one that does not pass stays as the model wrote it.
 - What is stored on the page: its body with the accepted edits made, its summary and
-  ``entities`` taken again from it (``page_engine.model.front_matter``: ``lead_summary``,
-  ``page_entities``), and its ``language_edits`` record: each accepted edit is added to
+  ``entities`` taken again from it (``page_engine.model.front_matter.body_front_matter``, which
+  every other writer of the pages uses on each file's pages too), and its ``language_edits`` record: each accepted edit is added to
   ``applied``, and the sentences the decision settles join ``sentences`` (proofread). Only the
   pages' EDITED file is written (made from step 8's file when the owner has none; backed up),
   as step 11 always wrote; an undo puts it back.
@@ -58,7 +58,7 @@ from page_engine.fixes.language import (
 )
 from page_engine.model.checks import SENTENCES, strip_definitions
 from page_engine.model.edits import locate, spliced
-from page_engine.model.front_matter import lead_summary, page_entities
+from page_engine.model.front_matter import body_front_matter
 from page_engine.model.inputs import Corpus, PageContext
 from page_engine.runs.fix_store import Decision, FixRefused, Proposals
 from page_engine.runs.page_files import PageFiles, Wiki
@@ -74,10 +74,7 @@ def stored_page(page: Mapping[str, Any], body: str, record: Mapping[str, Any],
            if key not in ("language_edits", "input_fingerprint")}
     if body != strip_definitions(page["body_md"]):
         out["body_md"] = body
-        front_matter = {**page["front_matter"], "summary": lead_summary(body, corpus.plan),
-                        "entities": page_entities(context, corpus, body)}
-        out["front_matter"] = {key: value for key, value in front_matter.items()
-                               if key != "summary" or value}
+        out["front_matter"] = body_front_matter(page["front_matter"], body, context, corpus)
     out["language_edits"] = dict(record)
     if "input_fingerprint" in page:
         out["input_fingerprint"] = page["input_fingerprint"]
