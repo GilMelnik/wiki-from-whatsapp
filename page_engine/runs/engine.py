@@ -138,7 +138,7 @@ def store_pages(run: PageRun, texts: Mapping[str, PageText], *, artifact: Artifa
         rewritten=lambda changed: {
             pid: {move for touch in run.asked_again.get(pid, []) for move in touch.event.moves}
             for pid in texts if pid not in changed},
-        logger=logger)
+        corpus=run.corpus, logger=logger)
     if stored.written:
         logger.info(f"Pages written: {len(payload['pages'])} pages; run {counters}; "
                     f"backup {stored.report.backup}")

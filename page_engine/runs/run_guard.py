@@ -16,6 +16,11 @@ whose stored item or effective text (the owner's edited copy when there is one) 
 what the run started from, and ``with_current`` puts those pages back into the run's payload as
 they are stored now (item, state and input fingerprint): the run stores nothing of its own for
 them, and drops their asks, so they stay due and the next run asks them again.
+
+A page the owner's edited copy keeps gets its front matter refreshed from the run's item, but
+its ``summary`` and ``entities`` made from its own body when that is not the item's
+(``page_engine.model.front_matter.BodyKeys``, the merge's ``on_kept``): language edits are
+stored in the edited copy only, so step 8's body may be older.
 """
 
 from __future__ import annotations
@@ -27,13 +32,15 @@ from pathlib import Path
 from typing import Any
 
 from page_engine.fixes.fixes_file import read_fixes, record_run, write_fixes
-from page_engine.model.inputs import input_fingerprint
+from page_engine.model.front_matter import BodyKeys
+from page_engine.model.inputs import Corpus, input_fingerprint
 from utils.file_lock import file_lock
 from utils.json_io import read_json_if_present
 from utils.paths import Artifact
 from utils.reconcile import ReconcileReport, unchanged, write_reconciled
 
-# The fields of a C9 item step 8 always owns (refreshed on a kept manual edit).
+# The fields of a C9 item step 8 always owns (refreshed on a kept manual edit; its summary and
+# entities are then made again from the kept body, ``BodyKeys.kept``).
 REFRESH_KEYS = ("front_matter", "input_fingerprint")
 Asks = Mapping[str, tuple[Mapping[str, Any], Any, Any]]
 
@@ -90,10 +97,11 @@ def store_run(artifact: Artifact, payload: dict[str, Any], *, previous: Mapping[
               effective: Mapping[str, Any], inputs: Collection[Path], rebuild: bool,
               fixes_path: Path, asks: Callable[[set[str]], Asks],
               rewritten: Callable[[set[str]], Mapping[str, Collection[int]]],
-              logger: logging.Logger) -> StoredRun:
+              corpus: Corpus, logger: logging.Logger) -> StoredRun:
     """Store a run (see the module docstring): ``payload`` (step 8's file), and the asks and
     the pages written in full that ``asks(changed)`` / ``rewritten(changed)`` give for the
-    pages that did not change meanwhile."""
+    pages that did not change meanwhile; ``corpus``: the run's (the pages' contexts, for the
+    entities)."""
     done = StoredRun()
 
     def record(changed: set[str]) -> None:
@@ -116,7 +124,8 @@ def store_run(artifact: Artifact, payload: dict[str, Any], *, previous: Mapping[
             record(set())
         done.report = write_reconciled(artifact, payload, items_key="pages", id_key=None,
                                        refresh_keys=REFRESH_KEYS, rebuild=rebuild,
-                                       settle=None if rebuild else settle)
+                                       settle=None if rebuild else settle,
+                                       on_kept=BodyKeys(corpus).kept)
         done.written = True
     if done.changed:
         logger.warning(f"Pages changed while the run went on (an accept or a move in the review "
