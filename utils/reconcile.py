@@ -35,6 +35,9 @@ from utils.paths import BACKUPS_DIR, Artifact
 logger = logging.getLogger(__name__)
 
 IsSame = Callable[[Any, Any], bool]
+# What a kept manual edit becomes: (id, the user's item with its refresh keys refreshed, the
+# fresh item) -> the item to keep.
+OnKept = Callable[[str, Any, Any], Any]
 
 # A backup is named ``<stem>_<stamp><suffix>`` (``backup_file``).
 BACKUP_STAMP = "%Y%m%d_%H%M%S"
@@ -135,6 +138,7 @@ def merge_edited(
     *,
     is_same: IsSame = operator.eq,
     refresh_keys: Collection[str] = (),
+    on_kept: OnKept | None = None,
 ) -> MergeResult:
     """Three-way merge of ``{id: item}`` collections; returns what the edited copy becomes.
 
@@ -156,6 +160,10 @@ def merge_edited(
     missing there is removed), and the id is listed in ``refreshed``. Raises ``ValueError`` if
     ``refresh_keys`` is given and an item is not a dict. With ``refresh_keys=()`` nothing of
     this applies.
+
+    ``on_kept``: called where the user's version is kept (after its refresh keys are
+    refreshed) with the id, that item and the fresh item; returns the item to keep (an item
+    whose refreshed fields are made from its other fields makes them again from the user's).
     """
     keys = _as_key_set(refresh_keys)
     if keys:
@@ -180,6 +188,8 @@ def merge_edited(
                 found["resurrected" if user_item is _ABSENT else "superseded"].append(item_id)
         elif user_item is not _ABSENT:
             items[item_id] = _refresh(user_item, fresh_item, keys)
+            if on_kept is not None:
+                items[item_id] = on_kept(item_id, items[item_id], fresh_item)
             if items[item_id] != user_item:
                 found["refreshed"].append(item_id)
 
@@ -239,6 +249,7 @@ def write_reconciled(
     rebuild: bool = False,
     lock_timeout: float | None = None,
     settle: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    on_kept: OnKept | None = None,
 ) -> ReconcileReport:
     """Write a step's fresh output and carry the user's manual edits over to it.
 
@@ -248,7 +259,8 @@ def write_reconciled(
     with its items replaced by ``merge_edited(base, edited, fresh)``; then the original becomes
     ``payload``. No edited file is created if none exists. ``lock_timeout=None`` keeps
     ``file_lock``'s default. ``refresh_keys`` is passed to ``merge_edited``: the fields the step
-    always owns, refreshed on manual edits that are kept (items must then be dicts).
+    always owns, refreshed on manual edits that are kept (items must then be dicts);
+    ``on_kept`` too (what a kept manual edit becomes).
 
     ``rebuild=True`` regenerates from scratch: the files on disk are not read (so a broken one
     cannot block it), the edited file is backed up and becomes ``payload`` too, and every item
@@ -280,6 +292,7 @@ def write_reconciled(
             fresh,
             is_same=is_same,
             refresh_keys=refresh_keys,
+            on_kept=on_kept,
         )
         backup = backup_file(artifact.edited)
         if backup is not None:
