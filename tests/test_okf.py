@@ -248,7 +248,8 @@ def _build_site(tmp_path: Path, pages: dict[str, str]) -> Path:
     for name, text in pages.items():
         (docs / name).write_text(text, encoding="utf-8")
     config_path = tmp_path / "mkdocs.yml"
-    config = build_config([{name: name} for name in pages], docs_dir=docs, mkdocs_path=config_path)
+    config = build_config([{name: name} for name in pages], docs_dir=docs, mkdocs_path=config_path,
+                          accessibility_title="הצהרה")
     config["extra_css"] = []
     config_path.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
     out = tmp_path / "out"

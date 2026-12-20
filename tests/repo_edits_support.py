@@ -1,5 +1,6 @@
 """The git repository of the tests of ``step_12_site.repo_edits``: made in the test's folder,
-its ``docs/`` built by step 12 from the synthetic wiki of ``tests.editor_support`` and
+with a copy of this repository's sources of the site's own pages (``info_pages.SOURCES``), its
+``docs/`` built by step 12 from them and the synthetic wiki of ``tests.editor_support`` and
 committed on the pipeline's branch ``v2`` (BASE, ``base``); the published branch ``main``
 starts there. The owner edits on ``main`` (``on_main``), the pipeline publishes as the
 routine says: the published branch's ``docs/`` and ``mkdocs.yml`` exactly as step 12 wrote
@@ -9,12 +10,15 @@ Nothing here comes from real data."""
 from __future__ import annotations
 
 import itertools
+import shutil
 import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from step_12_site.build_stamp import STAMP_FILE, stamp_text
+from step_12_site.info_pages import SOURCES, OwnSources
 from step_12_site.repo_edits import BuildFiles, RepoEdits, run
 from step_12_site.repo_git import Git
 from step_12_site.run import run as build
@@ -28,11 +32,13 @@ from tests.site_fixtures import (
     opens_all,
     write_count_inputs,
 )
-from utils.config import section
+from utils.config import PROJECT_ROOT, section
 
 NOTE = section("site")["repo_edits"]["note"]
 OPENING = "פתיח על מרפאות."
 PIPELINE, PUBLISHED = "v2", "main"
+# What the routine's publish makes exactly the pipeline's branch's.
+PUBLISHED_PATHS = ("docs", "mkdocs.yml", "step_12_site/pages")
 
 
 class Repository:
@@ -49,7 +55,12 @@ class Repository:
         plan["metadata"].update(claim_count=PLAN_CLAIMS, shown_claim_count=PLAN_PROMPT_CLAIMS)
         owner.ws.write_plan(plan)
         self.build_files = BuildFiles(threads_path=owner.ws.threads, decisions_path=root / "decisions.json",
-                                      links_path=root / LINKS_FILE, anchors_path=root / ANCHORS_FILE)
+                                      links_path=root / LINKS_FILE, anchors_path=root / ANCHORS_FILE,
+                                      numbers_files=write_count_inputs(root / "counted"))
+        self.own = OwnSources(self.root)
+        for source in SOURCES.values():
+            (self.root / source).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(PROJECT_ROOT / source, self.root / source)
         self.build()
         self.base = self.commit("step 12")
         self.git("branch", PUBLISHED)
@@ -66,9 +77,14 @@ class Repository:
                      if ws.artifact.edited.is_file() else ws.artifact.original, sources=ws.sources,
                      threads_path=files.threads_path, docs_dir=self.root / "docs",
                      mkdocs_path=self.root / "mkdocs.yml", decisions_path=files.decisions_path,
-                     numbers_files=write_count_inputs(self.root.parent / "counted"),
+                     numbers_files=files.numbers_files, own=self.own,
                      anchors_path=files.anchors_path, llm=FakeAnchors(), links_path=files.links_path,
                      openers=(opens_all, None))
+
+    def restamp(self) -> None:
+        """The build stamp written again, as step 12 does when its build changed a file (for a
+        test that changes the pipeline's files by hand)."""
+        (self.root / "docs" / STAMP_FILE).write_text(stamp_text(), encoding="utf-8")
 
     def commit(self, message: str) -> str:
         self.git("add", "-A")
@@ -124,9 +140,9 @@ class Repository:
             self.git("merge", "-q", "--squash" if squash else "--no-ff", *([] if squash else ["--no-commit"]),
                      PIPELINE, check=False)
             self.git("rm", "-r", "-q", "-f", "--ignore-unmatch", "docs", "mkdocs.yml")
-            self.git("checkout", PIPELINE, "--", "docs", "mkdocs.yml")
+            self.git("checkout", PIPELINE, "--", *PUBLISHED_PATHS)
             published = self.commit("publish")
-            assert self.git("diff", "--name-only", PIPELINE, PUBLISHED, "--", "docs", "mkdocs.yml") == ""
+            assert self.git("diff", "--name-only", PIPELINE, PUBLISHED, "--", *PUBLISHED_PATHS) == ""
             return published
 
 

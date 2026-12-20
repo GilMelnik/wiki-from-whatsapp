@@ -11,6 +11,7 @@ import yaml
 
 from step_6_plan import operations
 from step_12_site.agent_pages import twin_docs_path, twin_url
+from step_12_site.build_stamp import STAMP_FILE, stamp_time
 from step_12_site.hebrew_search import prefix_variants
 from step_12_site.run import run, sync_docs
 from tests.claim_fixtures import claim_records, write_claim_inputs
@@ -18,7 +19,10 @@ from tests.site_fixtures import (
     ANCHORS_FILE,
     FIRST_MESSAGE,
     IDS,
+    LAST_MESSAGE,
     FakeAnchors,
+    home_opening,
+    home_sentence,
     issues_of,
     make_page,
     make_site_plan,
@@ -133,12 +137,11 @@ def test_home_page_presents_the_tree(built: tuple[Path, dict[str, Any]]) -> None
     meta, body = _read(docs, "index.md")
     assert meta["okf_version"] == section("pages")["okf_version"]
     assert meta["title"] == section("site")["mkdocs"]["site_name"]
-    site = section("site")
     # two plain paragraphs (no box): the months of the first and the last message with the about
     # link, then the note on which country's surrogacy most pages describe
-    intro = site["home"]["intro"].format(first="ינואר 2023", last="יוני 2024")
-    assert body.split("\n\n")[0] == f"{intro} [{site['about']['home_link_text']}](about.md)."
-    assert body.split("\n\n")[1] == site["home"]["scope_note"]
+    assert body.split("\n\n")[:2] == home_opening(FIRST_MESSAGE, LAST_MESSAGE)
+    assert "ינואר 2023" in body.split("\n\n")[0] and "יוני 2024" in body.split("\n\n")[0]
+    assert body.split("\n\n")[0].endswith("](about.md).")
     assert "!!!" not in body
     lines = [line for line in body.splitlines() if line.startswith(("#", "-"))]
     assert lines == [
@@ -159,12 +162,6 @@ def test_messages_period_is_the_earliest_and_the_latest_message_of_any_conversat
         messages_period(make_threads())
 
 
-def _home_sentence(first: str, last: str, about_href: str) -> str:
-    site = section("site")
-    intro = site["home"]["intro"].format(first=first, last=last)
-    return f"{intro} [{site['about']['home_link_text']}]({about_href})."
-
-
 def test_home_dates_are_those_of_the_first_and_the_last_message_not_of_the_claims(tmp_path: Path) -> None:
     """The claims all end in 2024; the chat runs on to 2026: the sentence follows the chat, in the
     markdown of the page and in its twin alike."""
@@ -172,10 +169,11 @@ def test_home_dates_are_those_of_the_first_and_the_last_message_not_of_the_claim
     threads = make_threads("2026-08-31T23:59:00", "2022-10-08T20:49:00", "2025-01-02T10:00:00")
     run_site(tmp_path, plan, _pages(plan), threads=threads)
     docs = tmp_path / "docs"
-    expected = _home_sentence("אוקטובר 2022", "אוגוסט 2026", "about.md")
+    expected = home_sentence("2022-10-08T20:49:00", "2026-08-31T23:59:00")
+    assert "אוקטובר 2022" in expected and "אוגוסט 2026" in expected
     assert _read(docs, "index.md")[1].split("\n\n")[0] == expected
     twin = (docs / twin_docs_path("index.md")).read_text(encoding="utf-8")
-    assert _home_sentence("אוקטובר 2022", "אוגוסט 2026", twin_url("about.md")) in twin.split("\n\n")
+    assert home_sentence("2022-10-08T20:49:00", "2026-08-31T23:59:00", twin_url("about.md")) in twin.split("\n\n")
 
 
 def test_home_dates_follow_the_edited_threads_file_when_there_is_one(
@@ -192,10 +190,10 @@ def test_home_dates_follow_the_edited_threads_file_when_there_is_one(
               "numbers_files": write_count_inputs(tmp_path / "counted"),
               "anchors_path": tmp_path / ANCHORS_FILE, "llm": FakeAnchors()}
     run(**inputs, docs_dir=tmp_path / "docs", mkdocs_path=tmp_path / "mkdocs.yml")
-    assert _read(tmp_path / "docs", "index.md")[1].split("\n\n")[0] == _home_sentence("ינואר 2020", "פברואר 2020", "about.md")
+    assert _read(tmp_path / "docs", "index.md")[1].split("\n\n")[0] == home_sentence("2020-01-01T10:00:00", "2020-02-01T10:00:00")
     edited.write_text(json.dumps(make_threads("2021-03-01T10:00:00", "2021-04-01T10:00:00")), encoding="utf-8")
     run(**inputs, docs_dir=tmp_path / "docs", mkdocs_path=tmp_path / "mkdocs.yml")
-    assert _read(tmp_path / "docs", "index.md")[1].split("\n\n")[0] == _home_sentence("מרץ 2021", "אפריל 2021", "about.md")
+    assert _read(tmp_path / "docs", "index.md")[1].split("\n\n")[0] == home_sentence("2021-03-01T10:00:00", "2021-04-01T10:00:00")
 
 
 def test_a_missing_conversations_file_stops_step_9_and_names_step_1(tmp_path: Path) -> None:
@@ -216,7 +214,19 @@ def test_a_moved_end_date_alone_rebuilds_the_home_page_and_its_twin(tmp_path: Pa
     run_site(tmp_path, plan, _pages(plan))
     later = make_threads(FIRST_MESSAGE, "2026-08-31T10:00:00")
     written = run_site(tmp_path, plan, _pages(plan), threads=later)["written"]
-    assert written == sorted(["index.md", twin_docs_path("index.md")])
+    assert written == [*sorted(["index.md", twin_docs_path("index.md")]), STAMP_FILE]
+
+
+def test_the_build_stamp_moves_exactly_when_the_run_changed_another_file(tmp_path: Path) -> None:
+    plan = make_site_plan()
+    run_site(tmp_path, plan, _pages(plan))
+    stamp = tmp_path / "docs" / STAMP_FILE
+    first = stamp.read_text(encoding="utf-8")
+    assert stamp_time(first) and run_site(tmp_path, plan, _pages(plan))["written"] == []
+    assert stamp.read_text(encoding="utf-8") == first  # nothing else changed: the stamp neither
+    (tmp_path / "docs" / "labels" / "usa.md").unlink()  # only a file removed by hand comes back
+    assert run_site(tmp_path, plan, _pages(plan))["written"] == ["labels/usa.md", STAMP_FILE]
+    assert stamp_time(stamp.read_text(encoding="utf-8")) > stamp_time(first)
 
 
 def test_a_page_that_references_itself_is_reported(tmp_path: Path) -> None:
@@ -280,8 +290,8 @@ def test_changed_page_rewrites_only_what_depends_on_it(tmp_path: Path) -> None:
     pages["clinics"]["body_md"] = "## מרפאות\n\nטקסט חדש.\n"
     written = run_site(tmp_path, plan, pages)["written"]
     # the about page too: step 10's percent counts the words of every page
-    assert written == sorted([twin_docs_path("clinics.md"), "clinics.md", "wiki_index.json",
-                              twin_docs_path("about.md"), "about.md"])
+    assert written == [*sorted([twin_docs_path("clinics.md"), "clinics.md", "wiki_index.json",
+                                twin_docs_path("about.md"), "about.md"]), STAMP_FILE]
 
 
 def test_files_the_step_did_not_write_are_removed_except_the_keep_list(tmp_path: Path) -> None:

@@ -17,7 +17,15 @@ import pytest
 from review_tool.steps import Step
 from step_12_site.run import run as build_site
 from tests.claim_fixtures import claim_records, write_claim_inputs
-from tests.site_fixtures import ANCHORS_FILE, FakeAnchors, make_page, make_site_plan, make_threads, write_count_inputs
+from tests.site_fixtures import (
+    ANCHORS_FILE,
+    FakeAnchors,
+    home_sentence,
+    make_page,
+    make_site_plan,
+    make_threads,
+    write_count_inputs,
+)
 from tests.update_support import PAID_STEPS, World, message, old_chat
 from utils.config import section
 from utils.paths import (
@@ -98,7 +106,7 @@ def world(tmp_path: Path) -> SiteWorld:
 
 
 def test_new_messages_alone_move_the_end_month_of_the_home_page(world: SiteWorld) -> None:
-    assert world.home_sentence() == SITE["home"]["intro"].format(first="מרץ 2026", last="מרץ 2026")
+    assert world.home_sentence() == home_sentence("2026-03-01T00:00:00", "2026-03-31T00:00:00").split(" [")[0]
     assert len(old_chat()) == 30  # the existing input is all in March 2026
     april = {**message("n1", 0), "date": "15/04/2026"}
     outcome = world.run(world.export([*old_chat(), april]), pay=PAID_STEPS, no_stops=True)
@@ -108,4 +116,4 @@ def test_new_messages_alone_move_the_end_month_of_the_home_page(world: SiteWorld
     report = json.loads(next(world.paths.updates_dir.glob("*_report.json")).read_text(encoding="utf-8"))
     changed = {event["step"]: event["changed"] for event in report["events"] if event["kind"] == "run"}
     assert [step for step in UNCHANGED if changed[step]] == []
-    assert world.home_sentence() == SITE["home"]["intro"].format(first="מרץ 2026", last="אפריל 2026")
+    assert world.home_sentence() == home_sentence("2026-03-01T00:00:00", "2026-04-15T00:00:00").split(" [")[0]

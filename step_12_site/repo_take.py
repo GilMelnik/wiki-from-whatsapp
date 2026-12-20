@@ -27,8 +27,8 @@ never makes an edit twice and never reads the pipeline's own changes since BASE 
 - a conflict (the owner and the pipeline changed the same words differently): ``not placed``,
   with both sides' passages.
 
-What was taken in since BASE is not read as new again. BASE does not move until a publish
-changes the index, so the page's latest save made by the command with this run's BASE (its
+What was taken in since BASE is not read as new again. BASE does not move until the next
+publish (``repo_edits``: the build stamp), so the page's latest save made by the command with this run's BASE (its
 ``repository.base``) marks where the merge starts: from the page's text at that save's commit
 (a commit git no longer has counts as no such save), since the store held all of it then.
 What the store changed since (an undo, a restore or a hand change in the Editor, the pipeline)
@@ -58,7 +58,7 @@ key as THEIRS has it (the change was made in the plan).
 from __future__ import annotations
 
 import difflib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -112,6 +112,14 @@ def anchored(text: str) -> list[StoredHeading]:
     return [heading for heading, given in _headings(text) if given]
 
 
+def owner_headings(before: str, theirs: str) -> tuple[list[str], list[StoredHeading]]:
+    """THEIRS' headings without an anchor, and the owner's anchors: the anchored headings of
+    the docs file ``theirs`` that the file ``before`` (BASE's) lacks."""
+    was = anchored(before)
+    return ([heading.text for heading, carries in _headings(theirs) if not carries],
+            [heading for heading in anchored(theirs) if heading not in was])
+
+
 def _text_headings(text: str) -> set[tuple[int, str]]:
     """``(level, text)`` of the headings of a page's text (``heading_anchors``' levels)."""
     return {(level, words) for _, level, words in heading_scan(text.split("\n"), FENCE_OPEN_UNINDENTED)
@@ -142,18 +150,23 @@ class PageEdit:
         old = read_docs_page(before, TWINS.labels_dir, f"{name} at BASE")
         new = read_docs_page(theirs, TWINS.labels_dir, f"{name} at THEIRS")
         now = None if built is None else read_docs_page(built, TWINS.labels_dir, f"{name} as built").front_matter
-        keys = sorted({*old.front_matter, *new.front_matter})
-        was = anchored(before)
         return PageEdit(page_id, *commits, theirs, old.text, new.text,
-                        [key for key in keys if old.front_matter.get(key) != new.front_matter.get(key)
-                         and (now is None or now.get(key) != new.front_matter.get(key))],
-                        [heading.text for heading, carries in _headings(theirs) if not carries],
-                        [heading for heading in anchored(theirs) if heading not in was])
+                        changed_keys(old.front_matter, new.front_matter, now), *owner_headings(before, theirs))
+
+
+def changed_keys(before: Mapping[str, Any], theirs: Mapping[str, Any], built: Mapping[str, Any] | None) -> list[str]:
+    """The front matter keys that differ between BASE's (``before``) and THEIRS' and that a
+    build writes otherwise than THEIRS has them (``built``; ``None``: it writes no such file)."""
+    return [key for key in sorted({*before, *theirs}) if before.get(key) != theirs.get(key)
+            and (built is None or built.get(key) != theirs.get(key))]
 
 
 @dataclass
 class Outcome:
-    """What became of one page; ``expected``: the page's text once taken in."""
+    """What became of one page; ``expected``: the page's text once taken in. For one of the
+    site's own pages (``step_12_site.repo_own``), ``source``: its source file, ``undone``: each
+    part of the owner's edit that is not taken in, said in a line (each a problem), and
+    ``unkept``: those parts that are differences, for the record."""
 
     page_id: str
     status: str
@@ -167,6 +180,9 @@ class Outcome:
     save: str | None = None
     expected: str = ""
     lost_anchors: list[str] = field(default_factory=list)
+    source: str = ""
+    undone: list[str] = field(default_factory=list)
+    unkept: list[dict[str, Any]] = field(default_factory=list)
 
     def as_json(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -196,6 +212,44 @@ class Before:
     held: bool
     said: str
     how: str
+
+
+def taken_held(ours: str, base_text: str, taken: str, later: Iterable[str | None]) -> bool | None:
+    """Whether ``ours`` holds all of a take-in since BASE whose page text was ``taken`` (the
+    merge then starts from ``taken``); ``None`` when the merge starts from BASE's text again:
+    ``ours`` holds nothing of that take-in any more and ``later`` (the page's texts at the
+    published branch's own commits after the take-in, read as needed) shows BASE's text again
+    (see the module docstring)."""
+    held = merge_texts(ours, base_text, taken).text == ours
+    if not held and merge_texts(ours, taken, base_text).text == ours and any(text == base_text for text in later):
+        return None
+    return held
+
+
+def owner_anchors(anchors_path: Path, edit: PageEdit, text: str) -> tuple[PageAnchors | None, list[str]]:
+    """The page's anchors record with the owner's anchors that ``text`` (the page's text after
+    the take-in) holds and the stored record (in ``anchors_path``) lacks (``None``: none to
+    store), and those anchors as said; ``ValueError`` when they cannot be stored."""
+    record = load_records(anchors_path).get(edit.page_id, PageAnchors())
+    held = _text_headings(text)
+    stored = {heading.text: heading.anchor for heading in record.headings}
+    page = anchored(edit.theirs)
+    given = [heading for heading in page
+             if (heading.level, heading.text) in held and stored.get(heading.text) != heading.anchor]
+    if not given:
+        return None, []
+    new = with_owner_anchors(anchors_path, edit.page_id, record, given, page, [words for _, words in held])
+    return (None if new == record else new), [f"{heading.text} {{#{heading.anchor}}}" for heading in given]
+
+
+def lost_anchors(anchors_path: Path, edit: PageEdit, kept: Sequence[str]) -> list[str]:
+    """The owner's anchors that a take-in does not keep (``kept``: those it does) and the
+    stored record does not give their headings (see the module docstring)."""
+    stored = {heading.text: heading.anchor
+              for heading in load_records(anchors_path).get(edit.page_id, PageAnchors()).headings}
+    said = [f"{heading.text} {{#{heading.anchor}}}" for heading in edit.owner_anchors
+            if stored.get(heading.text) != heading.anchor]
+    return [anchor for anchor in said if anchor not in kept]
 
 
 def unwritten(merged: str, ours: str, theirs: str) -> list[str]:
@@ -233,16 +287,8 @@ class PageTake:
 
     def _outcome(self, edit: PageEdit, status: str, reasons: Sequence[str] = (), **found: Any) -> Outcome:
         return Outcome(edit.page_id, status, front_matter=edit.front_matter, unanchored=edit.unanchored,
-                       reasons=list(reasons), lost_anchors=self._lost(edit, found.get("anchors", ())), **found)
-
-    def _lost(self, edit: PageEdit, kept: Sequence[str]) -> list[str]:
-        """The owner's anchors that this take-in does not keep (``kept``: those it does) and the
-        stored record does not give their headings (see the module docstring)."""
-        stored = {heading.text: heading.anchor
-                  for heading in load_records(self.anchors_path).get(edit.page_id, PageAnchors()).headings}
-        said = [f"{heading.text} {{#{heading.anchor}}}" for heading in edit.owner_anchors
-                if stored.get(heading.text) != heading.anchor]
-        return [anchor for anchor in said if anchor not in kept]
+                       reasons=list(reasons), lost_anchors=lost_anchors(self.anchors_path, edit, found.get("anchors", ())),
+                       **found)
 
     def _before(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]], ours: str) -> Before | None:
         """The page's latest take-in since BASE, from whose commit's text the merge starts (see
@@ -254,10 +300,9 @@ class PageTake:
         text = self._text_at(edit.page_id, commit)
         if text is None:
             return None
-        held = merge_texts(ours, edit.base_text, text).text == ours
-        if not held and merge_texts(ours, text, edit.base_text).text == ours and any(
-                self._text_at(edit.page_id, later) == edit.base_text
-                for later in self.git.line_since(commit, edit.commit)):
+        held = taken_held(ours, edit.base_text, text, (self._text_at(edit.page_id, later)
+                                                       for later in self.git.line_since(commit, edit.commit)))
+        if held is None:
             return None
         restored = next((other["id"] for other in saves if other.get("restores") == save["id"]), None)
         how = ("undone in the Editor" if save["status"] == UNDONE
@@ -274,21 +319,6 @@ class PageTake:
         except ValueError:
             return None
 
-    def _anchors(self, edit: PageEdit, text: str) -> tuple[PageAnchors | None, list[str]]:
-        """The page's anchors record with the owner's anchors that ``text`` (the page's text
-        after the take-in) holds and the stored record lacks (``None``: none to store), and
-        those anchors as said; ``ValueError`` when they cannot be stored."""
-        record = load_records(self.anchors_path).get(edit.page_id, PageAnchors())
-        held = _text_headings(text)
-        stored = {heading.text: heading.anchor for heading in record.headings}
-        page = anchored(edit.theirs)
-        given = [heading for heading in page
-                 if (heading.level, heading.text) in held and stored.get(heading.text) != heading.anchor]
-        if not given:
-            return None, []
-        new = with_owner_anchors(self.anchors_path, edit.page_id, record, given, page, [words for _, words in held])
-        return (None if new == record else new), [f"{heading.text} {{#{heading.anchor}}}" for heading in given]
-
     def take(self, edit: PageEdit, saves: Sequence[Mapping[str, Any]], apply: bool) -> Outcome:
         """The page's outcome; with ``apply`` the edit is saved and its anchors stored."""
         site, page_id = self.site, edit.page_id
@@ -303,7 +333,7 @@ class PageTake:
                 + "; ".join(f"the store has «{mine.strip()}», the published branch «{theirs.strip()}»"
                             for mine, theirs in merged.conflicts)])
         try:
-            record, anchors = self._anchors(edit, merged.text)
+            record, anchors = owner_anchors(self.anchors_path, edit, merged.text)
         except ValueError as exc:
             return self._outcome(edit, REFUSED, [f"Its anchors cannot be stored: {exc}"])
         done = TAKEN if apply else WOULD_TAKE

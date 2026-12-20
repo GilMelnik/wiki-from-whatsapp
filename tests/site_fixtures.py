@@ -7,7 +7,7 @@ records (C6, for the references) are ``claim_fixtures.claim_records(4)`` unless 
 own; ``IDS[n]`` (``pages_fixtures.IDS``) is the short id of record ``n``. The files only the
 about page's numbers read (the export, step 2, 7, 9 and 11) come from ``write_count_inputs``.
 The anchors of the section headings come from ``FakeAnchors`` (no model) into a file of the
-test's own folder.
+test's own folder. ``about_steps`` reads the steps of the about page's source.
 """
 
 from __future__ import annotations
@@ -26,8 +26,9 @@ from step_6_plan import operations
 from step_6_plan.model import find_node
 from step_5_same_complaint.claim_records import ClaimSources, Record
 from step_12_site.entity_tags import write_decisions
+from step_12_site.info_pages import ABOUT_FILE, HOME_FILE, MODELS, PLACEHOLDER, OwnPages, OwnSources, split_source
 from step_12_site.link_check import REQUEST, BrowserFactory, Opened, Opener
-from step_12_site.process_numbers import PipelineFiles
+from step_12_site.process_numbers import NUMBER_NAMES, PipelineFiles
 from step_12_site.run import run
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.pages_fixtures import IDS
@@ -45,6 +46,41 @@ LINKS_FILE = "web_links.json"
 PLAN_CLAIMS, PLAN_PROMPT_CLAIMS = 1234, 1000
 _ASKED = re.compile(r"^(\d+)\. h\d: (.*)$", re.MULTILINE)
 _ANCHOR_MARK = re.compile(r" \{#[a-z0-9-]+\}$", re.MULTILINE)
+_STEP = re.compile(r"^\d+\. \*\*(.+)\*\*$", re.MULTILINE)
+_INDENT = "    "
+
+
+def home_opening(first: str, last: str) -> list[str]:
+    """The paragraphs of the home page's opening from its source, the chat's messages running
+    from ``first`` to ``last`` (ISO times)."""
+    return OwnPages(OwnSources(), None, (first, last)).body(HOME_FILE).split("\n\n")
+
+
+def home_sentence(first: str, last: str, about_href: str = "about.md") -> str:
+    """The first paragraph of ``home_opening``, its link to the about page pointing at ``about_href``."""
+    return home_opening(first, last)[0].replace("(about.md)", f"({about_href})")
+
+
+def about_steps() -> list[dict[str, Any]]:
+    """The steps of the about page's source in the shape they had in config.json before task
+    127d: ``title``, ``text`` (its paragraphs; the later ones indented), ``numbers`` (the
+    paragraphs with a number placeholder, likewise; absent when none) and ``models`` (the dotted
+    paths of its models' placeholder)."""
+    body = split_source(ABOUT_FILE, OwnSources().read(ABOUT_FILE), ABOUT_FILE)[1]
+    parts = _STEP.split(body)[1:]
+    steps = []
+    for title, item in zip(parts[::2], parts[1::2]):
+        step: dict[str, Any] = {"title": title, "models": []}
+        for block in item.split("\n## ", 1)[0].strip("\n").split("\n\n"):
+            found = [match.groups() for match in PLACEHOLDER.finditer(block)]
+            key = ("models" if found and found[0][0] == MODELS
+                   else "numbers" if any(name in NUMBER_NAMES for name, _ in found) else "text")
+            if key == "models":
+                step["models"] = found[0][1].split(",")
+            else:
+                step[key] = f"{step[key]}\n\n{block}" if key in step else block.removeprefix(_INDENT)
+        steps.append(step)
+    return steps
 
 
 def strip_anchors(text: str) -> str:
@@ -212,6 +248,7 @@ def run_site(
     decisions: dict[str, str] | None = None,
     llm: FakeAnchors | None = None,
     openers: tuple[Opener, BrowserFactory | None] = (opens_all, None),
+    own: OwnSources = OwnSources(),
 ) -> dict[str, Any]:
     """Write the inputs under ``tmp_path`` and build the site into ``tmp_path/docs``; the
     messages run from ``FIRST_MESSAGE`` to ``LAST_MESSAGE`` unless ``threads`` says otherwise.
@@ -219,7 +256,7 @@ def run_site(
     the owner's entity tag decisions (none by default); ``llm``: the anchors' fake model (a
     ``FakeAnchors`` by default), the anchors kept in ``tmp_path/ANCHORS_FILE``; ``openers``: the link check's
     ways to open an address (by default every address opens, and nothing goes to the network),
-    its records kept in ``tmp_path/LINKS_FILE``."""
+    its records kept in ``tmp_path/LINKS_FILE``; ``own``: the sources of the site's own pages."""
     plan_path, pages_path = tmp_path / "plan.json", tmp_path / "wiki_pages.json"
     threads_path = tmp_path / "threads.json"
     chat = make_threads(FIRST_MESSAGE, "2023-08-01T12:00:00", LAST_MESSAGE) if threads is None else threads
@@ -244,6 +281,7 @@ def run_site(
         llm=llm or FakeAnchors(),
         links_path=tmp_path / LINKS_FILE,
         openers=openers,
+        own=own,
     )
 
 

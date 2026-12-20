@@ -11,14 +11,15 @@ from pathlib import Path
 import pytest
 import yaml
 
-from step_12_site.info_pages import _step_lines, about_body, config_value
+from step_12_site.info_pages import ABOUT_FILE, HOME_FILE, TERMS_FILE, OwnPages, OwnSources, config_value
 from step_12_site.run import build_config
 from step_12_site.share_banner import banner_path, jpeg_size
 from step_6_plan import operations
-from tests.site_fixtures import IDS, build_html, make_page, make_site_plan, run_site
+from tests.site_fixtures import FIRST_MESSAGE, IDS, LAST_MESSAGE, about_steps, build_html, make_page, make_site_plan, run_site
 from utils.config import PROJECT_ROOT, ROOT_CONFIG, section
 
 SITE = section("site")
+OWN = OwnPages(OwnSources(), None, (FIRST_MESSAGE, LAST_MESSAGE))
 BODY = f"## רקע\n\nטענה.[^{IDS[1]}]\n\n[^{IDS[1]}]: טקסט ישן.\n"
 APPROVED_BANNER = (
     "התוכן באתר זה נוצר באופן אוטומטי בידי בינה מלאכותית, על סמך שיחות בקבוצת וואטסאפ מרובת משתתפים. "
@@ -67,7 +68,7 @@ def test_generated_config_turns_the_generator_notice_off_and_carries_the_page_se
     None
 ):
     config = build_config(
-        [], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml"
+        [], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml", accessibility_title="הצהרה"
     )
     extra = config["extra"]
     assert extra["generator"] is False
@@ -131,10 +132,11 @@ def test_home_page_opens_with_the_paragraph_ending_in_the_about_link_then_the_sc
     html = _html(built_site, "index.html")
     article = html.split('<article class="md-content__inner md-typeset">', 1)[1]
     first, second = re.findall(r"<p>(.*?)</p>", article, re.S)[:2]
-    about = SITE["about"]
-    intro = SITE["home"]["intro"].format(first="ינואר 2023", last="יוני 2024")
-    assert first == f'{intro} <a href="about/">{about["home_link_text"]}</a>.'
-    assert second == SITE["home"]["scope_note"]
+    intro, note = OWN.body(HOME_FILE).split("\n\n")
+    link = re.fullmatch(r"(.*) \[(.*)\]\(about\.md\)\.", intro)
+    assert link and "ינואר 2023" in intro and "יוני 2024" in intro
+    assert first == f'{link.group(1)} <a href="about/">{link.group(2)}</a>.'
+    assert second == note
     assert 'class="admonition' not in article.split("</article>", 1)[0]  # no box in the content
 
 
@@ -142,12 +144,12 @@ def test_terms_page_carries_the_contact_address_and_is_linked_from_banner_and_fo
     built_site: Path,
 ) -> None:
     html = _html(built_site, "terms/index.html")
-    assert SITE["terms"]["title"] in html
+    assert OWN.title(TERMS_FILE) in html
     # Markdown writes a mail link as character references; the banner no longer carries one
     assert f'href="mailto:{SITE["contact_email"]}"' in unescape(html)
-    assert SITE["contact_placeholder"] not in html
-    source = (PROJECT_ROOT / SITE["terms"]["source"]).read_text(encoding="utf-8")
-    assert SITE["contact_placeholder"] in source and SITE["contact_email"] not in source
+    assert "{contact_email}" not in html
+    source = OwnSources().read(TERMS_FILE)
+    assert "{contact_email}" in source and SITE["contact_email"] not in source
     footer_link = re.compile(
         r'<a href="(?:\.\./|/)*terms/">' + re.escape(SITE["terms"]["footer_link_text"])
     )
@@ -192,24 +194,22 @@ def test_about_page_names_the_models_of_config_and_the_two_links(
         "entities.analyzer.model",
     ):
         assert f"<code>{config_value(path)}</code>" in html
-    for link in SITE["about"]["links"]:
-        assert f'href="{link["url"]}"' in html
     assert "https://github.com/GilMelnik/wiki-from-whatsapp" in html
     assert "https://github.com/GilMelnik/whatsapp-group-scraper" in html
 
 
-def test_about_step_names_a_model_once_when_two_of_its_stages_share_it() -> None:
+def test_about_step_names_a_model_once_when_two_of_its_stages_share_it(tmp_path: Path) -> None:
     """A step may list two stages (step 9: the placement check and the fix-up); when both run
     on one model the line names it once, with the singular label."""
-    path = SITE["about"]["steps"][0]["models"][0]
-    lines = _step_lines(1, {"title": "a step", "text": "its text", "models": [path, path]}, None)
-    assert f"    {SITE['about']['model_label']} `{config_value(path)}`" in lines
+    path = about_steps()[0]["models"][0]
+    source = f"---\ntitle: אודות\n---\n\n1. **שלב**\n\n    טקסט.\n\n    {{models:{path},{path}}}\n"
+    assert OWN.body(ABOUT_FILE, source).endswith(f"    {SITE['about']['model_label']} `{config_value(path)}`")
 
 
 def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(built_site: Path) -> None:
     """Each step: its bold title alone (no period), then the text (with its bullets), the
     numbers and the models as paragraphs of the same item; twelve items, one list."""
-    steps = SITE["about"]["steps"]
+    steps = about_steps()
     article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
     assert article.count("<ol") == 1  # a list broken by a step's text would restart at 1
     numbered = article.split("<ol>", 1)[1].split("</ol>", 1)[0]
@@ -234,7 +234,7 @@ def test_about_page_percents_are_plain_numbers_before_the_sign(built_site: Path)
     the number: no tag between them, no isolation around it."""
     article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
     signs = [match.start() for match in re.finditer("%", article)]
-    assert len(signs) == sum(step["numbers"].count("%") for step in SITE["about"]["steps"]) == 7
+    assert len(signs) == sum(step["numbers"].count("%") for step in about_steps()) == 7
     assert all(article[sign - 1].isdigit() for sign in signs)
     assert "(81%)" in article  # 1,000 of 1,234 claims, no decimal from 10 up
     assert "<bdi" not in article and " dir=" not in article
@@ -245,7 +245,7 @@ def test_about_step_10_is_the_owner_s_item_and_proofreading_opens_with_the_appro
     between the placement check and proofreading; the numbers line says what the owner asked
     for on 2026-12-18 (suggestions, the applied ones and their share, the average page, the
     whole wiki; no count of sections)."""
-    steps = SITE["about"]["steps"]
+    steps = about_steps()
     assert steps[9] == {
         "title": "קיצור הדפים וחידוד הניסוח",
         "text": "בשלב הזה ה-LLM מקבל דף שלם ומציע בו עריכות קטנות. הוא מוחק חזרות, מאחד דיווחים שאומרים כמעט אותו דבר למשפט אחד, ומשאיר מכל טענה את עיקרה. כשיש כמה מחירים לאותו דבר, נשאר רק העדכני, עם התאריך שלו. הקוד בודק שלא נוספו מספר, שם, קישור או הפניה שלא היו בדף, ושכל טענה שהושמטה נרשמה. כל עריכה נבדקה בידי שלושה קוראים, גם הם LLM, ונכנסה לדף רק אם לא נמצא בה פגם.",
@@ -255,7 +255,7 @@ def test_about_step_10_is_the_owner_s_item_and_proofreading_opens_with_the_appro
     assert steps[8]["models"] == ["llm_client.stages.review.model", "llm_client.stages.update.model"]
     assert steps[10]["models"] == ["llm_client.stages.proofread.model"]
     assert steps[10]["text"].startswith("אחרי שההעברות, התיקונים והעריכה הושלמו, ")
-    assert "אחרי שההעברות והתיקונים הושלמו" not in json.dumps(SITE, ensure_ascii=False)
+    assert "אחרי שההעברות והתיקונים הושלמו" not in OwnSources().read(ABOUT_FILE)
 
 
 def test_about_page_follows_a_model_change_in_config(
@@ -264,7 +264,7 @@ def test_about_page_follows_a_model_change_in_config(
     monkeypatch.setitem(
         ROOT_CONFIG["llm_client"]["stages"]["plan"], "model", "model-after-a-change"
     )
-    body = about_body()
+    body = OWN.body(ABOUT_FILE)
     assert body.count("`model-after-a-change`") == 1
 
 
@@ -281,21 +281,18 @@ def test_a_reference_mark_is_isolated_from_the_direction_of_the_text() -> None:
 
 
 def test_about_page_states_its_principles_before_the_steps() -> None:
-    about = SITE["about"]
-    body = about_body()
-    headings = [f"## {about[key]}" for key in ("principles_heading", "steps_heading", "links_heading")]
-    assert [body.index(heading) for heading in headings] == sorted(body.index(heading) for heading in headings)
-    assert all(f"- {principle}" in body for principle in about["principles"])
+    headings = re.findall(r"^## (.*)$", OWN.body(ABOUT_FILE), re.MULTILINE)
+    assert headings == ["עקרונות", "שלבי ה-pipeline", "קוד המקור", "כלים"]
     # step 1 uses the embedder since the new splitter; step 5 asks its own LLM stage
-    assert about["steps"][0]["models"] == ["embedding.model"]
-    assert about["steps"][4]["models"] == ["llm_client.stages.same_complaint.model"]
-    assert "reviewed_text" not in about and not any("reviewed" in step for step in about["steps"])
+    steps = about_steps()
+    assert steps[0]["models"] == ["embedding.model"]
+    assert steps[4]["models"] == ["llm_client.stages.same_complaint.model"]
 
 
 def test_about_page_names_every_model_of_the_name_matching_step() -> None:
     """Step 4 asks the analyzer, the embedder, a classifier stage and an LLM stage."""
     match = ROOT_CONFIG["entities"]["match"]
-    step = next(step for step in SITE["about"]["steps"] if "entities.analyzer.model" in step["models"])
+    step = next(step for step in about_steps() if "entities.analyzer.model" in step["models"])
     assert step["models"] == [
         "entities.analyzer.model",
         "embedding.model",
@@ -303,7 +300,7 @@ def test_about_page_names_every_model_of_the_name_matching_step() -> None:
         f"llm_client.stages.{match['judge']['stage']}.model",
     ]
     for path in step["models"]:
-        assert f"`{config_value(path)}`" in about_body()
+        assert f"`{config_value(path)}`" in OWN.body(ABOUT_FILE)
 
 
 def test_config_value_names_the_missing_part() -> None:

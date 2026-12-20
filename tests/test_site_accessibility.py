@@ -13,12 +13,14 @@ import pytest
 import yaml
 
 from step_6_plan import operations
+from step_12_site.info_pages import STATEMENT_FILE, OwnPages, OwnSources
 from tests.site_fixtures import IDS, build_html, make_page, make_site_plan
 from utils.config import PROJECT_ROOT, section
 
 SITE = section("site")
 A11Y = SITE["accessibility"]
 MENU = A11Y["menu"]
+TITLE = OwnPages(OwnSources(), None, None).title(STATEMENT_FILE)
 ASSETS = PROJECT_ROOT / SITE["custom_dir"] / "assets" / "wiki"
 CSS = (ASSETS / "a11y.css").read_text(encoding="utf-8")
 WHITE, BLACK = "#ffffff", "#000000"
@@ -157,17 +159,17 @@ def test_every_page_is_hebrew_right_to_left_and_asks_no_other_host(built: Path) 
 
 
 def test_the_statement_is_linked_from_every_footer_and_built_like_the_terms(built: Path) -> None:
-    footer_link = re.compile(r'<a href="(?:\.\./|/)*(?:accessibility/|\./)">' + re.escape(A11Y["title"]) + "</a>")
+    footer_link = re.compile(r'<a href="(?:\.\./|/)*(?:accessibility/|\./)">' + re.escape(TITLE) + "</a>")
     for name, html in _pages(built).items():
         footer = html.split('<footer class="md-footer">', 1)[1]
         lines = footer.split('<div class="wiki-footer-lines">', 1)[1].split("</div>", 1)[0]
         assert footer_link.search(lines), name
-        assert lines.index(SITE["terms"]["footer_link_text"]) < lines.index(A11Y["title"]) < lines.index(SITE["coffee_text"])
+        assert lines.index(SITE["terms"]["footer_link_text"]) < lines.index(TITLE) < lines.index(SITE["coffee_text"])
     html = _pages(built)["accessibility/index.html"]
-    assert f"<h1>{A11Y['title']}</h1>" in html
+    assert f"<h1>{TITLE}</h1>" in html
     assert f'href="mailto:{SITE["contact_email"]}"' in unescape(html)
     assert A11Y["updated"] in html
-    assert SITE["contact_placeholder"] not in html and A11Y["updated_placeholder"] not in html
+    assert "{contact_email}" not in html and "{updated}" not in html
     config = yaml.safe_load((built / "mkdocs.yml").read_text(encoding="utf-8"))
     assert "accessibility.md" not in json.dumps(config["nav"]) and "/accessibility.md" in config["not_in_nav"]
     search = json.loads((built / "out" / "search" / "search_index.json").read_text(encoding="utf-8"))
@@ -175,11 +177,11 @@ def test_the_statement_is_linked_from_every_footer_and_built_like_the_terms(buil
 
 
 def test_the_statement_names_every_option_of_the_menu_and_no_person() -> None:
-    source = (PROJECT_ROOT / A11Y["source"]).read_text(encoding="utf-8")
-    assert source.startswith(f"*עודכן לאחרונה: {A11Y['updated_placeholder']}*")
+    source = OwnSources().read(STATEMENT_FILE)
+    assert source.startswith(f"---\ntitle: {TITLE}\n---\n\n*עודכן לאחרונה: {{updated}}*")
     for key in A11Y["toggles"] + ["bigger", "smaller", "text_reset", "reset"]:
         assert f"**{MENU[key]}**" in source, key
-    assert f"**{A11Y['title']}**" in source
+    assert f"**{TITLE}**" in source
     assert f"{max(A11Y['text_sizes'])}%" in source
-    assert f"<{SITE['contact_placeholder']}>" in source and SITE["contact_email"] not in source
+    assert "<{contact_email}>" in source and SITE["contact_email"] not in source
     assert not re.search(r"\d{2,3}-?\d{7}", source)  # no phone number: the contact is the address only

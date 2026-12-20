@@ -11,13 +11,16 @@ import pytest
 import yaml
 
 from step_6_plan import operations
-from step_12_site.agent_hook import strip_marks
-from step_12_site.agent_pages import agent_settings, disclaimer_line, plain_admonitions, twin_docs_path, twin_url
+from step_12_site.agent_hook import plain_admonitions, strip_marks
+from step_12_site.build_stamp import STAMP_FILE
+from step_12_site.agent_pages import agent_settings, disclaimer_line, twin_docs_path, twin_url
+from step_12_site.info_pages import OwnPages, OwnSources
 from step_12_site.run import build_config
-from tests.site_fixtures import IDS, build_html, make_page, make_site_plan
+from tests.site_fixtures import FIRST_MESSAGE, IDS, LAST_MESSAGE, build_html, home_opening, home_sentence, make_page, make_site_plan
 from utils.config import PROJECT_ROOT, section
 
 SITE = section("site")
+OWN = OwnPages(OwnSources(), None, None)
 AGENT = SITE["agent_markdown"]
 BASE = SITE["url"]
 BODY = (
@@ -70,8 +73,9 @@ def test_twin_paths_mirror_the_built_site() -> None:
 
 
 def test_generated_config_keeps_twins_out_of_the_build_and_loads_the_hook() -> None:
-    config = build_config([], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml")
-    assert config["exclude_docs"] == f"/{AGENT['dir']}/"
+    config = build_config([], docs_dir=PROJECT_ROOT / "docs", mkdocs_path=PROJECT_ROOT / "mkdocs.yml",
+                          accessibility_title="הצהרה")
+    assert config["exclude_docs"] == f"/{AGENT['dir']}/\n/{STAMP_FILE}"
     assert any(hook.endswith("agent_hook.py") for hook in config["hooks"])
     assert any(hook.endswith("hebrew_search.py") for hook in config["hooks"])
     assert config["extra"]["agent_markdown"] == agent_settings()
@@ -127,9 +131,8 @@ def test_get_page_and_the_twins_carry_the_same_disclaimer_line(built: Path) -> N
 
 def test_home_twin_opens_with_the_home_paragraphs_linking_the_about_twin(built: Path) -> None:
     text = (built / "out" / AGENT["twin_file"]).read_text(encoding="utf-8")
-    intro = SITE["home"]["intro"].format(first="ינואר 2023", last="יוני 2024")
-    assert text.split("\n\n")[3] == f"{intro} [{SITE['about']['home_link_text']}]({twin_url('about.md')})."
-    assert text.split("\n\n")[4] == SITE["home"]["scope_note"]
+    assert text.split("\n\n")[3] == home_sentence(FIRST_MESSAGE, LAST_MESSAGE, twin_url("about.md"))
+    assert text.split("\n\n")[4] == home_opening(FIRST_MESSAGE, LAST_MESSAGE)[1]
 
 
 def test_links_in_the_twins_are_absolute_and_resolve_to_twins(built: Path) -> None:
@@ -190,8 +193,8 @@ def test_llms_txt_lists_every_page_once_with_a_working_link(built: Path) -> None
     for page in index["pages"]:
         assert f"]({BASE}{page['id']}/index.md): {page['description']}" in text
     assert text.rstrip().splitlines()[-2:] == [
-        f"- [{SITE['terms']['title']}]({twin_url('terms.md')})",
-        f"- [{SITE['accessibility']['title']}]({twin_url('accessibility.md')})",
+        f"- [{OWN.title('terms.md')}]({twin_url('terms.md')})",
+        f"- [{OWN.title('accessibility.md')}]({twin_url('accessibility.md')})",
     ]
     assert text.index(f"## {AGENT['llms']['about_heading']}") > text.index(f"({BASE}clinics/index.md)")
 
@@ -223,6 +226,7 @@ def test_the_search_does_not_index_the_new_files(built: Path) -> None:
 
 def test_step_9_owns_the_agent_files(built: Path) -> None:
     mkdocs = yaml.safe_load((built / "mkdocs.yml").read_text(encoding="utf-8"))
-    assert mkdocs["exclude_docs"] == f"/{AGENT['dir']}/"
+    assert mkdocs["exclude_docs"] == f"/{AGENT['dir']}/\n/{STAMP_FILE}"
     assert (built / "docs" / AGENT["llms_file"]).is_file()
+    assert (built / "docs" / STAMP_FILE).is_file() and not (built / "out" / STAMP_FILE).exists()
     assert (built / "docs" / AGENT["dir"] / "index.md").is_file()
