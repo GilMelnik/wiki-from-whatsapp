@@ -180,6 +180,16 @@ def test_twin_and_the_index_text_hold_the_same_words(built: Path) -> None:
         assert "[^" not in page["text"], page["id"]  # no reference id in what agents read
 
 
+def test_the_hosts_headers_file_gives_the_text_files_their_character_set(built: Path) -> None:
+    """Step 12 writes it, mkdocs copies it into the built site as it is: the host then serves the
+    twins and ``llms.txt`` as UTF-8."""
+    name = AGENT["host_headers"]["file"]
+    text = (built / "out" / name).read_text(encoding="utf-8")
+    assert text == (built / "docs" / name).read_text(encoding="utf-8")
+    assert text == ("/*.md\n  ! Content-Type\n  Content-Type: text/markdown; charset=utf-8\n"
+                    "/*.txt\n  ! Content-Type\n  Content-Type: text/plain; charset=utf-8\n")
+
+
 def test_llms_txt_lists_every_page_once_with_a_working_link(built: Path) -> None:
     text = (built / "out" / AGENT["llms_file"]).read_text(encoding="utf-8")
     lines = text.splitlines()
