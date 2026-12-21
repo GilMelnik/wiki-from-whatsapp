@@ -1,4 +1,5 @@
 site_name: ויקי פונדקאות לגייז
+site_url: https://gaysurrogacy.co.il/
 site_description: ידע קהילתי אנונימי על תהליכי פונדקאות
 docs_dir: docs
 theme:
@@ -14,20 +15,25 @@ theme:
   - content.code.copy
   palette:
   - scheme: default
-    primary: teal
-    accent: teal
+    primary: custom
+    accent: custom
     toggle:
       icon: material/weather-night
       name: עבור למצב כהה
   - scheme: slate
-    primary: teal
-    accent: teal
+    primary: custom
+    accent: custom
     toggle:
       icon: material/weather-sunny
       name: עבור למצב בהיר
+  font: false
+  custom_dir: overrides
 plugins:
 - search:
     lang: he
+    fields:
+      variants:
+        boost: 0.5
 markdown_extensions:
 - admonition
 - md_in_html
@@ -35,8 +41,415 @@ markdown_extensions:
 - pymdownx.superfences
 - attr_list
 - tables
-- toc
+- toc:
+    permalink: העתקת קישור לסעיף
+    permalink_title: העתקת קישור לסעיף
+- footnotes
+extra:
+  generator: false
+  coffee_text: האתר הזה נבנה ומתוחזק בהתנדבות, בזמן שבעלי שומר על הבת שלנו. אם בא
+    לכם, אפשר
+  coffee_link_text: להזמין אותי לקפה ☕
+  coffee_url: https://buymeacoffee.com/gilmelnik
+  disclaimer:
+    label: לתשומת לבך
+    text: התוכן באתר זה נוצר באופן אוטומטי בידי בינה מלאכותית, על סמך שיחות בקבוצת
+      וואטסאפ מרובת משתתפים. הוא משקף דעות, התרשמויות וחוויות אישיות של חברי הקבוצה,
+      שאינן בהכרח מוסכמות על כולם; הוא לא נבדק ולא אומת, ועלול להיות שגוי, חלקי או
+      לא מעודכן, לרבות בשל טעויות של הבינה המלאכותית. אין באמור ייעוץ רפואי, משפטי,
+      כלכלי או מקצועי אחר, ואין להסתמך עליו כתחליף לייעוץ כזה או לבדיקה עצמאית. השימוש
+      במידע הוא באחריות המשתמש בלבד.
+    agreement: השימוש באתר מהווה הסכמה ל{terms}.
+    terms_link_text: תנאי השימוש
+    contact: 'לבקשות תיקון או הסרה: {email}'
+    gender_note: הדפים מתייחסים ל״תינוק״ ול״ילד״. הכוונה היא תמיד גם לתינוקת ולילדה,
+      מלבד בנושא ברית המילה.
+  contact_email: comments@gaysurrogacy.co.il
+  refs_toggle:
+    label: הצגת הפניות ומקורות
+    state_on: מוצגות
+    state_off: מוסתרות
+    storage_key: wiki-show-references
+  terms_path: terms/
+  terms_footer_text: תנאי שימוש ובקשות לתיקון או להסרה
+  accessibility:
+    file: accessibility.md
+    source: step_12_site/pages/accessibility.md
+    updated: נובמבר 2026
+    drawer_label: תפריט הניווט
+    storage_key: wiki-accessibility
+    text_sizes:
+    - 100
+    - 125
+    - 150
+    - 175
+    - 200
+    toggles:
+    - contrast
+    - invert
+    - gray
+    - links
+    - still
+    icons:
+      button: fontawesome/solid/universal-access
+      close: material/close
+      bigger: material/format-font-size-increase
+      smaller: material/format-font-size-decrease
+      text_reset: material/format-size
+      contrast: material/contrast-box
+      invert: material/invert-colors
+      gray: material/water-off-outline
+      links: material/link-variant
+      still: material/motion-pause-outline
+      statement: material/file-document-outline
+      reset: material/restore
+    menu:
+      title: תפריט נגישות
+      close: סגירת תפריט הנגישות
+      text_size: גודל הטקסט
+      bigger: הגדלת טקסט
+      smaller: הקטנת טקסט
+      text_reset: גודל טקסט רגיל
+      contrast: ניגודיות גבוהה
+      invert: היפוך צבעים
+      gray: גווני אפור
+      links: הדגשת קישורים
+      still: עצירת אנימציות
+      reset: איפוס כל ההגדרות
+    title: הצהרת נגישות
+    path: accessibility/
+  agent_markdown:
+    dir: _agent
+    twin_file: index.md
+    page_line: 'Web page: {url}'
+    dates_line: 'Dates: a tag such as [5/2024] or [5/2024–2/2026] right after a statement
+      is the month and year (or the span of months) in which group members reported
+      it; older statements may be out of date.'
+    updated_line: Page generated {updated}.
+    claims_line: 'It rests on {total} claims from the group''s conversations (members
+      backing them: {supporting}, disputing them: {opposing}).'
+    claims_dates_line: The claims are dated {first} to {last}.
+    index_file: wiki_index.json
+    site_url: https://gaysurrogacy.co.il/
+    labels_dir: labels
+    home_file: index.md
+    own_files:
+    - about.md
+    - terms.md
+    - accessibility.md
+    dates:
+      months:
+      - ינואר
+      - פברואר
+      - מרץ
+      - אפריל
+      - מאי
+      - יוני
+      - יולי
+      - אוגוסט
+      - ספטמבר
+      - אוקטובר
+      - נובמבר
+      - דצמבר
+      start_mark: ‏
+      separator: ' · '
+      date_range: '{first} – {last}'
+      tag: '[{month}/{year}]'
+      span_tag: '[{first_month}/{first_year}–{last_month}/{last_year}]'
+  heading_links:
+    copied: הקישור לסעיף הועתק
+    copy_failed: ההעתקה נכשלה. הקישור לסעיף מופיע בשורת הכתובת.
+    message_seconds: 4
+    icon: material/link-variant
+    anchors:
+      levels:
+      - 2
+      - 3
+      - 4
+      pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+  share_banner:
+    file: assets/wiki/share-banner-1.jpg
+    width: 1200
+    height: 630
+    type: image/jpeg
+    alt: אבא ופעוט צוחקים מצח אל מצח, ברקע קשת בענן
+    locale: he_IL
+    twitter_card: summary_large_image
+  hebrew_search:
+    field: variants
+    prefixes:
+    - ו
+    - ה
+    - ב
+    - ל
+    - מ
+    - ש
+    - כ
+    - וה
+    - וב
+    - ול
+    - ומ
+    - וש
+    - וכ
+    - שה
+    - שב
+    - של
+    - שמ
+    - שכ
+    - מה
+    - כש
+    - ושה
+    - ושב
+    - ושל
+    - ומה
+    - וכש
+    min_stem_length: 3
 extra_css:
 - stylesheets/hebrew.css
+exclude_docs: '/_agent/
+
+  /build_stamp.json'
+hooks:
+- step_12_site/agent_hook.py
+- step_12_site/heading_hook.py
+- step_12_site/hebrew_search.py
+not_in_nav: '/david-shield.md
+
+  /about.md
+
+  /terms.md
+
+  /accessibility.md'
 nav:
 - בית: index.md
+- לפני שמתחילים:
+  - בחירת מסלול ויעד:
+    - 'בחירת מסלול ויעד: השוואת מדינות ותובנות כלליות': choosing-path-destination.md
+    - 'צפון קפריסין: ניתוק זיקה, אזהרות וחוויות': north-cyprus-risks.md
+    - 'פונדקאות בישראל: הוועדה, מלוות ועלויות': surrogacy-in-israel.md
+    - הקהילה, ארגונים ומקורות מידע: community-resources.md
+  - סוכנויות, מרפאות וליווי:
+    - איך בוחרים סוכנות פונדקאות: choosing-agency.md
+    - המלצות ואזהרות על סוכנויות וחברות ליווי: agency-reviews.md
+    - תהליך עצמאי או ליווי של חברה ישראלית: independent-journey.md
+    - 'מרפאות פוריות: ORM, IVY ומרפאות אחרות': fertility-clinics.md
+    - ליווי משפטי ועורכי דין ישראלים: israeli-lawyers.md
+  - כסף, תשלומים והחזרים:
+    - עלויות התהליך, פיצוי לפונדקאית ומימון: costs-financing.md
+    - העברת כספים לחו״ל, המרת מט״ח ושער הדולר: money-transfers.md
+    - החזרים מביטוחי בריאות ומקופות החולים: insurance-refunds.md
+  - זוגיות ומסמכים:
+    - נישואים והסדרת הזוגיות: marriage-partnership.md
+    - נוטריון, תרגום ואפוסטיל למסמכים: notary-translation.md
+- עוברים, תורמת ופונדקאית:
+  - תרומת ביצית ועוברים:
+    - 'תורמת ביצית: בחירה, אנונימיות וקשר': egg-donor.md
+    - בדיקות וייעוץ גנטי להורים ולתורמת: genetic-screening.md
+    - 'יצירת עוברים: זרע, כמות, דירוג ו-PGT': embryo-creation-pgt.md
+    - 'עוברים וביציות בין מדינות: ייבוא לישראל, שינוע ואחסון': embryo-shipping-storage.md
+    - 'החזרת עוברים: סיכויי הצלחה, כישלונות ותאומים': embryo-transfer.md
+  - הפונדקאית והחוזה:
+    - בחירת פונדקאית והתאמה (מאץ׳), ובחירת המדינה (סטייט): surrogate-matching.md
+    - 'חוזה הפונדקאות: הפסקת היריון, סעיפים ופיצויים נלווים': surrogacy-contract.md
+    - ביטוח הבריאות של הפונדקאית: surrogate-insurance.md
+    - עורכי דין אמריקאים וחשבון הנאמנות (escrow): us-lawyers-escrow.md
+- ההיריון:
+  - מעקב ההיריון והכנה להורות:
+    - 'בדיקות וחיסונים בהיריון: NIPT, שקיפות עורפית, סקירות, מי שפיר וחיסוני הפונדקאית': pregnancy-tests.md
+    - 'הכנה להורות: סדנאות, ספרים וחיסוני ההורים': parenting-prep.md
+  - הקשר עם הפונדקאית:
+    - הקשר והתקשורת עם הפונדקאית: surrogate-relationship.md
+    - מתנות לפונדקאית ולמשפחתה: surrogate-gifts.md
+  - הכנה וציוד לתינוקות:
+    - עגלות וטיולונים: strollers.md
+    - כיסאות בטיחות, סלקל ו-Doona: car-seats-doona.md
+    - 'קניית ציוד לתינוק: מה צריך, איפה קונים ויד שנייה': gear-shopping.md
+    - עריסות, מנשאים, עיטוף, כיסאות אוכל ומוניטורים: home-gear.md
+- הלידה, הימים הראשונים והשהות בחו״ל:
+  - ההגעה ללידה:
+    - הזמנת טיסות, סוכני נסיעות ומתי לטוס ללידה: flight-booking.md
+    - ויזה, ESTA וכניסה לארה״ב: us-visa-esta.md
+    - 'פונדקאות בזמן מלחמה: יציאה מהארץ וביטולי טיסות': wartime-travel.md
+  - הלידה, בית החולים וביטוח היילוד:
+    - 'הלידה: חדר לידה, זירוז, בית חולים ופגייה': birth-and-hospital.md
+    - חשבון בית החולים בארה״ב והתמקחות: hospital-bills.md
+    - ביטוח רפואי ליילוד ולפגייה בחו״ל: newborn-insurance.md
+    - שירותי ליווי בארה״ב סביב הלידה: us-concierge.md
+  - האכלה:
+    - 'תמ״ל: בחירה, מקבילות בארה״ב ובארץ ומעבר בין סוגים': formula.md
+    - בקבוקים, סטריליזציה והכנת תמ״ל: bottles-sterilization.md
+    - 'חלב אם: שאיבה ותרומות': breast-milk-donations.md
+  - הליכים ומסמכים בארה״ב:
+    - 'ההליך המשפטי בארה״ב: צו הורות לפני ואחרי הלידה': us-parentage.md
+    - תעודת לידה, אפוסטיל ומשך השהות אחרי הלידה: birth-certificate-timeline.md
+    - דרכון אמריקאי לתינוק: us-passport.md
+    - מספר SSN לתינוק: ssn.md
+    - אזרחות אמריקאית מלידה והצווים הנשיאותיים: birthright-citizenship.md
+  - השהות בחו״ל:
+    - 'דיור בחו״ל: Airbnb, דירות ואיפה לגור': accommodation.md
+    - השכרת רכב בחו״ל: car-rental.md
+    - 'החיים בחו״ל בזמן השהות: סים, ביטוח נסיעות, חורף וילדים': daily-life-abroad.md
+  - הטיסה הביתה:
+    - הטבות הפונדקאות של אל על ותנאי חברות התעופה: airline-benefits.md
+    - 'הטיסה הביתה עם התינוק: עריסה, מושבים והאכלה': flying-with-baby.md
+    - הטסת עגלה, כיסא בטיחות ומזוודות: flying-gear.md
+    - הטסת חלב אם קפוא לישראל: breast-milk-transport.md
+    - 'כניסה לארץ עם התינוק: ETA-IL, דרכון זר ודרכון ישראלי מהקונסוליה': entering-israel.md
+- החזרה לארץ והסדרת המעמד:
+  - הורות, אזרחות ורישום:
+    - בדיקת רקמות, צו הורות ואזרוח בישראל: parentage-order-dna.md
+    - רישום במשרד הפנים ודרכון ישראלי: interior-registration.md
+    - אזרחות ודרכון זר נוסף לילד: foreign-citizenship.md
+  - גיור, ברית ורישום הדת:
+    - 'גיור בחו״ל וברית מילה: קהילה, טקס, מסמכים ורישום': giyur-abroad-brit.md
+    - 'גיור: מי מכיר בו, גיור בארץ, הרבנות וההלכה': giyur-recognition.md
+  - בריאות התינוק:
+    - מספר זהות זמני, קופת חולים וביטוח לתינוק בארץ, ויחס הקופות לאבות: temp-id-kupah.md
+    - טיפת חלב, חיסונים וסקר ילודים: tipat-halav-vaccines.md
+    - בריאות התינוק, טיפול יומיומי ורופאים מומלצים: baby-health-doctors.md
+  - 'זכויות: ביטוח לאומי, מס ועבודה':
+    - 'ביטוח לאומי: דמי לידה וחופשת לידה לאבות': maternity-pay.md
+    - החזר הוצאות אשפוז ומענק לידה מביטוח לאומי: hospitalization-refund.md
+    - קצבת ילדים, חיסכון לכל ילד ונקודות זיכוי: child-allowance-taxes.md
+    - 'זכויות בעבודה: ימי מחלה, הגנה מפיטורים ומשרת הורה': work-rights.md
+- הורות ושגרה:
+  - מסגרות ומשפחה:
+    - מטפלות, מעונות וגנים: childcare.md
+    - 'הורות גאה בשגרה: הסיפור המשפחתי, אחאים גנטיים וחיי היום-יום': family-life.md
+  - נסיעות, דרכונים ומס אמריקאי:
+    - נסיעות לחו״ל עם הילד וחידוש הדרכון האמריקאי: travel-with-child.md
+    - 'מס אמריקאי לילד אזרח ארה״ב: דיווח ל-IRS, חיסכון ו-Trump account': us-tax-child.md
+- תגיות:
+  - מדינות:
+    - ארצות הברית: labels/country-usa.md
+    - ישראל (תהליך בארץ): labels/country-israel.md
+    - ארגנטינה: labels/country-argentina.md
+    - קנדה: labels/country-canada.md
+  - מדינות בארה"ב:
+    - אוקלהומה: labels/state-oklahoma.md
+    - איידהו: labels/state-idaho.md
+    - אילינוי: labels/state-illinois.md
+  - לפי ספק:
+    - סוכנות פונדקאות או חברת ליווי: labels/prov-agency.md
+    - מרפאת פוריות: labels/prov-clinic.md
+    - עורכי דין: labels/prov-lawyer.md
+    - חברות ביטוח: labels/prov-insurer.md
+    - חברות תעופה: labels/prov-airline.md
+    - קופות חולים: labels/prov-kupah.md
+    - ביטוח לאומי: labels/prov-bituach-leumi.md
+    - משרד הפנים ורשות האוכלוסין: labels/prov-interior.md
+    - בתי חולים: labels/prov-hospital.md
+  - מצב משפחתי:
+    - ההורה הלא ביולוגי: labels/sit-non-bio-parent.md
+  - לפי סוג מידע:
+    - המלצה על נותן שירות: labels/info-recommendation.md
+    - אזהרה וחוויה שלילית: labels/info-warning.md
+    - מחירים וסכומים: labels/info-price.md
+    - טפסים, מסמכים ונהלים: labels/info-forms.md
+  - לפי נושא:
+    - זכויות הפונדקאית ואתיקה: labels/theme-surrogate-welfare.md
+  - ספקים, מקומות וגופים:
+    - American Jewish University: labels/entity_e3518.md
+    - Avent: labels/entity_e2624.md
+    - BabyBjörn: labels/entity_e2827.md
+    - CELAGEM: labels/entity_e3917.md
+    - CVS: labels/entity_e3533.md
+    - ChatGPT: labels/entity_e2961.md
+    - FDA: labels/entity_e3543.md
+    - FedEx: labels/entity_e3168.md
+    - JetBlue: labels/entity_e3454.md
+    - Men Having Babies: labels/entity_e2857.md
+    - Missouri: labels/entity_e3222.md
+    - Noona: labels/entity_e2828.md
+    - Steve Snyder: labels/entity_e2977.md
+    - Walmart: labels/entity_e3459.md
+    - buybuy baby: labels/entity_e2815.md
+    - gov.il: labels/entity_e2914.md
+    - mako: labels/entity_e3285.md
+    - אוסטין: labels/entity_e2931.md
+    - אוקראינה: labels/entity_e2704.md
+    - אורלנדו: labels/entity_e3011.md
+    - איילון: labels/entity_e2781.md
+    - איילת טרסר: labels/entity_e2906.md
+    - איכילוב: labels/entity_e3324.md
+    - אינסטגרם: labels/entity_e2716.md
+    - איקאה: labels/entity_e3638.md
+    - אירופה: labels/entity_e2703.md
+    - אלבניה: labels/entity_e3348.md
+    - אלי אקספרס: labels/entity_e2737.md
+    - אנגליה: labels/entity_e2623.md
+    - אסותא: labels/entity_e3355.md
+    - ארז: labels/entity_e3061.md
+    - בג"ץ: labels/entity_e3035.md
+    - בוגוטה: labels/entity_e3648.md
+    - בויסי: labels/entity_e2861.md
+    - בולטימור: labels/entity_e3650.md
+    - בית דניאל: labels/entity_e2979.md
+    - בית הדין לעבודה: labels/entity_e3486.md
+    - בית המשפט לענייני משפחה: labels/entity_e3037.md
+    - בית משפט: labels/entity_e3034.md
+    - בנק הפועלים: labels/entity_e3199.md
+    - בנק לאומי: labels/entity_e3202.md
+    - גאורגיה: labels/entity_e2621.md
+    - גבעתיים: labels/entity_e2882.md
+    - גוגל: labels/entity_e2907.md
+    - גרמניה: labels/entity_e3364.md
+    - ד"ר בנקובסקי: labels/entity_e3064.md
+    - ד"ר עודד קסלר: labels/entity_e3080.md
+    - דאלאס: labels/entity_e3230.md
+    - דנוור: labels/entity_e3291.md
+    - דרום אמריקה: labels/entity_e3497.md
+    - הבנק הבינלאומי: labels/entity_e3204.md
+    - הדס צור: labels/entity_e3002.md
+    - הדסה: labels/entity_e3186.md
+    - הולנד: labels/entity_e3674.md
+    - הייטקזון: labels/entity_e3205.md
+    - הפניקס: labels/entity_e2778.md
+    - הרצליה: labels/entity_e2561.md
+    - וולגרינס: labels/entity_e3466.md
+    - וושינגטון די. סי.: labels/entity_e3003.md
+    - ויקטוריה גלפנד: labels/entity_e3058.md
+    - חבר: labels/entity_e2749.md
+    - טבק אבירם: labels/entity_e2864.md
+    - טנסי: labels/entity_e3277.md
+    - יוסטון: labels/entity_e3231.md
+    - ירושלים: labels/entity_e3044.md
+    - כל זכות: labels/entity_e3411.md
+    - כלל ביטוח: labels/entity_e2881.md
+    - לוס אנג'לס: labels/entity_e3255.md
+    - מגדל: labels/entity_e3392.md
+    - מיאמי: labels/entity_e3124.md
+    - מיניאפוליס: labels/entity_e3122.md
+    - מיקרוסופט: labels/entity_e2780.md
+    - מרילנד: labels/entity_e3719.md
+    - מרכז: labels/entity_e2981.md
+    - משרד החוץ: labels/entity_e3403.md
+    - משרד החינוך: labels/entity_e3404.md
+    - משרד המשפטים: labels/entity_e2913.md
+    - נאשוויל: labels/entity_e3276.md
+    - ניו המפשייר: labels/entity_e3509.md
+    - נתב"ג: labels/entity_e2571.md
+    - סופר פארם: labels/entity_e3428.md
+    - עיריית תל אביב-יפו: labels/entity_e3078.md
+    - עמית פלס: labels/entity_e2613.md
+    - פולין: labels/entity_e3375.md
+    - פורטוגל: labels/entity_e3750.md
+    - פורטלנד: labels/entity_e3312.md
+    - פיטר פטר: labels/entity_e2587.md
+    - פייסבוק: labels/entity_e2614.md
+    - פרופ' מוטי שוחט: labels/entity_e3319.md
+    - פרקליטות: labels/entity_e3009.md
+    - פתח תקווה: labels/entity_e3323.md
+    - צה"ל: labels/entity_e3016.md
+    - צפון אמריקה: labels/entity_e3274.md
+    - קולורדו: labels/entity_e3290.md
+    - קופת גמל: labels/entity_e3170.md
+    - קופת חולים מאוחדת: labels/entity_e2879.md
+    - קנטקי: labels/entity_e3768.md
+    - קניה: labels/entity_e3769.md
+    - רמת גן: labels/entity_e3045.md
+    - שילב: labels/entity_e2829.md
+    - שיקגו: labels/entity_e3363.md
+    - תאילנד: labels/entity_e3477.md
+    - תל אביב: labels/entity_e3077.md
+    - תל השומר: labels/entity_e3320.md

@@ -1,256 +1,368 @@
-"""Step 6: plan wiki pages, merges, and cross-links from aggregated claims.
+"""Step 6: let the planning model propose the wiki's structure from the claims (contract C7).
 
-The planning agent reads all aggregated topic buckets and the taxonomy seed list,
-then proposes a page catalog (with merges/splits/new pages) and a link graph.
-Output: ``data/wiki_plan.json``.
+How it works, in plain words: the model configured for stage ``plan.stage`` (Fable 5.2) reads
+the claim records (C6, ``step_5_same_complaint.claim_records``) without the claims withheld from
+the wiki now (``step_6_plan.claim_list``), one compact line each (or, when they do not fit
+``plan.max_input_tokens``, a sample of them: ``step_6_plan.fit``), and proposes a tree of
+content: an abstraction layer on top (for example the phases of the process), categories
+below it, and pages as the leaves (sized by ``plan.page_claims``), each with a one-sentence
+description and a scope that says what belongs on it and what does not, plus labels that cut
+across pages (for example by country). The answer is validated (``step_6_plan.model``; its
+``plan.max_pages`` is a safety net the prompt does not state), and so is the size of its page
+list: the classifier that assigns the claims first reads every page's title and description in
+one question (``coverage.shortlist_question``), so a shortlist question that does not fit
+beside the longest claim of the list (``Classifier.request_fit``, an estimate) is a validation
+error too. On failure the model gets ONE retry with the errors. A coverage check
+(``step_6_plan.coverage``) then asks the cheap classifier to place a fixed sample of claims the
+way step 7 does (a shortlist from titles and descriptions, then the page question over the
+closest pages with their scopes); if it finds real problems, the model gets ONE revision call,
+kept only when it is valid and does not lower the confident share. At most
+``plan.max_model_calls`` model calls per run.
+
+The prompt's token count is checked with the counting endpoint before each call: a first
+prompt that would not fit the context window (minus ``plan.max_output_tokens``) fails with a
+clear message instead of being truncated; a revision request that would not fit is skipped
+with a warning and the first plan is kept.
+
+The calls go through the batch API (half price; the answer comes within minutes to about an
+hour) when ``plan.batch`` is on and the plan stage's client has one: each call (plan, retry,
+revision) is one resumable batch of one request, so an interrupted run picks its batch up
+again (``LLMClient``; the answers are in the disk cache either way). ``--sync``
+(``run(use_batch=False)``) keeps plain calls. ``metadata.batch`` records the route.
+
+A plan is curated, not derived: the owner edits it (``step_6_plan.operations``, the plan
+review tool). So a normal run on an existing plan makes NO model call and writes nothing: it
+validates the plan and reports how many claim records are not among the plan's
+``planned_claims`` (the claims newer than it, and the ones withheld when it was planned; step
+7 assigns them all). Only ``run(rebuild=True)`` / ``--rebuild`` plans again, after backing up
+the edited plan. A run that would plan refuses, before any model call, while an entity list
+still waits for the same-complaint check (step 5): the owner reviews the Withheld page first.
+``--estimate`` (``step_6_plan.estimate``) reports what a planning run would send and cost; no
+model call, nothing written.
+
+    python -m step_6_plan.run [--rebuild] [--estimate] [--sync]
+
+Output: ``wiki_plan.json`` == ``wiki_plan_edited.json`` after a planning run (C7, see
+``step_6_plan.model``) and ``coverage_report.json`` (the coverage numbers of that run).
 """
 
 from __future__ import annotations
 
-import json
-from collections import defaultdict
-from pathlib import Path
+import argparse
+import logging
+from collections.abc import Sequence
 from typing import Any
 
-from utils.json_io import write_json_file
-from utils.llm_client import BatchRequest, LLMClient, extract_json
-from utils.logging_setup import setup_step_logging
-from step_3_extract.scrub import FORBIDDEN_TERM_INSTRUCTION
-from utils.taxonomy import CATEGORIES, category_title, resolve_search_focus, taxonomy_seed_block
-
-from utils.paths import (
-    ORIGINAL_AGGREGATED_PATH,
-    ORIGINAL_PLAN_PATH,
-    STEP_6,
-    resolve_aggregated_path,
+from step_5_same_complaint.claim_records import ClaimSources, Record, load_claim_records
+from step_6_plan.claim_list import PlanningList, PlanningRefused
+from step_6_plan.coverage import (
+    COVERAGE_CONFIG,
+    coverage_check,
+    findings,
+    longest_state,
+    named_claims,
+    page_list_error,
+    shortlist_question,
 )
-
-PLAN_SYSTEM = (
-    "אתה מתכנן את מבנה הויקי בעברית על פונדקאות לגייז, על בסיס טענות שחולצו מקבוצת וואטסאפ.\n"
-    "כללים:\n"
-    "1. רשימת הנושאים המוצעים היא נקודת התחלה בלבד — אתה רשאי למזג נושאים קרובים, "
-    "לפצל נושאים רחבים וליצור עמודים חדשים.\n"
-    "2. כל עמוד חייב לכלול לפחות טענה אחת, באמצעות source_tags המצביעים על מזהי הנושאים המקוריים.\n"
-    "3. הצע גרף קישורים סמנטי בין עמודים (ללא הגבלת מספר): קשר כל עמוד לעמודים "
-    "המשלימים או הקרובים לו מבחינת תוכן. קישורים אלה מזינים את סעיף 'עמודים קשורים'.\n"
-    "4. עבור עמודים ברשימת הנושאים עם search_focus מוגדר — השתמש בערך הזה כפי שהוא. "
-    "עבור עמודים חדשים שלא ברשימה, הצע search_focus — שאילתת חיפוש לרקע ציבורי כללי (לא דעות הקבוצה).\n"
-    f"5. {FORBIDDEN_TERM_INSTRUCTION}\n"
-    "החזר אך ורק אובייקט JSON תקין, ללא טקסט נוסף."
+from step_6_plan.estimate import estimate_plan
+from step_6_plan.fit import fitted_prompt
+from step_6_plan.model import PLAN_CONFIG, PlanError, validation_errors
+from step_6_plan.prompt import (
+    PROPOSAL_SCHEMA,
+    initial_request,
+    plan_from_proposal,
+    retry_request,
+    revision_request,
 )
+from utils.config import LLM_CONFIG
+from utils.json_io import read_json_file, write_json_file
+from utils.llm_client import BatchRequest, Classifier, LLMClient
+from utils.llm_client.ask import ask_json
+from utils.logging_setup import git_commit, setup_step_logging
+from utils.model_prices import stage_model
+from utils.paths import PLAN, PLAN_COVERAGE_PATH, STEP_6, Artifact, resolve, resolve_claims_path
+from utils.reconcile import guarded_write
+from utils.timestamps import utc_now
+from utils.token_counters import AnthropicTokenCounter, TokenCounter
 
 
-def _topic_summary_lines(topics: dict[str, Any]) -> str:
-    lines: list[str] = []
-    for topic_id, topic in sorted(
-        topics.items(), key=lambda kv: kv[1]["claim_count"], reverse=True
-    ):
-        entities = sorted(
-            {e for c in topic["merged_claims"][:5] for e in c.get("entities", [])}
-        )[:6]
-        samples = [c["claim_text"][:120] for c in topic["merged_claims"][:3]]
-        sample_text = " / ".join(samples) if samples else "(אין דוגמאות)"
-        entity_text = ", ".join(entities) if entities else "(אין)"
-        lines.append(
-            f"- id: {topic_id} | title: {topic['title']} | claims: {topic['claim_count']} "
-            f"| category: {topic['category']} | entities: {entity_text} "
-            f"| samples: {sample_text}"
+class Planner:
+    """The model calls of one planning run over a fixed list of claims (the prompt lists all of
+    them or a sample that fits ``plan.max_input_tokens``). ``classifier`` sizes each answer's
+    shortlist question; ``batch``: send each call as a resumable batch of one request."""
+
+    def __init__(
+        self,
+        claims: Sequence[Record],
+        llm: LLMClient,
+        count_tokens: TokenCounter,
+        classifier: Classifier,
+        logger: logging.Logger,
+        *,
+        batch: bool,
+    ) -> None:
+        self.claims = claims
+        self.short_ids = {claim["short_id"] for claim in claims}
+        self.llm = llm
+        self.count_tokens = count_tokens
+        self.classifier = classifier
+        self.longest_state = longest_state(claims)
+        self.logger = logger
+        self.batch = batch
+        self.budget = PLAN_CONFIG["context_window_tokens"] - PLAN_CONFIG["max_output_tokens"]
+        self.prompt = fitted_prompt(claims)
+        self.shown_count = len(self.prompt.shown)
+        self.input_tokens: list[int] = []
+        logger.info(
+            f"Plan prompt: {self.shown_count} of {len(claims)} claims listed; about "
+            f"{self.prompt.estimated_tokens} input tokens by characters (plan.max_input_tokens "
+            f"{PLAN_CONFIG['max_input_tokens']})"
         )
-    return "\n".join(lines)
+
+    @property
+    def calls_left(self) -> int:
+        return PLAN_CONFIG["max_model_calls"] - len(self.input_tokens)
+
+    def _counted(self, request: str) -> tuple[str, int]:
+        """The user message for ``request`` and its input tokens (counting endpoint)."""
+
+        user = self.prompt.user(request)
+        return user, self.count_tokens(self.prompt.system, user)
+
+    def _call(self, user: str, tokens: int, task: str) -> dict[str, Any]:
+        """One model call, plain or as a resumable batch of one request."""
+
+        self.input_tokens.append(tokens)
+        route = "through the batch API" if self.batch else "plain call"
+        self.logger.info(f"Plan {task}: {tokens} input tokens; calling {self.llm.model} ({route})")
+        if not self.batch:
+            return self.llm.complete_json(
+                self.prompt.system, user, task=task, response_schema=PROPOSAL_SCHEMA
+            )
+        request = BatchRequest(task, self.prompt.system, user, task=task,
+                               response_schema=PROPOSAL_SCHEMA)
+        answers = ask_json(self.llm, [request], batch=True, logger=self.logger, resumable=True)
+        if task not in answers:
+            raise RuntimeError(
+                f"The plan's {task} call through the batch API gave no usable answer "
+                "(unparseable, refused or cut off at plan.max_output_tokens; see the LLM log "
+                "and its failure log). Nothing was written."
+            )
+        return answers[task]
+
+    def _ask(self, request: str, task: str) -> dict[str, Any]:
+        if self.calls_left <= 0:
+            raise RuntimeError(f"plan.max_model_calls ({PLAN_CONFIG['max_model_calls']}) used up")
+        user, tokens = self._counted(request)
+        if tokens > self.budget:
+            raise ValueError(
+                f"The planning prompt has {tokens} input tokens ({self.shown_count} of "
+                f"{len(self.claims)} claims listed); with plan.max_output_tokens="
+                f"{PLAN_CONFIG['max_output_tokens']} it does not fit plan.context_window_tokens="
+                f"{PLAN_CONFIG['context_window_tokens']}. Nothing was sent. The list was fitted "
+                f"to plan.max_input_tokens={PLAN_CONFIG['max_input_tokens']} by characters "
+                f"(plan.chars_per_token={PLAN_CONFIG['chars_per_token']}): lower one of them."
+            )
+        return self._call(user, tokens, task)
+
+    def _checked(self, raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        """The answer as a plan and every problem with it, the shortlist question's size beside
+        the longest claim of the list included."""
+
+        plan, errors = plan_from_proposal(raw, self.short_ids)
+        fit = self.classifier.request_fit(self.longest_state, [shortlist_question(plan)])
+        return plan, errors if fit.fits else [*errors, page_list_error(fit)]
+
+    def propose(self) -> dict[str, Any]:
+        """A fresh, valid plan (one retry with the validation errors), else ``PlanError``."""
+
+        raw = self._ask(initial_request(self.shown_count, len(self.claims)), "plan")
+        plan, errors = self._checked(raw)
+        if errors and self.calls_left > 0:
+            self.logger.warning(f"Plan failed validation ({len(errors)} problems); retrying: {errors}")
+            raw = self._ask(
+                retry_request(self.shown_count, len(self.claims), raw, errors), "plan-retry"
+            )
+            plan, errors = self._checked(raw)
+        if errors:
+            raise PlanError(["the planning model's answer failed validation twice", *errors])
+        return plan
+
+    def revise(self, plan: dict[str, Any], report: dict[str, Any]) -> dict[str, Any] | None:
+        """One revision call fed with the coverage report's findings (and the lines of the
+        claims they name that the list does not show); ``None`` if no call is left, the
+        request does not fit the input budget (no call is made) or the revised plan is invalid
+        (the caller keeps the plan it has)."""
+
+        if self.calls_left <= 0:
+            self.logger.info("Plan revision skipped: no model call left")
+            return None
+        named = set(named_claims(report)) - {claim["short_id"] for claim in self.prompt.shown}
+        unlisted = [claim for claim in self.claims if claim["short_id"] in named]
+        request = revision_request(plan, report["sample_size"], report["findings"], unlisted)
+        user, tokens = self._counted(request)
+        if tokens > self.budget:
+            self.logger.warning(
+                f"Plan revision skipped, no call made: its request has {tokens} input tokens, "
+                f"more than the {self.budget} that fit (plan.context_window_tokens "
+                f"{PLAN_CONFIG['context_window_tokens']} - plan.max_output_tokens "
+                f"{PLAN_CONFIG['max_output_tokens']}); the first plan is kept. Lower "
+                "plan.max_input_tokens to leave the revision more room."
+            )
+            return None
+        revised, errors = self._checked(self._call(user, tokens, "plan-revise"))
+        if errors:
+            self.logger.warning(f"Revised plan is invalid; keeping the first plan: {errors}")
+            return None
+        return revised
 
 
-def build_plan_prompt(topics: dict[str, Any]) -> str:
-    categories = "\n".join(f"- {cid}: {title}" for cid, title in CATEGORIES.items())
+def _coverage_line(report: dict[str, Any]) -> str:
     return (
-        "נושאים מוצעים (seed taxonomy — ניתן להתעלם, למזג או להרחיב):\n"
-        f"{taxonomy_seed_block()}\n\n"
-        "קטגוריות אפשריות לעמודים:\n"
-        f"{categories}\n\n"
-        "נושאים שחולצו מהשיחות (כל שורה = bucket אגרגציה):\n"
-        f"{_topic_summary_lines(topics)}\n\n"
-        "החזר JSON במבנה:\n"
-        "{\n"
-        '  "pages": [\n'
-        "    {\n"
-        '      "id": "<slug-latin>",\n'
-        '      "title": "<כותרת בעברית>",\n'
-        '      "category": "<category-id>",\n'
-        '      "source_tags": ["<topic-id>", ...],\n'
-        '      "rationale": "<משפט קצר>",\n'
-        '      "search_focus": "<search query — use seed value when defined, else propose one>"\n'
-        "    }\n"
-        "  ],\n"
-        '  "links": [\n'
-        '    {"from": "<page-id>", "to": "<page-id>", "reason": "<משפט קצר>"}\n'
-        "  ]\n"
-        "}\n"
-        "כל source_tag חייב להיות מזהה מהרשימה למעלה. "
-        "אל תיצור עמודים ללא טענות. מזג buckets קשורים לעמוד אחד כשמתאים."
+        f"confident {report['confident_share']:.0%}, none {report['none_share']:.0%}, "
+        f"unsure {report['unsure_share']:.0%} of {report['sample_size']}; "
+        f"small pages {report['small_pages']}, large pages {report['large_pages']}"
     )
 
 
-def identity_plan(
-    topics: dict[str, Any], *, min_claims: int = 1
-) -> dict[str, Any]:
-    """One page per aggregated topic (legacy / --no-plan behaviour)."""
+def _plan_and_check(planner: Planner) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Propose, check coverage and revise at most once; returns ``(plan, coverage report)``."""
 
-    pages: list[dict[str, Any]] = []
-    for topic_id, topic in topics.items():
-        if topic["claim_count"] < min_claims:
-            continue
-        pages.append(
-            {
-                "id": topic_id,
-                "title": topic["title"],
-                "category": topic["category"],
-                "source_tags": [topic_id],
-                "rationale": "identity mapping (no plan agent)",
-                "search_focus": resolve_search_focus(topic_id, [topic_id]),
-            }
-        )
-    return {"pages": pages, "links": []}
-
-
-def _normalize_plan(raw: dict[str, Any], topics: dict[str, Any]) -> dict[str, Any]:
-    known_tags = set(topics.keys())
-    pages_out: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-
-    for page in raw.get("pages") or []:
-        if not isinstance(page, dict):
-            continue
-        page_id = str(page.get("id") or "").strip()
-        if not page_id or page_id in seen_ids:
-            continue
-        source_tags = [
-            str(t).strip()
-            for t in (page.get("source_tags") or [])
-            if isinstance(t, str) and str(t).strip() in known_tags
-        ]
-        if not source_tags:
-            continue
-        title = str(page.get("title") or topics[source_tags[0]]["title"]).strip()
-        category = str(page.get("category") or topics[source_tags[0]]["category"]).strip()
-        if category not in CATEGORIES:
-            category = topics[source_tags[0]]["category"]
-        pages_out.append(
-            {
-                "id": page_id,
-                "title": title,
-                "category": category,
-                "source_tags": source_tags,
-                "rationale": str(page.get("rationale") or ""),
-                "search_focus": resolve_search_focus(
-                    page_id,
-                    source_tags,
-                    llm_value=page.get("search_focus"),
-                ),
-            }
-        )
-        seen_ids.add(page_id)
-
-    if not pages_out:
-        return identity_plan(topics)
-
-    valid_ids = {p["id"] for p in pages_out}
-    links_out: list[dict[str, str]] = []
-    for link in raw.get("links") or []:
-        if not isinstance(link, dict):
-            continue
-        src = str(link.get("from") or "").strip()
-        dst = str(link.get("to") or "").strip()
-        if src in valid_ids and dst in valid_ids and src != dst:
-            links_out.append(
-                {
-                    "from": src,
-                    "to": dst,
-                    "reason": str(link.get("reason") or ""),
-                }
-            )
-
-    return {"pages": pages_out, "links": links_out}
-
-
-def page_titles(plan: dict[str, Any]) -> dict[str, str]:
-    return {p["id"]: p["title"] for p in plan.get("pages", [])}
-
-
-def links_from_plan(plan: dict[str, Any], page_id: str) -> list[str]:
-    out: list[str] = []
-    seen: set[str] = {page_id}
-    for link in plan.get("links") or []:
-        if link.get("from") == page_id:
-            target = link.get("to")
-            if target and target not in seen:
-                out.append(target)
-                seen.add(target)
-    return out
+    claims, classifier = planner.claims, planner.classifier
+    plan = planner.propose()
+    report = coverage_check(plan, claims, classifier)
+    report["findings"] = findings(report, plan)
+    planner.logger.info(f"Coverage: {_coverage_line(report)}")
+    if not (report["findings"] and COVERAGE_CONFIG["revise"]):
+        return plan, report
+    revised = planner.revise(plan, report)
+    if revised is None:
+        return plan, report
+    revised_report = coverage_check(revised, claims, classifier)
+    revised_report["findings"] = findings(revised_report, revised)
+    planner.logger.info(f"Coverage after revision: {_coverage_line(revised_report)}")
+    if revised_report["confident_share"] < report["confident_share"]:
+        planner.logger.warning("The revision lowered the confident share; keeping the first plan")
+        return plan, {**report, "revision": {"kept": False, "revised_plan": revised,
+                                             "revised_report": revised_report}}
+    return revised, {**revised_report, "revision": {"kept": True, "first_plan": plan,
+                                                    "first_report": report}}
 
 
 def run(
-    aggregated_path: Path | str = ORIGINAL_AGGREGATED_PATH,
-    output_path: Path | str = ORIGINAL_PLAN_PATH,
-    llm: LLMClient | None = None,
-    use_batch: bool = False,
     *,
-    skip_agent: bool = False,
+    sources: ClaimSources = ClaimSources(),
+    artifact: Artifact = PLAN,
+    rebuild: bool = False,
+    estimate: bool = False,
+    use_batch: bool = True,
+    llm: LLMClient | None = None,
+    classifier: Classifier | None = None,
+    count_tokens: TokenCounter | None = None,
 ) -> dict[str, Any]:
+    """Plan the wiki if there is no plan yet (or on ``rebuild``); otherwise only check it.
+
+    ``sources``: the files the claim records are joined from (default: the effective claims
+    and entities and the audit), with the same-complaint answers
+    and marks that decide what is withheld. ``llm``, ``classifier`` and ``count_tokens``
+    default to the configured stages. Returns ``written``, ``model_calls``, ``page_count``,
+    ``label_count``, ``plan_path`` and, after a planning run, ``input_tokens``, ``coverage``
+    (the report) and ``backup``; after a check run, ``unplanned_claims`` (claim records not
+    among the plan's ``planned_claims``). ``estimate``: no model call, nothing written; returns
+    ``step_6_plan.estimate.estimate_plan``'s numbers. ``use_batch=False`` (``--sync``): plain
+    calls; otherwise the batch API when ``plan.batch`` is on and the client has one. A
+    planning run raises ``PlanningRefused`` before any model call while an entity list waits
+    for the same-complaint check.
+    """
+
     logger = setup_step_logging(STEP_6)
-    agg_path = Path(aggregated_path) if aggregated_path is not None else resolve_aggregated_path()
-    with agg_path.open(encoding="utf-8") as f:
-        topics = json.load(f)["topics"]
+    records = load_claim_records(sources)
+    current = resolve(artifact)
+    would_call = rebuild or not current.is_file()
+    if not would_call and not estimate:
+        plan = read_json_file(current)
+        errors = validation_errors(plan)
+        if errors:
+            raise PlanError([f"{current} is not a valid C7 plan; fix it in the plan review "
+                             "tool, or plan again with --rebuild (backs it up first)", *errors])
+        planned = set(plan["metadata"].get("planned_claims") or [])
+        unplanned = sum(1 for claim in records if claim["short_id"] not in planned)
+        logger.info(
+            f"Plan {current}: {len(plan['pages'])} pages, {len(plan['labels'])} labels; kept "
+            f"as is (curated; --rebuild to plan again). {unplanned} of {len(records)} claims "
+            "were not in the planner's list: newer than the plan, or withheld when it was made."
+        )
+        return {"written": False, "model_calls": 0, "page_count": len(plan["pages"]),
+                "label_count": len(plan["labels"]), "unplanned_claims": unplanned,
+                "plan_path": str(current)}
 
-    if skip_agent:
-        plan = identity_plan(topics)
-        write_json_file(plan, Path(output_path))
-        return {
-            "page_count": len(plan["pages"]),
-            "link_count": 0,
-            "output_path": str(output_path),
-            "mode": "identity",
-        }
-
-    llm = LLMClient.for_stage("plan", logger=logger) if llm is None else llm
-    llm.set_logger(logger)
-    prompt = build_plan_prompt(topics)
-
-    raw: Any = {}
-    if use_batch and llm.supports_batch():
-        req = BatchRequest(request_id="plan", system=PLAN_SYSTEM, user=prompt, task="plan")
-        # Retries the plan synchronously with a larger window if it truncates.
-        raw = llm.complete_batch_json([req]).get("plan", {})
-    else:
-        raw_text = llm.complete_text(PLAN_SYSTEM, prompt, task="plan")
-        try:
-            raw = (
-                json.loads(raw_text)
-                if raw_text.strip().startswith("{")
-                else extract_json(raw_text)
-            )
-        except (json.JSONDecodeError, ValueError):
-            raw = {}
-
-    plan = _normalize_plan(raw if isinstance(raw, dict) else {}, topics)
-    write_json_file(plan, Path(output_path))
-
-    return {
-        "page_count": len(plan["pages"]),
-        "link_count": len(plan.get("links") or []),
-        "output_path": str(output_path),
-        "mode": "agent",
-        "provider": llm.provider,
+    planning = PlanningList.load(records, sources)
+    llm = llm or LLMClient.for_stage(
+        PLAN_CONFIG["stage"], max_tokens=PLAN_CONFIG["max_output_tokens"], logger=logger
+    )
+    batch = use_batch and bool(PLAN_CONFIG["batch"]) and llm.supports_batch()
+    classifier = classifier or Classifier.for_stage(COVERAGE_CONFIG["stage"], logger=logger)
+    if estimate:
+        model = stage_model(PLAN_CONFIG["stage"])
+        return estimate_plan(planning, count_tokens or AnthropicTokenCounter(model), model,
+                             classifier, would_call=would_call, batch=batch, logger=logger)
+    claims = planning.claims
+    refusal = planning.refusal()
+    if refusal:
+        raise PlanningRefused(refusal)
+    logger.info(f"Planning list: {len(claims)} of {len(records)} claims; "
+                f"{planning.withheld_left_out} withheld from the wiki are left out; route: "
+                f"{'the batch API' if batch else 'plain calls'}")
+    planner = Planner(claims, llm, count_tokens or AnthropicTokenCounter(llm.model), classifier,
+                      logger, batch=batch)
+    plan, report = _plan_and_check(planner)
+    plan["metadata"] = {
+        **plan["metadata"],
+        "source": str(sources.claims or resolve_claims_path()),
+        "stage": PLAN_CONFIG["stage"],
+        "prompt_version": PLAN_CONFIG["prompt_version"],
         "model": llm.model,
-        "batch_mode": use_batch and llm.supports_batch(),
+        "effort": LLM_CONFIG["stages"][PLAN_CONFIG["stage"]].get("thinking_param"),
+        "generated_at": utc_now(),
+        "git_commit": git_commit(),
+        "config": PLAN_CONFIG,
+        "claim_count": len(claims),
+        "withheld_left_out": planning.withheld_left_out,
+        "shown_claim_count": planner.shown_count,
+        "sample_seed": PLAN_CONFIG["sample_seed"],
+        "planned_claims": sorted(planner.short_ids),
+        "model_calls": len(planner.input_tokens),
+        "input_tokens": planner.input_tokens,
+        "batch": batch,
+        "retired_ids": [],
     }
+    backup = guarded_write(artifact.edited, plan, backup=True)
+    guarded_write(artifact.original, plan, backup=rebuild)
+    run_meta = {key: plan["metadata"][key] for key in ("generated_at", "git_commit", "model")}
+    write_json_file({**report, "metadata": run_meta}, PLAN_COVERAGE_PATH)
+    logger.info(
+        f"Plan written: {len(plan['pages'])} pages, {len(plan['labels'])} labels, "
+        f"{len(planner.input_tokens)} model calls (input tokens {planner.input_tokens}); "
+        f"coverage {_coverage_line(report)}; backup {backup}"
+    )
+    return {"written": True, "model_calls": len(planner.input_tokens),
+            "page_count": len(plan["pages"]), "label_count": len(plan["labels"]),
+            "plan_path": str(artifact.edited), "input_tokens": planner.input_tokens,
+            "coverage": report, "backup": str(backup) if backup else None}
 
 
-def pages_by_category(plan: dict[str, Any]) -> dict[str, list[tuple[str, str]]]:
-    grouped: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for page in plan.get("pages") or []:
-        cat = page.get("category", "emergent")
-        grouped[category_title(cat)].append((page["id"], page["title"]))
-    return dict(grouped)
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Step 6: plan the wiki structure (C7).")
+    parser.add_argument("--rebuild", action="store_true",
+                        help="plan again with the model (backs up the edited plan first)")
+    parser.add_argument("--estimate", action="store_true",
+                        help="count the planning prompt's tokens and price a planning run; no "
+                             "model call, nothing written")
+    parser.add_argument("--sync", action="store_true",
+                        help="plain calls instead of the batch API (when plan.batch is on)")
+    args = parser.parse_args(argv)
+    run(rebuild=args.rebuild, estimate=args.estimate, use_batch=not args.sync)
 
 
 if __name__ == "__main__":
-    run(use_batch=True, skip_agent=True)
+    main()

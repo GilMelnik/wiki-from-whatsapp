@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 from utils.llm_client.models import CacheSegment, PromptInput
 
 if TYPE_CHECKING:
-    # Anthropic-only typing; guarded so gemini/openai-only installs need not
-    # have the anthropic SDK present at runtime.
+    # Anthropic-only typing; guarded so this module does not need the
+    # anthropic SDK at runtime.
     from anthropic.types import TextBlockParam
 
 
@@ -36,17 +36,6 @@ def extract_json(text: str) -> Any:
         if not match:
             raise
         return json.loads(match.group(1))
-
-
-def _gemini_truncated(response: Any) -> bool:
-    """True if a Gemini response stopped because it hit max_output_tokens."""
-
-    for cand in getattr(response, "candidates", None) or []:
-        reason = getattr(cand, "finish_reason", None)
-        name = getattr(reason, "name", None) or (str(reason) if reason else "")
-        if name.endswith("MAX_TOKENS"):
-            return True
-    return False
 
 
 def _flatten(prompt: PromptInput) -> str:

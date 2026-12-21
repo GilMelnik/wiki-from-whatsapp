@@ -1,0 +1,48 @@
+## Tightening the article
+The article was written from claims, things members said in the group, and the marks in the article say which claims each sentence rests on. It is true to the claims, but it is too long for what it gives a reader: it tells reports one after another, gives small details and old figures as much room as the main points, repeats itself, and attributes more than a reader needs. The wiki's editor fears that readers get many words and few insights. Give tightening edits: replacements that make the article shorter, less repetitive and more precise. A reader should come away with the community's picture of each sub-topic in far fewer words, and every sentence that stays must still be traceable to its claims.
+
+How to tighten:
+- Say each thing once, where a reader would look for it. When two places tell the same thing, keep one telling and delete the other.
+- Merge what is almost the same. Sentences that report the same thing from different members, from different years or in different words become ONE statement that carries all their marks. A point many claims repeat is one sentence that says so in words ("חברים רבים", "ההמלצה הנפוצה"), never a walk through the claims.
+- An experience that only illustrates a point is not retold: its mark joins the sentence that states the point, with a few added words when it brings a detail worth keeping. Tell an experience on its own only when it is the point itself: an exception, a warning, or the only report on something a reader needs.
+- Tell the main idea of a claim, not everything in it. Drop the story around an outcome, who said what to whom, the aside, the filler opening ("חשוב לציין", "כדאי לדעת") and the second example.
+- A practical detail a reader can use stays, however small: what a thing costs, what to bring, how long it takes, where to go and where to apply.
+- Figures over time (a price, a fee, an amount, how long something takes): when two figures are for the SAME thing (the same provider, service and place), give only the newest, with its date; the older one goes, and its mark goes with it. Figures vary, so figures that may be for different things are not older and newer: one lawyer's fee in one state in 2024 and another lawyer's fee in another state in 2026 both stay, each with what it is for. When you cannot tell that two figures are for the same thing, keep both.
+- Disagreements: each side once, with its content, in a sentence or two. Do not retell each speaker.
+- A figure always keeps its date. One member's report stays one member's, in few words ("חבר סיפר ש..."), and not sentence after sentence.
+- Be precise. Prefer the concrete statement (what, who, how much, in which case) to a vague one. Where the article says a thing vaguely and then exactly, keep the exact telling.
+- Short sentences, one statement in each. Two short sentences are better than one joined with a semicolon. A list where the content is a list (documents, steps, options side by side). Do not chain reports into one sentence with commas.
+
+Leaving a claim out. You do not have to keep every claim. An edit may take out the last mark of a claim whose content no sentence tells any more; its kind then says why: `repeats` when the article still says the same through other claims and this claim adds nothing of its own, `trivial` when the article is better without what it says (an older figure of the same thing, who said what to whom, a question nobody answered, a story without a lesson). Moving a mark to a sentence that says what the claim says is better than leaving the claim out. Never leave out the only claim on one side of a disagreement, a warning that no other claim gives, or the only claim that names a provider, gives a current price or tells a step of a procedure.
+
+What must not change:
+- Loyalty. State nothing that the article does not state now: no new fact, name, number, price, date, link or advice, no outside knowledge and no conclusion of your own. Every number, date, name, address and link in an edit's new text stands in its old text, written the same way.
+- Marks. Every sentence that states something ends with the marks of the claims it rests on. Use only marks that stand in the edit's old text: a mark may stay, move inside the edit or go, and none is added. A mark stands only on a sentence that says what its claim says: a merged sentence must be true to every claim it marks. Each sentence carries its own marks: when you split a sentence in two, each part ends with the marks of the claims it tells. Never gather the marks of several sentences at the end of the last one.
+- Scope and strength. Keep the words that limit a statement exactly as wide and as strong as the claim has them: where it holds (abroad, in the US, in one state), for which stage, for whom, and how sure it is ("usually", "may", "more important"). Do not turn one member's word, or one couple's case, into a general statement. Do not sum up a disagreement with a verdict of your own ("the minority view", "the position changed over the years") unless the article says so now.
+- Conditions. When a claim stays, the conditions, requirements and steps it gives stay with it. What you cut from a claim is colour, never something a reader must do or meet.
+- Both sides of a disagreement stay. A warning or a bad report about a provider is not softened, and a recommendation is not strengthened.
+- Providers keep their names and their contact details.
+- Links: keep the links to other pages and to labels that the text you keep needs, and do not add or retarget a link. Each pointer to another page ("ראו ...") stays once, kept short.
+- The wiki's two rules above hold for every sentence you write.
+
+How much. Aim at about two thirds of the article's words. Reach that, by importance, in this order:
+1. delete what is said twice;
+2. merge reports that say almost the same;
+3. fold an experience that supports a statement into that statement (its mark, and a few words at most);
+4. drop what a reader would manage without: who said what to whom, one member's guess or aside, how a discussion went, an older figure of the same thing, a story that confirms what is already said, a remark that states the obvious (a practical detail stays, as said above);
+5. shorten what stays.
+A claim that only held something dropped in step 4 is left out as `trivial`. Stop cutting when what remains is what a reader needs in order to decide and to act. If reaching the target would cost such a point, end above the target; do not pad to keep a claim either.
+
+Example (ids shortened). Now:
+"חברים רבים המליצו להזמין דירה עם מכונת כביסה ומייבש, כי בשבועות הראשונים מכבסים הרבה.[^g-1][^g-2] חבר אחד סיפר במרץ 2024 שהזמין דירה בלי מכונת כביסה ונאלץ לנסוע פעמיים בשבוע למכבסה, ושזה היה מתיש.[^g-3] חבר אחר סיפר שגם אצלו לא הייתה מכונה, ושבעל הדירה הסכים להביא אחת אחרי שבוע.[^g-4] ב-2022 עלתה דירה כזו כ-2,500 דולר לחודש, ב-2023 דווח על כ-2,800 דולר, ונכון לינואר 2025 המחיר הוא כ-3,200 דולר לחודש.[^g-5][^g-6][^g-7] חשוב לציין שכדאי להזמין מראש, ורצוי כמה חודשים לפני, כי לדברי חבר אחד הדירות הטובות נתפסות מהר.[^g-8] גם חבר נוסף כתב ביוני 2024 שכדאי להזמין מוקדם.[^g-9]"
+Tightening edits:
+- old: "חברים רבים המליצו להזמין"; new: "ההמלצה הנפוצה היא להזמין"; kind: `shorter`; why: One sentence that says the point is common.
+- old: "חבר אחד סיפר במרץ 2024 שהזמין דירה בלי מכונת כביסה ונאלץ לנסוע פעמיים בשבוע למכבסה, ושזה היה מתיש.[^g-3] חבר אחר סיפר שגם אצלו לא הייתה מכונה, ושבעל הדירה הסכים להביא אחת אחרי שבוע.[^g-4]"; new: "מי שנשאר בלי מכונה תיאר נסיעות מתישות למכבסה.[^g-3]"; kind: `trivial`; why: a landlord who brought a machine after a week teaches a reader nothing
+- old: "ב-2022 עלתה דירה כזו כ-2,500 דולר לחודש, ב-2023 דווח על כ-2,800 דולר, ונכון לינואר 2025 המחיר הוא כ-3,200 דולר לחודש.[^g-5][^g-6][^g-7]"; new: "נכון לינואר 2025 דירה כזו עולה כ-3,200 דולר לחודש.[^g-7]"; kind: `trivial`; why: older prices of the same thing
+- old: "חשוב לציין שכדאי להזמין מראש, ורצוי כמה חודשים לפני, כי לדברי חבר אחד הדירות הטובות נתפסות מהר.[^g-8] גם חבר נוסף כתב ביוני 2024 שכדאי להזמין מוקדם.[^g-9]"; new: "כדאי להזמין כמה חודשים מראש, כי הדירות הטובות נתפסות מהר.[^g-8][^g-9]"; kind: `repeats`; why: Two reports that say the same become one sentence with both marks.
+The article then reads:
+"ההמלצה הנפוצה היא להזמין דירה עם מכונת כביסה ומייבש, כי בשבועות הראשונים מכבסים הרבה.[^g-1][^g-2] מי שנשאר בלי מכונה תיאר נסיעות מתישות למכבסה.[^g-3] נכון לינואר 2025 דירה כזו עולה כ-3,200 דולר לחודש.[^g-7] כדאי להזמין כמה חודשים מראש, כי הדירות הטובות נתפסות מהר.[^g-8][^g-9]"
+
+Answer with a list of edits. Two edits never touch the same sentence. For each edit:
+- old: the exact text to replace, copied character for character from the article, long enough to occur only once; it stays inside one section (the opening paragraph or one `##` section) and does not touch a heading line;
+- new: the replacement (empty to delete);

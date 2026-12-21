@@ -17,7 +17,7 @@ from typing import Any, Protocol, Sequence, runtime_checkable
 
 from step_4_entities.normalize import _is_hebrew, normalize_token
 from utils.config import ENTITIES_CONFIG
-from utils.json_io import write_json_file
+from utils.json_io import read_json_file, write_json_file
 from utils.paths import ENTITY_ANALYSIS_PATH
 
 Word = dict[str, Any]
@@ -25,6 +25,7 @@ Word = dict[str, Any]
 # A surface match is rejected only when every matched word is one of these clearly
 # non-entity parts of speech (built once from config for O(1) membership checks).
 _DISALLOWED_ENTITY_POS = frozenset(ENTITIES_CONFIG["disallowed_entity_pos"])
+_ANALYZER_CONFIG = ENTITIES_CONFIG["analyzer"]
 
 
 @runtime_checkable
@@ -57,19 +58,22 @@ class SimpleAnalyzer:
 
 
 class DictaAnalyzer:
-    """Production analyzer wrapping the shared ``HebrewTokenizer`` (dictabert-joint).
+    """Production analyzer wrapping ``HebrewTokenizer`` (dictabert-joint).
 
-    ponytail: a small batch keeps the lex head's vocab argsort from OOMing a modest
-    GPU. If matching ever needs more throughput, set ``CUDA_VISIBLE_DEVICES=`` to
-    run on CPU, or raise ``batch_size`` on a larger card.
+    Model, batch size, device and the free-GPU-memory floor come from ``entities.analyzer``
+    in ``config.json``; the model only loads on first use (a cache miss).
     """
 
-    def __init__(self, tokenizer: Any = None, **kwargs: Any) -> None:
+    def __init__(self, tokenizer: Any = None) -> None:
         if tokenizer is None:
-            from step_1_threads_split.tf_idf.hebrew_tokenizer import HebrewTokenizer
+            from step_4_entities.hebrew_tokenizer import HebrewTokenizer
 
-            kwargs.setdefault("batch_size", 8)
-            tokenizer = HebrewTokenizer(**kwargs)
+            tokenizer = HebrewTokenizer(
+                model_name=_ANALYZER_CONFIG["model"],
+                batch_size=_ANALYZER_CONFIG["batch_size"],
+                device=_ANALYZER_CONFIG["device"],
+                min_free_gpu_mb=_ANALYZER_CONFIG["min_free_gpu_mb"],
+            )
         self._tokenizer = tokenizer
 
     @property
@@ -109,7 +113,9 @@ def _attach_offsets(text: str, words: list[Word]) -> list[Word]:
     return words
 
 
-def _name_words(name: str) -> list[str]:
+def name_words(name: str) -> list[str]:
+    """The normalized words of an entity name, as ``find_mentions`` matches them."""
+
     return [t for t in (normalize_token(w) for w in name.split()) if t]
 
 
@@ -140,15 +146,15 @@ def _window_ok(window: list[Word], *, single_hebrew: bool) -> bool:
 def find_mentions(words: list[Word], name: str) -> list[list[int]]:
     """Char spans where ``name`` appears as a whole-word run of cores in ``words``."""
 
-    name_words = _name_words(name)
-    if not name_words or not words:
+    wanted = name_words(name)
+    if not wanted or not words:
         return []
     cores = [normalize_token(word.get("core") or "") for word in words]
-    span_len = len(name_words)
+    span_len = len(wanted)
     single_hebrew = span_len == 1 and _is_hebrew(name)
     spans: list[list[int]] = []
     for i in range(len(words) - span_len + 1):
-        if cores[i : i + span_len] != name_words:
+        if cores[i : i + span_len] != wanted:
             continue
         window = words[i : i + span_len]
         if not _window_ok(window, single_hebrew=single_hebrew):
@@ -158,10 +164,6 @@ def find_mentions(words: list[Word], name: str) -> list[list[int]]:
             continue
         spans.append([start, end])
     return spans
-
-
-def mentions_name(words: list[Word], name: str) -> bool:
-    return bool(find_mentions(words, name))
 
 
 def analyze_claims(
@@ -178,14 +180,45 @@ def analyze_claims(
     return out
 
 
-def _signature(claims: list[dict[str, Any]], model_name: str) -> str:
-    payload = sorted(
-        [c.get("claim_id"), c.get("claim_text") or ""]
-        for c in claims
-        if c.get("claim_id")
-    )
-    blob = json.dumps([model_name, payload], ensure_ascii=False, sort_keys=True)
-    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+def _text_fingerprint(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[: _ANALYZER_CONFIG["fingerprint_chars"]]
+
+
+def read_analysis_cache(
+    cache_path: Path | str, model: str | None = None
+) -> tuple[dict[str, list[Word]], dict[str, str]]:
+    """The cached ``{claim_id: words}`` and text fingerprints (empty when unreadable or, with
+    ``model``, when the cache was built by another model)."""
+
+    cache = Path(cache_path)
+    if not cache.is_file():
+        return {}, {}
+    try:
+        data = read_json_file(cache)
+    except (json.JSONDecodeError, OSError):
+        return {}, {}
+    if model is not None and data.get("metadata", {}).get("model") != model:
+        return {}, {}
+    return data.get("analysis") or {}, data.get("fingerprints") or {}
+
+
+def split_cached(
+    claims: list[dict[str, Any]], cached: dict[str, list[Word]], fingerprints: dict[str, str]
+) -> tuple[dict[str, list[Word]], list[dict[str, Any]]]:
+    """Cache entries still valid for ``claims`` (same text), and the claims without one."""
+
+    analysis: dict[str, list[Word]] = {}
+    missing: list[dict[str, Any]] = []
+    for claim in claims:
+        claim_id = claim.get("claim_id")
+        if not claim_id:
+            continue
+        valid = fingerprints.get(claim_id) == _text_fingerprint(claim.get("claim_text") or "")
+        if valid and claim_id in cached:
+            analysis[claim_id] = cached[claim_id]
+        else:
+            missing.append(claim)
+    return analysis, missing
 
 
 def build_or_load_analysis(
@@ -195,27 +228,55 @@ def build_or_load_analysis(
     cache_path: Path | str = ENTITY_ANALYSIS_PATH,
     source_path: Path | str | None = None,
 ) -> dict[str, list[Word]]:
-    """Build the per-claim analysis or load it from ``cache_path`` when fresh."""
+    """Per-claim analysis, reusing the cache entry of every claim whose text is unchanged.
 
-    cache = Path(cache_path)
-    signature = _signature(claims, analyzer.model_name)
-    if cache.is_file():
-        try:
-            data = json.loads(cache.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            data = None
-        if isinstance(data, dict) and data.get("metadata", {}).get("signature") == signature:
-            return data["analysis"]
+    Only new or edited claim texts are analyzed (the cache is per claim, keyed by a text
+    fingerprint and the model name), so an incremental run analyzes only its new claims.
+    The cache is rewritten, pruned to ``claims``, whenever something was added or dropped.
+    """
 
-    analysis = analyze_claims(claims, analyzer)
-    payload = {
-        "metadata": {
-            "signature": signature,
-            "model": analyzer.model_name,
-            "source": str(source_path) if source_path is not None else None,
-            "claim_count": len(analysis),
-        },
-        "analysis": analysis,
-    }
-    write_json_file(payload, cache)
+    cached, fingerprints = read_analysis_cache(cache_path, analyzer.model_name)
+    analysis, missing = split_cached(claims, cached, fingerprints)
+    analysis.update(analyze_claims(missing, analyzer) if missing else {})
+    if missing or set(cached) != set(analysis):
+        write_json_file(
+            {
+                "metadata": {
+                    "model": analyzer.model_name,
+                    "source": str(source_path) if source_path is not None else None,
+                    "claim_count": len(analysis),
+                },
+                "fingerprints": {
+                    c["claim_id"]: _text_fingerprint(c.get("claim_text") or "")
+                    for c in claims
+                    if c.get("claim_id")
+                },
+                "analysis": analysis,
+            },
+            Path(cache_path),
+        )
     return analysis
+
+
+class MentionIndex:
+    """Find which analyzed claims mention a name, without scanning every claim.
+
+    Claims are indexed by the normalized core of each word; a name is only matched (with
+    ``find_mentions``) against claims containing its first word.
+    """
+
+    def __init__(self, analysis: dict[str, list[Word]]) -> None:
+        self._analysis = analysis
+        self._by_core: dict[str, set[str]] = {}
+        for claim_id, words in analysis.items():
+            for word in words:
+                core = normalize_token(word.get("core") or "")
+                if core:
+                    self._by_core.setdefault(core, set()).add(claim_id)
+
+    def claims_mentioning(self, name: str) -> set[str]:
+        wanted = name_words(name)
+        if not wanted:
+            return set()
+        candidates = self._by_core.get(wanted[0], set())
+        return {c for c in candidates if find_mentions(self._analysis[c], name)}

@@ -12,7 +12,7 @@ Do not implement anything yourself. Your job: split, plan, launch, track, integr
 Produce tasks that are small (about one PR; <= ~5 files), independent where possible, with explicit
 file scope. Identify dependencies and overlapping files; overlapping tasks must be sequenced
 (`depends_on`) or merged. Hotspots: `utils/llm_client/`, `utils/paths.py`, `config.json`,
-`step_4_entities/reviewer/store.py` (1200 lines, ripe for a split), `pipeline.py`.
+`step_4_entities/reviewer/store.py` (1200 lines, ripe for a split), `pipeline.py` (removed by task 103, 2026-12-12: `update_run` is the only driver).
 Write `.claude/orchestration/tasks/INDEX.md` (table: id, title, scope, depends_on, status) and show
 it to the user for approval BEFORE launching anything.
 

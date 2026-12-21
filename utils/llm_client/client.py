@@ -3,32 +3,54 @@
 The client exposes methods used across the wiki pipeline:
 
 - ``complete_json(system, user, task=...)`` -> parsed ``dict``/``list``
-- ``complete_text(system, user, task=...)`` -> ``str``
-- ``complete_grounded(system, user)`` -> ``GroundedResult`` (Gemini + Google Search)
-- ``complete_batch(requests)`` -> ``dict[request_id, (text, truncated)]`` (anthropic / gemini)
+- ``complete_batch(requests)`` -> ``dict[request_id, (text, truncated)]`` (anthropic)
 - ``complete_batch_json(requests)`` -> ``dict[request_id, parsed]`` (re-submits only
   items *truncated at max_tokens* as another batch with a larger window; other
   unparseable items are logged and dropped rather than retried)
+
+A batch call with ``resumable=True`` saves the id of the batch it submits under
+``<data dir>/<batch_state_dir>/<key>.json`` (the key covers the client's identity, its
+``max_tokens`` and every request's cache key) before polling it. When that run dies or is
+interrupted, the next call with the same requests picks the batch up (poll, fetch, cache)
+instead of paying for it again; the file is removed once the answers are cached. A saved
+batch that can no longer be retrieved drops its file and raises ``BatchGone``; a batch that
+ended with items that never ran (expired, canceled) caches the answered ones, drops its
+file and raises ``BatchUnfinished``, so the next call submits only those. Without
+``resumable`` nothing changes.
+
+A response cut off at ``max_tokens`` is retried only with a window at least
+``min_retry_growth`` times larger (twice the window, at most ``max_tokens_ceiling``); a
+client already at or near the ceiling gives up at once instead of paying for a retry that
+cannot help.
 
 Provider/model per stage and every other non-secret tunable live in
 ``config.json`` (see ``settings``); only API keys live in ``.env``. Build a
 per-stage client with ``LLMClient.for_stage(stage)``; construct one directly with
 an explicit ``provider`` for ad-hoc use. An unconfigured client raises.
+
+The response cache and the failure log default to ``cache_dir`` / ``failure_log``
+from ``config.json``, which are relative to the data dir (``utils.config.DATA_DIR``)
+so every worktree / ``WIKI_DATA_DIR`` gets its own. The cache key covers
+everything that changes an answer: provider, model, ``thinking_param``, the
+flattened prompts, JSON mode and the response schema.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-import time
 from pathlib import Path
 from typing import Any, Sequence
 
+from utils.json_io import read_json_if_present, write_json_file
 from utils.llm_client.cache import LLMCache
-from utils.llm_client.models import BatchRequest, GroundedResult, PromptInput
+from utils.llm_client.failure_log import append_failure
+from utils.llm_client.models import BatchGone, BatchRequest, BatchUnfinished, PromptInput
 from utils.llm_client.prompts import _flatten, extract_json
 from utils.llm_client.providers import create_provider
-from utils.llm_client.settings import CONFIG
+from utils.llm_client.settings import CONFIG, DATA_DIR
+from utils.timestamps import utc_now
 
 
 class LLMClient:
@@ -66,15 +88,15 @@ class LLMClient:
         )
         self.use_cache = use_cache
         self.failure_log = Path(
-            failure_log if failure_log is not None else CONFIG["failure_log"]
+            failure_log
+            if failure_log is not None
+            else DATA_DIR / CONFIG["failure_log"]
         )
         self.batch_poll_interval = (
             batch_poll_interval
             if batch_poll_interval is not None
             else CONFIG["batch_poll_interval"]
         )
-        cache_dir = cache_dir if cache_dir is not None else CONFIG["cache_dir"]
-        self.cache = LLMCache(cache_dir, self.provider, self.model, self.temperature)
         self._provider = create_provider(
             self.provider,
             self.model,
@@ -84,9 +106,68 @@ class LLMClient:
             logger=self.logger,
             thinking_param=thinking_param,
         )
+        # No temperature: the provider never sends it (Anthropic 5.x rejects
+        # non-default sampling), so it never changes an answer.
+        identity: dict[str, Any] = {
+            "provider": self.provider,
+            "model": self.model,
+            "thinking_param": thinking_param,
+        }
+        self.cache = LLMCache(
+            cache_dir if cache_dir is not None else DATA_DIR / CONFIG["cache_dir"],
+            identity,
+        )
+        self.batch_state_dir = DATA_DIR / CONFIG["batch_state_dir"]
 
     def supports_batch(self) -> bool:
         return self._provider.supports_batch
+
+    @property
+    def usage(self) -> list[dict[str, Any]]:
+        """Token usage as the provider's API reported it, one entry per response, in order
+        (``request_id`` is the batch item's id, ``None`` for a sync call). Answers served
+        from the disk cache add nothing."""
+
+        return self._provider.usage
+
+    def _cache_key(
+        self,
+        system: PromptInput,
+        user: PromptInput,
+        *,
+        json_mode: bool = False,
+        response_schema: dict[str, Any] | None = None,
+    ) -> str:
+        """Cache key of one request: the prompts plus the per-call settings that
+        change the answer (the client-wide ones are the cache's identity)."""
+
+        return self.cache._cache_key(
+            system=_flatten(system),
+            user=_flatten(user),
+            json_mode=json_mode,
+            response_schema=response_schema,
+        )
+
+    def _batch_key(self, req: BatchRequest) -> str:
+        """Cache key of a batch item. Batch items are JSON requests (Anthropic
+        ignores the flag), so they share
+        keys with ``complete_json`` and either path can reuse the other's answer."""
+
+        return self._cache_key(
+            req.system, req.user, json_mode=True, response_schema=req.response_schema
+        )
+
+    def cached_json(self, req: BatchRequest) -> Any | None:
+        """The parsed answer the disk cache holds for this batch item, or ``None`` when
+        there is none or it does not parse (never asks the provider): for estimates."""
+
+        entry = self.cache._read_cache(self._batch_key(req))
+        if not isinstance(entry, str):
+            return None
+        try:
+            return extract_json(entry)
+        except ValueError:
+            return None
 
     def set_logger(self, logger: logging.Logger) -> None:
         """Retarget this client's (and its provider's) logging, e.g. per step."""
@@ -134,63 +215,42 @@ class LLMClient:
         examined and re-run differently later.
         """
 
-        entry = {
-            "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "provider": self.provider,
-            "model": self.model,
-            "task": task,
-            "kind": kind,
-            "error": error,
-            "max_tokens": self.max_tokens,
-            "system": _flatten(system),
-            "user": _flatten(user),
-            "response": response,
-        }
-        try:
-            self.failure_log.parent.mkdir(parents=True, exist_ok=True)
-            with self.failure_log.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        except OSError as exc:
-            self.logger.warning(
-                f"LLM: could not write failure log {self.failure_log}: {exc}"
-            )
+        append_failure(
+            self.failure_log,
+            {
+                "provider": self.provider,
+                "model": self.model,
+                "task": task,
+                "kind": kind,
+                "error": error,
+                "max_tokens": self.max_tokens,
+                "system": _flatten(system),
+                "user": _flatten(user),
+                "response": response,
+            },
+            self.logger,
+        )
 
     # --------------------------------------------------------------- complete
-    def complete_text(self, system: PromptInput, user: PromptInput, task: str = "") -> str:
-        if self.use_cache:
-            key = self.cache._cache_key(_flatten(system), _flatten(user))
-            cached = self.cache._read_cache(key)
-            # A GroundedResult can share this key space but is not plain text.
-            if isinstance(cached, str):
-                self._log_call(True, task, "(cache)")
-                return cached
+    def _grown_max_tokens(self) -> int | None:
+        """The window a truncated response is retried with (double, at most the ceiling), or
+        ``None`` when it would not be at least ``min_retry_growth`` times the current one."""
 
-        try:
-            response, _ = self._dispatch(system, user)
-        except Exception as exc:  # noqa: BLE001 - record any provider error, then re-raise
-            self._record_failure(
-                task=task, kind="api_error", error=repr(exc), system=system, user=user
-            )
-            self._log_call(False, task, f"api_error: {exc} -> logged")
-            raise
-
-        self._log_call(True, task, f"({len(response)} chars)")
-        if self.use_cache:
-            self.cache._write_cache(key, response)
-        return response
+        grown = min(self.max_tokens * 2, CONFIG["max_tokens_ceiling"])
+        return grown if grown >= self.max_tokens * CONFIG["min_retry_growth"] else None
 
     def _raise_max_tokens(self) -> bool:
-        """Double max_tokens toward the ceiling; return False if already there.
+        """Grow max_tokens for a retry (``_grown_max_tokens``); False when that cannot help.
 
         ponytail: raising the ceiling is free (billing is on tokens actually
         generated), so the bump persists for the client's lifetime rather than
         being restored per-call — later batches likely need the extra room too.
         """
 
-        ceiling = CONFIG["max_tokens_ceiling"]
-        if self.max_tokens >= ceiling:
+        grown = self._grown_max_tokens()
+        if grown is None:
             return False
-        self.max_tokens = min(self.max_tokens * 2, ceiling)
+        self.max_tokens = grown
         return True
 
     def complete_json(
@@ -211,14 +271,15 @@ class LLMClient:
         """
 
         key = (
-            self.cache._cache_key(_flatten(system), _flatten(user))
+            self._cache_key(
+                system, user, json_mode=True, response_schema=response_schema
+            )
             if self.use_cache
             else None
         )
         if key is not None:
             cached = self.cache._read_cache(key)
-            # A GroundedResult can share this key space; it isn't a JSON string,
-            # so only a str cache entry is a candidate for extract_json.
+            # Only a str cache entry is a candidate for extract_json.
             if isinstance(cached, str):
                 try:
                     data = extract_json(cached)
@@ -275,24 +336,15 @@ class LLMClient:
         self._log_call(False, task, "parse_error exhausted -> logged")
         raise last_exc  # type: ignore[misc]
 
-    def complete_grounded(self, system: str, user: str) -> GroundedResult:
-        """Run the provider with Google Search grounding; returns text + citations."""
+    def _batch_state_path(self, pending: Sequence[BatchRequest]) -> Path:
+        """Where a resumable batch of exactly these requests keeps its batch id."""
 
-        if self.use_cache:
-            cached = self.cache._read_cache(self.cache._cache_key(system, user))
-            if isinstance(cached, GroundedResult):
-                return cached
-
-        if not self._provider.supports_grounded:
-            raise ValueError(f"Grounded search requires provider 'gemini'; got {self.provider!r}")
-        result = self._provider.generate_grounded(system, user)
-
-        if self.use_cache:
-            self.cache._write_cache(self.cache._cache_key(system, user), result)
-        return result
+        keys = sorted(self._batch_key(req) for req in pending)
+        seed = json.dumps([self.cache.identity, self.max_tokens, keys], sort_keys=True)
+        return self.batch_state_dir / f"{hashlib.sha256(seed.encode('utf-8')).hexdigest()}.json"
 
     def complete_batch(
-        self, requests: Sequence[BatchRequest]
+        self, requests: Sequence[BatchRequest], *, resumable: bool = False
     ) -> dict[str, tuple[str, bool]]:
         """Run many prompts via the provider batch API (50% cheaper, async).
 
@@ -306,8 +358,8 @@ class LLMClient:
 
         for req in requests:
             if self.use_cache:
-                cached = self.cache._read_cache(self.cache._cache_key(req.system, req.user))
-                # A GroundedResult can share this key space but is not batch text.
+                cached = self.cache._read_cache(self._batch_key(req))
+                # An entry can hold a classifier's answer list, which is not batch text.
                 if isinstance(cached, str):
                     results[req.request_id] = (cached, False)
                     self._log_call(True, req.task, f"(batch cache {req.request_id})")
@@ -321,7 +373,33 @@ class LLMClient:
             raise ValueError(f"Batch API not supported for provider {self.provider!r}")
 
         self._provider.max_tokens = self.max_tokens
-        batch_results = self._provider.generate_batch(pending)
+        state = self._batch_state_path(pending) if resumable else None
+        saved = (read_json_if_present(state) or {}).get("batch_id") if state else None
+        if saved:
+            self.logger.info(f"LLM: picking up batch {saved} of an earlier run ({state.name})")
+
+        def remember(batch_id: str) -> None:
+            if state is not None:
+                write_json_file({"batch_id": batch_id, "requests": len(pending),
+                                 "model": self.model, "submitted_at": utc_now()}, state)
+
+        try:
+            batch_results = self._provider.generate_batch(
+                pending, batch_id=saved, on_submit=remember
+            )
+        except BatchGone:
+            if state is not None:
+                state.unlink(missing_ok=True)
+                self.logger.error(f"LLM: {saved} can no longer be retrieved; dropped {state}")
+            raise
+        except Exception:  # noqa: BLE001 - say where the batch id is kept, then re-raise
+            if state is not None and state.exists():
+                self.logger.error(
+                    f"LLM: the batch did not finish here; its id is kept in {state}, so the "
+                    "next run with the same requests picks it up (delete the file to "
+                    "submit a new batch)"
+                )
+            raise
 
         for req in pending:
             response, truncated = batch_results.get(req.request_id, ("", False))
@@ -333,14 +411,19 @@ class LLMClient:
                 # Only cache a parseable-looking response; the JSON layer decides
                 # what to keep, but a truncated one must never persist as valid.
                 if self.use_cache and not truncated:
-                    self.cache._write_cache(
-                        self.cache._cache_key(req.system, req.user), response
-                    )
+                    self.cache._write_cache(self._batch_key(req), response)
             else:
                 self._log_call(False, req.task, f"batch_empty ({req.request_id})")
+        if state is not None:
+            state.unlink(missing_ok=True)
+            unfinished = list(getattr(self._provider, "unfinished", []) or [])
+            if unfinished:
+                raise BatchUnfinished(unfinished)
         return results
 
-    def complete_batch_json(self, requests: Sequence[BatchRequest]) -> dict[str, Any]:
+    def complete_batch_json(
+        self, requests: Sequence[BatchRequest], *, resumable: bool = False
+    ) -> dict[str, Any]:
         """Batch call returning parsed JSON per request, self-healing bad ones.
 
         Runs the batch and parses each response. Items *truncated at max_tokens*
@@ -355,7 +438,8 @@ class LLMClient:
         parsed: dict[str, Any] = {}
         pending: list[BatchRequest] = list(requests)
         while pending:
-            raw = self.complete_batch(pending)
+            raw = (self.complete_batch(pending, resumable=True) if resumable
+                   else self.complete_batch(pending))
             retry: list[BatchRequest] = []  # truncated -> worth a larger window
             for req in pending:
                 text, truncated = raw.get(req.request_id, ("", False))
@@ -366,11 +450,11 @@ class LLMClient:
                     continue
                 except ValueError as exc:
                     error = str(exc)
-                key = self.cache._cache_key(_flatten(req.system), _flatten(req.user))
+                key = self._batch_key(req)
                 self.cache._write_bad_cache(key, text)
                 # Never let an unparseable response linger in the good cache.
                 self.cache._delete_cache(key)
-                if truncated and self.max_tokens < CONFIG["max_tokens_ceiling"]:
+                if truncated and self._grown_max_tokens() is not None:
                     retry.append(req)
                     continue
                 self._record_failure(

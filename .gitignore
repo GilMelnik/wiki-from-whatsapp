@@ -227,16 +227,12 @@ data/
 .cursor
 .idea
 
-# Reviewer / thread-tagger Vite build output (keep .gitkeep)
-**/reviewer/static/*
-!**/reviewer/static/.gitkeep
-step_1_threads_split/review/static/*
-!step_1_threads_split/review/static/.gitkeep
-thread_tagger/static/*
-!thread_tagger/static/.gitkeep
-web/thread-tagger/node_modules/
-web/pii-reviewer/node_modules/
-web/plan-reviewer/node_modules/
-web/entity-reviewer/node_modules/
+# Review site (review_tool/web/): npm packages and the Vite build
+review_tool/web/node_modules/
+review_tool/web/dist/
 # Orchestration runtime state
 .claude/orchestration/tasks/
+
+# MCP Worker (worker/): npm packages and wrangler's local dev state
+worker/node_modules/
+.wrangler/
