@@ -12,7 +12,8 @@ by the functions the mkdocs hook makes them with again at every build
 (``agent_hook.agent_copies``), so an edit of a docs file committed in the git repository
 reaches them in the same deploy: ``text`` is the body as published, wiki links in the form
 ``[[target|text]]`` with the published target (a link to nothing published is its plain text)
-and the ``[^g-…]`` marks kept, without references; ``out_links`` the published pages it links
+and each run of ``[^g-…]`` marks one month-and-year tag (``[5/2024]``, ``[5/2024–2/2026]``,
+read from the references), without references; ``out_links`` the published pages it links
 to, first appearance first, not the page itself.
 """
 

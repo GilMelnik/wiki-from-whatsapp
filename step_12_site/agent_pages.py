@@ -7,9 +7,9 @@ and an ``/llms.txt`` that lists them (https://llmstxt.org). The twin of a wiki p
 the page's docs file as step 12 has just written it, by the functions the mkdocs hook makes it
 with again at every build (``agent_hook.read_docs_page``, ``agent_hook.twin_text``, called by
 ``step_12_site.index.agent_files``): its text, the very text that ``wiki_index.json`` (and so the
-MCP ``get_page``) holds as ``text``, with two things done to it: wiki links become absolute
-links to the twins, and the reference marks (``[^g-…]``, meaningless without the list) are
-removed. The twins of the about, terms and accessibility pages and the opening of the home
+MCP ``get_page``) holds as ``text``, its runs of reference marks (``[^g-…]``, meaningless
+without the list) each a month-and-year tag (``agent_dates``), with wiki links as absolute
+links to the twins and one header line on the tags. The twins of the about, terms and accessibility pages and the opening of the home
 page's twin are made the same way from their docs files, by the hook's functions
 (``agent_hook.own_twin``, ``home_opening``, ``with_home_opening``), so the hook makes them again
 from an edited docs file at the deploy. This module writes the twins other than the wiki pages'
@@ -25,6 +25,7 @@ markdown for mkdocs: it sits in ``docs/`` and is copied as it is.
 
 from __future__ import annotations
 
+from typing import Any
 from urllib.parse import urljoin
 
 from step_12_site.agent_hook import Twins, own_twin, with_home_opening
@@ -75,13 +76,18 @@ def disclaimer_line() -> str:
     )
 
 
-def agent_settings() -> dict[str, str]:
+def agent_settings() -> dict[str, Any]:
     """What the mkdocs hook needs to make the agents' copies of the wiki pages
-    (``extra.agent_markdown`` of mkdocs.yml, ``agent_hook.Twins``), from config.json."""
-    keys = ("dir", "twin_file", "page_line", "updated_line", "claims_line", "claims_dates_line")
+    (``extra.agent_markdown`` of mkdocs.yml, ``agent_hook.Twins``), from config.json; ``dates``:
+    how the references write a date and the agents' copies a tag (``agent_dates.DateTags``)."""
+    keys = ("dir", "twin_file", "page_line", "dates_line", "updated_line", "claims_line", "claims_dates_line")
+    references = SITE_CONFIG["references"]
+    dates = {"months": list(section("pages")["hebrew_months"]),
+             **{key: references[key] for key in ("start_mark", "separator", "date_range")},
+             "tag": AGENT_CONFIG["date_tag"], "span_tag": AGENT_CONFIG["date_span_tag"]}
     return {**{key: AGENT_CONFIG[key] for key in keys}, "index_file": section("mcp")["index_file"],
             "site_url": SITE_CONFIG["url"], "labels_dir": SITE_CONFIG["labels_dir"], "home_file": HOME_FILE,
-            "own_files": list(INFO_FILES)}
+            "own_files": list(INFO_FILES), "dates": dates}
 
 
 TWINS = Twins.of(agent_settings())

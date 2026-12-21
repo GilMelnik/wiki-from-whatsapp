@@ -713,6 +713,9 @@
       "twin_file": "index.md",
       "llms_file": "llms.txt",
       "page_line": "Web page: {url}",
+      "dates_line": "Dates: a tag such as [5/2024] or [5/2024–2/2026] right after a statement is the month and year (or the span of months) in which group members reported it; older statements may be out of date.",
+      "date_tag": "[{month}/{year}]",
+      "date_span_tag": "[{first_month}/{first_year}–{last_month}/{last_year}]",
       "disclaimer": "{label}: {text} {agreement} {contact} {gender_note}",
       "updated_line": "Page generated {updated}.",
       "claims_line": "It rests on {total} claims from the group's conversations (members backing them: {supporting}, disputing them: {opposing}).",
@@ -772,7 +775,7 @@
   "mcp": {
     "route": "/mcp",
     "index_file": "wiki_index.json",
-    "index_version": 1,
+    "index_version": 2,
     "search_file": "wiki_search.json",
     "search_version": 1,
     "assets_origin": "https://assets.local",

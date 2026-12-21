@@ -84,8 +84,9 @@ def test_the_site_renders_references_without_claim_text(tmp_path: Path) -> None:
     assert issues_of(result, "unknown_reference") == [("agencies", "g-000000ff")]
     index = json.loads((docs / "wiki_index.json").read_text(encoding="utf-8"))
     texts = {page["id"]: page["text"] for page in index["pages"]}
-    assert texts["agencies"] == f"## רקע\n\nא.[^{IDS[2]}][^{IDS[1]}] ב.[^{IDS[2]}] ג.\n"
-    assert texts["costs"] == f"## עלויות\n\nא.[^{IDS[0]}]\n"  # marks kept, no references
+    # each run of marks one month-and-year tag, read from the references; no id, no references
+    assert texts["agencies"] == "## רקע\n\nא.[2/2023–6/2024] ב.[3/2023–6/2024] ג.\n"
+    assert texts["costs"] == "## עלויות\n\nא.[1/2023]\n"
 
 
 def test_no_private_id_reaches_the_built_site(tmp_path: Path) -> None:

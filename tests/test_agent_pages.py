@@ -153,8 +153,12 @@ def test_links_in_the_twins_are_absolute_and_resolve_to_twins(built: Path) -> No
 def test_wiki_page_twin_shape(built: Path) -> None:
     text = (built / "out" / "agencies" / "index.md").read_text(encoding="utf-8")
     assert text.startswith("# " + json.loads((built / "plan.json").read_text("utf-8"))["pages"]["agencies"]["title_he"])
-    assert f"Web page: {BASE}agencies/" in text
-    assert "טענה ראשונה. ראו" in text and "- פריט\n" in text
+    assert f"Web page: {BASE}agencies/\n\n{AGENT['dates_line']}\n\n## רקע" in text
+    # IDS[1]: 2/2023 to 6/2024, IDS[2]: 3/2023 to 6/2024, IDS[3]: 4/2023 (claim_records(4))
+    assert "טענה ראשונה.[2/2023–6/2024] ראו" in text and "[[nowhere" not in text and "- פריט [2/2023–6/2024]\n" in text
+    assert "עמוד חסר [3/2023–6/2024]." in text  # a run of IDS[2] and IDS[3]: the span of both
+    clinics = (built / "out" / "clinics" / "index.md").read_text(encoding="utf-8")
+    assert AGENT["dates_line"] not in clinics  # a page without a tag: no line on the tags
     assert "ישן" not in text  # a stored definition is not shown
     assert "Page generated 2026-11-01." in text and "dated 2024-01-01 to 2025-01-01" in text
     assert "claims" in text.rsplit("---", 1)[1]
@@ -171,8 +175,9 @@ def test_twin_and_the_index_text_hold_the_same_words(built: Path) -> None:
 
     for page in index["pages"]:
         twin = (built / "out" / page["id"] / AGENT["twin_file"]).read_text(encoding="utf-8")
-        body = twin.split("Web page: ", 1)[1].split("\n\n", 1)[1].rsplit("\n---\n", 1)[0]
-        assert words(body) == words(page["text"]), page["id"]
+        body = twin.split("Web page: ", 1)[1].split("\n\n", 1)[1].removeprefix(f"{AGENT['dates_line']}\n\n")
+        assert words(body.rsplit("\n---\n", 1)[0]) == words(page["text"]), page["id"]  # the same tags too
+        assert "[^" not in page["text"], page["id"]  # no reference id in what agents read
 
 
 def test_llms_txt_lists_every_page_once_with_a_working_link(built: Path) -> None:
