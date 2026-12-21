@@ -128,7 +128,9 @@ describe("Wiki.load", () => {
 
   it("fails clearly when the index is missing, has another version or carries no disclaimer", async () => {
     await expect(Wiki.load(fakeAssets(null), mcpSettings, siteUrl)).rejects.toThrow(/not in the static assets \(HTTP 404\)/);
-    await expect(Wiki.load(fakeAssets({ ...index, index_version: 2 }), mcpSettings, siteUrl)).rejects.toThrow(/index_version 2/);
+    // an index of the form before the date tags (version 1, reference ids in its text) is refused
+    await expect(Wiki.load(fakeAssets({ ...index, index_version: 1 }), mcpSettings, siteUrl)).rejects.toThrow(/index_version 1/);
+    await expect(Wiki.load(fakeAssets({ ...index, index_version: 3 }), mcpSettings, siteUrl)).rejects.toThrow(/index_version 3/);
     const { disclaimer: _disclaimer, ...withoutDisclaimer } = index;
     await expect(Wiki.load(fakeAssets(withoutDisclaimer), mcpSettings, siteUrl)).rejects.toThrow(/has no disclaimer/);
   });

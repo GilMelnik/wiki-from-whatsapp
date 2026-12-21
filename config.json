@@ -775,7 +775,7 @@
   "mcp": {
     "route": "/mcp",
     "index_file": "wiki_index.json",
-    "index_version": 1,
+    "index_version": 2,
     "search_file": "wiki_search.json",
     "search_version": 1,
     "assets_origin": "https://assets.local",

@@ -66,9 +66,13 @@ describe("niqqud, finals, gershayim, Latin", () => {
     expect(ids("IVF")).toEqual(["usa"]);
   });
 
-  it("wiki-link ids, URLs and footnote ids are not indexed", () => {
+  it("wiki-link ids, URLs and date tags are not indexed", () => {
     expect(ids("parental")).toEqual(["parental-order"]); // alias, not the [[parental-order|...]] in colombia
-    expect(ids("1a2b3c4d")).toEqual([]);
+    // colombia's body holds the date tag [6/2023–2/2026]: its numbers are no words of the page
+    for (const query of ["2026", "2023", '"2/2026"']) expect(ids(query)).toEqual([]);
+    const snippet = search("נפרד").hits.find((hit) => hit.id === "colombia")?.snippet ?? "";
+    expect(snippet).toContain("**נפרד**");
+    expect(snippet).not.toMatch(/2023|2026|\[/);
   });
 });
 
