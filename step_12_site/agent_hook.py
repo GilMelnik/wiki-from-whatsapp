@@ -68,11 +68,9 @@ from mkdocs.exceptions import PluginError
 from mkdocs.structure.files import Files
 from mkdocs.structure.pages import Page
 
-try:
+if __package__ == "step_12_site":  # imported as part of the project (step 12, the tests)
     from step_12_site.agent_dates import DateTags
-except ModuleNotFoundError as missing:  # loaded by mkdocs from its path, the project no package
-    if missing.name != "step_12_site":
-        raise
+else:  # loaded by mkdocs from its path (which is then its name): the file beside this one
     from agent_dates import DateTags
 
 _FENCE = re.compile(r"(`{3,}|~{3,})")

@@ -10,8 +10,8 @@ span from the earliest month to the latest (``[5/2024–2/2026]``, ``span_tag``)
 reads the date part of a definition and makes the tag of a run; the hook finds the runs.
 
 A part of a definition is its date when the whole part (white space aside) is one month name
-of ``months`` with a four-digit year, or two of them in the form of ``date_range``; the first
-such part counts. A definition with none gives no date.
+of ``months`` with a four-digit year (not one that opens with a zero), or two of them in the
+form of ``date_range``; the first such part counts. A definition with none gives no date.
 
 The hook imports this module, so it imports nothing from this project either (standard
 library only); its settings come with the hook's (``extra.agent_markdown.dates``, written by
@@ -50,7 +50,7 @@ class DateTags:
     def _patterns(self) -> tuple[re.Pattern[str], re.Pattern[str]]:
         """One month with its year; a range of two in the form of ``date_range`` (any white
         space where it has a space)."""
-        month = rf"((?:{'|'.join(map(re.escape, self.months))})\s+\d{{4}})"
+        month = rf"((?:{'|'.join(map(re.escape, self.months))})\s+[1-9]\d{{3}})"
         between = re.escape(self.date_range).replace(_SPACE, r"\s*")
         return re.compile(month), re.compile(between.replace(re.escape("{first}"), month).replace(re.escape("{last}"), month))
 

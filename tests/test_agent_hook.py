@@ -343,6 +343,7 @@ def test_the_date_part_is_read_from_any_place_of_the_definition() -> None:
     assert dates.months_of(f"g-1 · {_span('מרץ 2023', 'יוני 2024')}") == ((2023, 3), (2024, 6))
     assert dates.months_of("g-1 · מאי 2024–יוני 2024") == ((2024, 5), (2024, 6))  # the range's spaces left out
     assert dates.months_of("g-1 · נכתב במאי 2024") == () and dates.months_of("") == ()
+    assert dates.months_of("g-1 · מאי 0999") == ()  # a year the references never write is no date
 
 
 def test_the_twin_names_the_tags_only_when_it_has_some(built: Path) -> None:
@@ -374,6 +375,21 @@ def test_the_deploy_builds_where_the_project_is_no_package(built: Path) -> None:
     for page_id in ("agencies", "clinics"):
         assert (out / page_id / AGENT["twin_file"]).read_text(encoding="utf-8") \
             == _docs(built, f"{AGENT['dir']}/{page_id}/{AGENT['twin_file']}")
+
+
+def test_the_hook_takes_the_file_beside_it_whatever_else_is_on_the_path(built: Path, tmp_path: Path) -> None:
+    """Another checkout of the project on PYTHONPATH, one without ``agent_dates`` (an older one,
+    say), does not come between the hook and the file beside it: mkdocs loads the hook from its
+    path, so it imports its sibling by the plain name."""
+    other = tmp_path / "another_checkout" / "step_12_site"
+    other.mkdir(parents=True)
+    (other / "__init__.py").write_text("", encoding="utf-8")
+    out = built / "with_another_checkout"
+    result = subprocess.run([str(Path(sys.executable).parent / "mkdocs"), "build", "--strict", "-d", str(out)],
+                            cwd=built, env={**os.environ, "PYTHONPATH": str(other.parent)},
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (out / INDEX_FILE).read_text(encoding="utf-8") == _docs(built, INDEX_FILE)
 
 
 def _imported(path: Path) -> list[str]:

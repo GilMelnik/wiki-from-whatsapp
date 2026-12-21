@@ -2,7 +2,9 @@
  * Plain text of a page body for indexing and snippets. Wiki links ([[page_id|text]],
  * [[label:id|text]]) keep their display text (or the id), markdown links keep their text,
  * month-and-year tags ([5/2024], [5/2024–2/2026]: when members reported a statement, not its
- * words) and URLs disappear, admonition headers keep their title.
+ * words), footnote references ([^g-1a2b], left only inside code) and URLs disappear, admonition
+ * headers keep their title. The tags go before the markdown links are read, so a tag right
+ * before a parenthesis is no link.
  * Not a markdown renderer: punctuation left behind is ignored by the tokenizer.
  */
 import { dateTagForms } from "./settings";
@@ -17,6 +19,7 @@ const WIKI_LINK = /\[\[(?:label:)?([\w\-./]+)(?:\|((?:[^\]\n]|\](?!\]))*))?\]\]/
 const MD_IMAGE = /!\[([^\]\n]*)\]\([^)\n]*\)/g;
 const MD_LINK = /\[([^\]\n]+)\]\([^)\n]*\)/g;
 const DATE_TAG = new RegExp(dateTagForms.map(tagPattern).join("|"), "g");
+const FOOTNOTE_REF = /\[\^[^\]\n]+\](?!:)/g;
 const FOOTNOTE_DEF = /^\[\^[^\]\n]+\]:\s*/gm;
 const ADMONITION = /^\s*(?:!!!|\?\?\?\+?)\s*\w+(?:\s+"([^"\n]*)")?\s*$/gm;
 const URL = /https?:\/\/\S+/g;
@@ -26,10 +29,11 @@ const SPACES = /[ \t]+/g;
 export function toPlainText(markdown: string): string {
   return markdown
     .replace(WIKI_LINK, (_m, id: string, text: string | undefined) => text || id)
+    .replace(DATE_TAG, " ")
     .replace(MD_IMAGE, "$1")
     .replace(MD_LINK, "$1")
     .replace(FOOTNOTE_DEF, "")
-    .replace(DATE_TAG, " ")
+    .replace(FOOTNOTE_REF, "")
     .replace(ADMONITION, (_m, title: string | undefined) => title ?? "")
     .replace(URL, "")
     .replace(MARKUP, " ")
