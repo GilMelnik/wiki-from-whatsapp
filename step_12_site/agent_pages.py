@@ -21,6 +21,13 @@ mkdocs would turn a ``.md`` file in ``docs/`` into an HTML page, so the twins ar
 ``docs/<site.agent_markdown.dir>/`` (left out of the build with ``exclude_docs``) and the mkdocs
 hook ``step_12_site/agent_hook.py`` copies that folder into the built site. ``llms.txt`` is not
 markdown for mkdocs: it sits in ``docs/`` and is copied as it is.
+
+The host (Cloudflare's static assets) serves ``text/markdown`` and ``text/plain`` without a
+character set, and a client may then read the Hebrew of a twin or of ``llms.txt`` as another
+encoding. So this module also writes the host's headers file (``host_headers``:
+``site.agent_markdown.host_headers``, Cloudflare's ``_headers``), which mkdocs copies into the
+built site as it is: per pattern, the host's own ``Content-Type`` is taken off and the full one
+set. The deploy's last step checks the live site for it (``worker/scripts/check-deploy.ts``).
 """
 
 from __future__ import annotations
@@ -38,6 +45,7 @@ AGENT_CONFIG = SITE_CONFIG["agent_markdown"]
 LLMS_CONFIG = AGENT_CONFIG["llms"]
 TWIN_FILE = AGENT_CONFIG["twin_file"]
 LLMS_FILE = AGENT_CONFIG["llms_file"]
+HOST_HEADERS = AGENT_CONFIG["host_headers"]
 MCP_ROUTE = section("mcp")["route"]
 
 
@@ -93,6 +101,14 @@ def agent_settings() -> dict[str, Any]:
 TWINS = Twins.of(agent_settings())
 
 
+def host_headers() -> str:
+    """The host's headers file (see the module docstring): one rule per pattern of
+    ``host_headers.content_types``."""
+    lines = [line for pattern, content_type in HOST_HEADERS["content_types"].items()
+             for line in (pattern, "  ! Content-Type", f"  Content-Type: {content_type}")]
+    return "\n".join(lines) + "\n"
+
+
 class AgentPages:
     """The markdown twins of one :class:`Site` other than the wiki pages', and ``llms.txt``."""
 
@@ -101,7 +117,7 @@ class AgentPages:
 
     def files(self) -> dict[str, str]:
         """``{docs-relative path: text}``: the twins of the home, about, terms, accessibility and
-        label pages under the agent folder, plus ``llms.txt``."""
+        label pages under the agent folder, plus ``llms.txt`` and the host's headers file."""
         site = self.site
         twins = {
             HOME_FILE: self._home(),
@@ -110,6 +126,7 @@ class AgentPages:
         }
         files = {twin_docs_path(docs_file): text for docs_file, text in twins.items()}
         files[LLMS_FILE] = self._llms()
+        files[HOST_HEADERS["file"]] = host_headers()
         return files
 
     # --------------------------------------------------------------------- pieces

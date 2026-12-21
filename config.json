@@ -720,6 +720,13 @@
       "updated_line": "Page generated {updated}.",
       "claims_line": "It rests on {total} claims from the group's conversations (members backing them: {supporting}, disputing them: {opposing}).",
       "claims_dates_line": "The claims are dated {first} to {last}.",
+      "host_headers": {
+        "file": "_headers",
+        "content_types": {
+          "/*.md": "text/markdown; charset=utf-8",
+          "/*.txt": "text/plain; charset=utf-8"
+        }
+      },
       "llms": {
         "summary": "A Hebrew-language wiki about surrogacy for gay parents, built from the conversations of a WhatsApp group of gay dads and dads-to-be: an AI wrote the pages from what the members wrote to each other. The pages reflect the members' personal experience and are not professional advice. Every page is also available as plain markdown (the links below).",
         "mcp_line": "MCP server (read-only, no login): {mcp_url} - search the wiki, read a page, walk the links between pages, list labels.",
