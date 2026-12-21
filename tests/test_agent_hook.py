@@ -6,14 +6,19 @@ Synthetic pages (``tests.site_fixtures``)."""
 
 from __future__ import annotations
 
+import ast
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from step_6_plan import operations
-from step_12_site.agent_hook import Twins, read_docs_page, split_page, without_orphans
+from step_12_site.agent_hook import Twins, body_text, read_docs_page, split_page, without_orphans
 from step_12_site.agent_pages import TWINS, agent_settings, twin_url
 from step_12_site.content import Site
 from step_12_site.link_check import LinkChecks
@@ -21,10 +26,11 @@ from step_12_site.run import build_site
 from tests import test_site_web_links
 from tests.claim_fixtures import claim_records, write_claim_inputs
 from tests.site_fixtures import IDS, build_html, make_page, make_site_plan, mkdocs_build, run_site
-from utils.config import section
+from utils.config import PROJECT_ROOT, section
 
 SITE = section("site")
 AGENT = SITE["agent_markdown"]
+REFERENCES = SITE["references"]
 INDEX_FILE = section("mcp")["index_file"]
 BASE = SITE["url"]
 # Every kind of content step 12 writes: wiki links with and without text, to a merged id
@@ -44,6 +50,15 @@ TEXT = (
     f"לא פורסם: בית החולים וnowhere.\n\n"
     f"### פרטים\n\n- פריט ראשון [^{IDS[3]}]\n- פריט שני\n\n1. צעד.[^{IDS[2]}]\n2. צעד שני\n\n"
     f"סוף המשפט[^{IDS[3]}] והמשך.\n"
+)
+# What agents read of it: each run of marks one tag, from the references step 12 wrote for the
+# claims of ``claim_records(4)`` (IDS[1]: 2/2023 to 6/2024, IDS[2]: 3/2023 to 6/2024, IDS[3]: 4/2023).
+DATED = (
+    "פתיח על [[clinics|כותרת clinics]] ועל [[clinics|המרפאות]], [[agencies|העלויות]] ו[[label:usa|ארה\"ב]].[2/2023–6/2024]\n\n"
+    "## רקע\n\nבאתר https://www.example.gov.il/he/some_form_2024 ובכתובת unit_b@example.org.[2/2023–6/2024]\n"
+    "לא פורסם: בית החולים וnowhere.\n\n"
+    "### פרטים\n\n- פריט ראשון [4/2023]\n- פריט שני\n\n1. צעד.[3/2023–6/2024]\n2. צעד שני\n\n"
+    "סוף המשפט[4/2023] והמשך.\n"
 )
 
 
@@ -80,15 +95,25 @@ def test_a_docs_file_turns_back_into_its_text(built: Path) -> None:
     assert page.front_matter == split_page(docs, "agencies.md")[0] and page.front_matter["title"] == "כותרת agencies"
     assert page.out_links("agencies", ["agencies", "clinics"]) == ["clinics"]  # no self, no label
     index = json.loads(_docs(built, INDEX_FILE))
-    assert index["pages"][0]["text"] == page.text and index["pages"][0]["out_links"] == ["clinics"]
+    assert index["pages"][0]["text"] == page.agent_text(TWINS.dates) == DATED
+    assert index["pages"][0]["out_links"] == ["clinics"]
 
 
-def test_the_twin_of_a_wiki_page_is_its_text_with_links_to_the_twins_and_no_marks(built: Path) -> None:
+def test_the_take_in_reads_the_marks_as_before(built: Path) -> None:
+    """The take-in of edits made in the repository reads a docs file with its marks; the date
+    tags are another reading of the same file, for the agents only."""
+    docs = _docs(built, "agencies.md")
+    assert read_docs_page(docs, TWINS.labels_dir, "agencies.md").text == TEXT
+    assert body_text(split_page(docs, "agencies.md")[1], TWINS.labels_dir) == TEXT
+
+
+def test_the_twin_of_a_wiki_page_is_its_text_with_links_to_the_twins_and_date_tags(built: Path) -> None:
     twin = _docs(built, f"{AGENT['dir']}/agencies/{AGENT['twin_file']}")
+    assert f"Web page: {BASE}agencies/\n\n{AGENT['dates_line']}\n\nפתיח על " in twin
     assert f"פתיח על [כותרת clinics]({BASE}clinics/index.md) ועל [המרפאות]({BASE}clinics/index.md), " \
-           f"[העלויות]({BASE}agencies/index.md) ו[ארה\"ב]({BASE}labels/usa/index.md).\n" in twin
-    assert "באתר https://www.example.gov.il/he/some_form_2024 ובכתובת unit_b@example.org.\n" in twin
-    assert "- פריט ראשון\n- פריט שני" in twin and "סוף המשפט והמשך." in twin
+           f"[העלויות]({BASE}agencies/index.md) ו[ארה\"ב]({BASE}labels/usa/index.md).[2/2023–6/2024]\n" in twin
+    assert "באתר https://www.example.gov.il/he/some_form_2024 ובכתובת unit_b@example.org.[2/2023–6/2024]\n" in twin
+    assert "- פריט ראשון [4/2023]\n- פריט שני" in twin and "סוף המשפט[4/2023] והמשך." in twin
     assert "[^" not in twin and "{#" not in twin
 
 
@@ -122,6 +147,7 @@ def test_an_edit_of_a_docs_file_reaches_the_agents_copies_at_the_build(built: Pa
     _edit(built, "agencies.md", f"[^{IDS[1]}]: ", "[^unused]: ")  # ... and its definition, by hand
     docs = _docs(built, "agencies.md")
     _edit(built, "agencies.md", next(line for line in docs.splitlines() if line.startswith(f"[^{IDS[2]}]: ")) + "\n", "")
+    _edit(built, "agencies.md", " · אפריל 2023 · ", " · מאי 2025 · ")  # IDS[3]'s month, by hand
     result = mkdocs_build(built / "mkdocs.yml", built / "out")
     assert result.returncode == 0, result.stderr
     # the docs folder is as step 12 wrote it: the build made the copies in the site only
@@ -130,9 +156,11 @@ def test_an_edit_of_a_docs_file_reaches_the_agents_copies_at_the_build(built: Pa
     assert "פתיח קצר על [כותרת clinics]" in twin and "- פריט ראשון\n" in twin
     text = index["pages"][0]["text"]
     assert text.startswith("פתיח קצר על [[clinics|כותרת clinics]]")
-    # IDS[1]'s first mark lost its definition, IDS[2]'s marks too: both dropped; IDS[3] stays
-    assert f"[^{IDS[1]}]" not in text and f"[^{IDS[2]}]" not in text and text.count(f"[^{IDS[3]}]") == 1
-    assert "unit_b@example.org.\n" in text and "1. צעד.\n" in text
+    # IDS[1]'s first mark lost its definition, IDS[2]'s marks too: both dropped; IDS[3]'s stays,
+    # its tag the month its definition now says
+    assert "[^" not in text and text.count("[5/2025]") == 1 and "[4/2023]" not in text
+    assert "סוף המשפט[5/2025] והמשך." in text and "סוף המשפט[5/2025] והמשך." in twin
+    assert "ארה\"ב]].\n" in text and "unit_b@example.org.\n" in text and "1. צעד.\n" in text
     assert index["pages"][1] == json.loads(index_before)["pages"][1]  # clinics as it was
     html = _out(built, "agencies/index.html")
     assert "[^" not in html and "unused" not in html
@@ -150,14 +178,22 @@ def test_a_new_heading_with_its_own_anchor_builds(built: Path) -> None:
 # The twin's body as step 12 made it before the twins were made from the docs files: the
 # stored body with its links resolved to the twins and the claims' marks taken out.
 _OLD_MARKS = re.compile(r"[ \t]*(?:\[\^g-[0-9a-f]+\](?!:))+")
+_TAGS = re.compile(r"[ \t]*\[\d{1,2}/\d{4}(?:–\d{1,2}/\d{4})?\]")
+
+
+def _drop(match: re.Match[str]) -> str:
+    following = match.string[match.end():match.end() + 1]
+    return "" if not following or following in " \t\n.,;:!?)]" else " "
 
 
 def _old_twin_body(site: Site, page_id: str) -> str:
-    def drop(match: re.Match[str]) -> str:
-        following = match.string[match.end():match.end() + 1]
-        return "" if not following or following in " \t\n.,;:!?)]" else " "
+    return _OLD_MARKS.sub(_drop, site.resolve_links(page_id, twin_url, report=False)).strip()
 
-    return _OLD_MARKS.sub(drop, site.resolve_links(page_id, twin_url, report=False)).strip()
+
+def _untagged_body(twin: str) -> str:
+    """The body of a wiki page's twin without its date tags (and the header's line on them)."""
+    body = twin.split("\n\n", 3)[3].removeprefix(f"{AGENT['dates_line']}\n\n").rsplit("\n\n---\n", 1)[0]
+    return _TAGS.sub(_drop, body)
 
 
 @pytest.mark.parametrize("body", [
@@ -178,7 +214,8 @@ def test_the_twins_are_the_ones_step_12_made_before(tmp_path: Path, body: str) -
                       links=lambda found: LinkChecks(tmp_path / "web_links.json", {}))[0]
     for page_id in ("agencies", "clinics"):
         twin = _docs(tmp_path, f"{AGENT['dir']}/{page_id}/{AGENT['twin_file']}")
-        assert twin.split("\n\n", 3)[3].rsplit("\n\n---\n", 1)[0] == _old_twin_body(site, page_id), page_id
+        assert _untagged_body(twin) == _old_twin_body(site, page_id), page_id
+        assert (AGENT["dates_line"] in twin) == (page_id == "agencies") == bool(_TAGS.search(twin)), page_id
 
 
 # ------------------------------------------------------------------ review round (2026-12-19)
@@ -251,8 +288,108 @@ def test_a_link_whose_text_holds_inline_code_is_a_link(tmp_path: Path) -> None:
                       decisions_path=tmp_path / "none.json", numbers_files=None,
                       links=lambda found: LinkChecks(tmp_path / "web_links.json", {}))[0]
     twin = _docs(tmp_path, f"{AGENT['dir']}/agencies/{AGENT['twin_file']}")
-    assert twin.split("\n\n", 3)[3].rsplit("\n\n---\n", 1)[0] == _old_twin_body(site, "agencies")
+    assert _untagged_body(twin) == _old_twin_body(site, "agencies")
     assert f"[עם `קוד` בטקסט]({BASE}clinics/index.md)" in twin
     entry = json.loads(_docs(tmp_path, INDEX_FILE))["pages"][0]
-    assert entry["text"] == f"ראו [[clinics|עם `קוד` בטקסט]] וגם `[x](clinics.md)`.[^{IDS[1]}]\n"
+    assert entry["text"] == "ראו [[clinics|עם `קוד` בטקסט]] וגם `[x](clinics.md)`.[2/2023–6/2024]\n"
     assert entry["out_links"] == ["clinics"]
+
+
+# ------------------------------------------------------------------ date tags (task 130)
+
+def _reference(mark: str, when: str | None) -> str:
+    """A definition line as step 12 writes it (``references.reference_text``), ``when`` its date."""
+    parts = [mark, *([when] if when else []), "3 משתתפים בשיחה"]
+    return f"[^{mark}]: {REFERENCES['start_mark']}{REFERENCES['separator'].join(parts)}"
+
+
+def _span(first: str, last: str) -> str:
+    return REFERENCES["date_range"].format(first=first, last=last)
+
+
+def _agent_text(body: str, references: dict[str, str | None]) -> str:
+    """What agents read of a docs file with ``body`` and a definition line per ``references``."""
+    definitions = "\n".join(_reference(mark, when) for mark, when in references.items())
+    page = read_docs_page(f"---\ntitle: א\n---\n\n{body}\n{definitions}\n", TWINS.labels_dir, "page.md")
+    return page.agent_text(TWINS.dates)
+
+
+MAY = {"a": "מאי 2024"}
+
+
+@pytest.mark.parametrize(("body", "references", "text"), [
+    ("א.[^a]\n", MAY, "א.[5/2024]\n"),  # a run of one mark
+    ("א.[^a][^b] ב.\n", {**MAY, "b": "מאי 2024"}, "א.[5/2024] ב.\n"),  # several marks, one month
+    ("א.[^a][^b]\n", {**MAY, "b": "פברואר 2026"}, "א.[5/2024–2/2026]\n"),  # several months
+    ("א.[^a]\n", {"a": _span("מאי 2024", "פברואר 2026")}, "א.[5/2024–2/2026]\n"),  # a reference that is a range
+    ("א.[^b][^a]\n", {"a": _span("מאי 2024", "יוני 2024"), "b": "ינואר 2023"}, "א.[1/2023–6/2024]\n"),
+    ("א.[^a] ב.[^z]\n", MAY, "א.[5/2024] ב.\n"),  # a mark without a definition goes, as before
+    ("א.[^a] ב.[^b] ג [^b] ד.\n", {**MAY, "b": None}, "א.[5/2024] ב. ג ד.\n"),  # a definition without a date
+    ("א.[^b][^a]\n", {**MAY, "b": None}, "א.[5/2024]\n"),
+    ("א.[^a] ב.[^b]\n", {"a": "מאי–יוני 2024", "b": "May 2024"}, "א. ב.\n"),  # dates the hook cannot read
+    ("א [^a] ב\n", MAY, "א [5/2024] ב\n"),  # the space before the run stays
+    ("- פריט [^a]\n- שני\n", MAY, "- פריט [5/2024]\n- שני\n"),  # a list item
+    ("א.[^a] ב.[^b]\n", {**MAY, "b": "פברואר 2026"}, "א.[5/2024] ב.[2/2026]\n"),  # two runs in one paragraph
+    ("קוד `[^a]` וגם.[^a]\n\n```\n[^a]\n```\n", MAY, "קוד `[^a]` וגם.[5/2024]\n\n```\n[^a]\n```\n"),  # code
+])
+def test_each_run_of_marks_becomes_one_date_tag(body: str, references: dict[str, str | None], text: str) -> None:
+    assert _agent_text(body, references) == text
+
+
+def test_the_date_part_is_read_from_any_place_of_the_definition() -> None:
+    dates = TWINS.dates
+    assert dates.months_of(f"{REFERENCES['start_mark']}g-1 · מאי 2024 · 3 משתתפים בשיחה") == ((2024, 5),)
+    assert dates.months_of("g-1 · 3 משתתפים בשיחה · הערה · דצמבר 2025") == ((2025, 12),)
+    assert dates.months_of(f"g-1 · {_span('מרץ 2023', 'יוני 2024')}") == ((2023, 3), (2024, 6))
+    assert dates.months_of("g-1 · מאי 2024–יוני 2024") == ((2024, 5), (2024, 6))  # the range's spaces left out
+    assert dates.months_of("g-1 · נכתב במאי 2024") == () and dates.months_of("") == ()
+
+
+def test_the_twin_names_the_tags_only_when_it_has_some(built: Path) -> None:
+    for page_id in ("agencies", "clinics"):  # both cite claims
+        twin = _docs(built, f"{AGENT['dir']}/{page_id}/{AGENT['twin_file']}")
+        assert twin.split("\n\n")[3] == AGENT["dates_line"], page_id
+    _edit(built, "clinics.md", f"המרפאות.[^{IDS[2]}]", "המרפאות.")
+    result = mkdocs_build(built / "mkdocs.yml", built / "out")
+    assert result.returncode == 0, result.stderr
+    twin = _out(built, f"clinics/{AGENT['twin_file']}")
+    assert AGENT["dates_line"] not in twin and twin.split("\n\n")[3] == "טקסט על המרפאות."
+    assert json.loads(_out(built, INDEX_FILE))["pages"][1]["text"] == "טקסט על המרפאות.\n"
+
+
+def test_the_deploy_builds_where_the_project_is_no_package(built: Path) -> None:
+    """As ``.github/workflows/deploy.yml`` builds: the ``mkdocs`` command (not ``python -m``),
+    no PYTHONPATH, from a folder where ``step_12_site`` cannot be imported: the hook takes its
+    sibling ``agent_dates`` from its own folder and makes the files step 12 wrote."""
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    probe = subprocess.run([sys.executable, "-c", "import step_12_site.agent_dates"], cwd=built, env=env,
+                           capture_output=True, text=True, check=False)
+    assert probe.returncode != 0 and "No module named 'step_12_site'" in probe.stderr, probe.stderr
+    out = built / "deployed"
+    result = subprocess.run([str(Path(sys.executable).parent / "mkdocs"), "build", "--strict", "-d", str(out)],
+                            cwd=built, env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (out / INDEX_FILE).read_text(encoding="utf-8") == _docs(built, INDEX_FILE)
+    assert json.loads(_docs(built, INDEX_FILE))["pages"][0]["text"] == DATED
+    for page_id in ("agencies", "clinics"):
+        assert (out / page_id / AGENT["twin_file"]).read_text(encoding="utf-8") \
+            == _docs(built, f"{AGENT['dir']}/{page_id}/{AGENT['twin_file']}")
+
+
+def _imported(path: Path) -> list[str]:
+    nodes = list(ast.walk(ast.parse(path.read_text(encoding="utf-8"))))
+    return ([alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names]
+            + [node.module for node in nodes if isinstance(node, ast.ImportFrom) and node.module])
+
+
+def test_the_hook_imports_only_what_the_deploy_has() -> None:
+    """The deploy installs mkdocs-material only (yaml comes with mkdocs) and rebuilds when a file
+    the build reads changes: the hook's own sibling is one of the workflow's ``paths``."""
+    installed = {*sys.stdlib_module_names, "yaml", "mkdocs"}
+    folder = PROJECT_ROOT / "step_12_site"
+    own = {name: [module for module in _imported(folder / name) if module.split(".")[0] not in installed]
+           for name in ("agent_hook.py", "agent_dates.py")}
+    assert own == {"agent_hook.py": ["step_12_site.agent_dates", "agent_dates"], "agent_dates.py": []}
+    workflow = yaml.safe_load((PROJECT_ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))
+    paths = workflow[True]["push"]["paths"]  # YAML 1.1 reads the key ``on`` as true
+    assert {"step_12_site/agent_hook.py", "step_12_site/agent_dates.py"} <= set(paths)

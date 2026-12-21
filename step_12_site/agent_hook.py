@@ -32,20 +32,23 @@ off, the ``{#anchor}`` of each heading taken off, the footnote definitions (the 
 taken off and the orphan marks dropped, an address link (``[text](<target>){dir=ltr}``, step
 12's ``web_links``) back to the address as written, an internal link (``[text](page.md)``,
 ``[text](<labels_dir>/label.md)``) back to a wiki link (``[[page|text]]``,
-``[[label:label|text]]``), the marks kept. That is the index's ``text`` (a link always in the
-form ``[[target|text]]`` with the published target; a link step 12 found to nothing published
-is its plain text there); ``out_links`` are its page links' targets that are published, first
-appearance first, not the page itself. The twin's body is the same text with the links to the
-twins (absolute) and the marks taken out (``strip_marks``). Where definitions are taken out,
-the text around them keeps one empty line between its paragraphs. Nothing inside fenced or
-inline code is read as a link or a mark. A file is read as mkdocs reads it (a byte order mark is
-no content), and a file without front matter, or whose front matter does not parse, stops the
-build with an error naming it.
+``[[label:label|text]]``), the marks kept (``DocsPage.text``, what the take-in reads). Agents
+read it with each run of marks one month-and-year tag read from the file's definitions
+(``DocsPage.agent_text``, ``agent_dates``; a run without a readable date goes as in
+``strip_marks``): the index's ``text`` (a link always ``[[target|text]]`` with the published
+target; a link step 12 found to nothing published is its plain text); ``out_links`` are its
+page links' targets that are published, first appearance first, not the page itself. The
+twin's body is that text with the links to the twins (absolute), its header naming the tags
+when it has any. Where definitions are taken out, the text around them keeps one empty line
+between its paragraphs. Nothing inside fenced or inline code is read as a link or a mark. A
+file is read as mkdocs reads it (a byte order mark is no content), and a file without front
+matter, or whose front matter does not parse, stops the build with an error naming it.
 
 Loaded by mkdocs from its path (``hooks:`` in mkdocs.yml), so it imports nothing from this
-project (standard library, ``yaml`` and mkdocs only); its settings come from
-``extra.agent_markdown`` (written by step 12 from config.json, ``agent_pages.agent_settings``),
-the site's disclaimer line from the index itself.
+project (standard library, ``yaml`` and mkdocs only) but its sibling ``agent_dates``, by the
+plain name mkdocs makes importable (it puts this file's folder on ``sys.path`` while loading
+it; the deploy builds from the repository's root, where the project is no package). Settings:
+``extra.agent_markdown`` (step 12's, ``agent_pages.agent_settings``); the disclaimer: the index.
 """
 
 from __future__ import annotations
@@ -54,7 +57,7 @@ import json
 import re
 import shutil
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
@@ -64,6 +67,13 @@ from mkdocs.config.defaults import MkDocsConfig
 from mkdocs.exceptions import PluginError
 from mkdocs.structure.files import Files
 from mkdocs.structure.pages import Page
+
+try:
+    from step_12_site.agent_dates import DateTags
+except ModuleNotFoundError as missing:  # loaded by mkdocs from its path, the project no package
+    if missing.name != "step_12_site":
+        raise
+    from agent_dates import DateTags
 
 _FENCE = re.compile(r"(`{3,}|~{3,})")
 _FRONT_MATTER_END = re.compile(r"^---[ \t]*$", re.MULTILINE)
@@ -95,15 +105,18 @@ class Twins:
     site_url: str
     labels_dir: str
     page_line: str
+    dates_line: str
     updated_line: str
     claims_line: str
     claims_dates_line: str
     home_file: str
     own_files: Sequence[str]
+    dates: DateTags
 
     @classmethod
     def of(cls, settings: Mapping[str, Any]) -> Twins:
-        return cls(**{field.name: settings[field.name] for field in fields(cls)})
+        values = {each.name: settings[each.name] for each in fields(cls)}
+        return cls(**{**values, "dates": DateTags.of(values["dates"])})
 
     def page_url(self, docs_file: str) -> str:
         """The address of the HTML page built from a docs file other than the home page."""
@@ -231,11 +244,13 @@ def _unlinked(line: str) -> str:
 @dataclass(frozen=True)
 class DocsPage:
     """A wiki page's docs file turned back into its text (see the module docstring); ``body``:
-    that text with its internal links as markdown links to the docs files."""
+    that text with its internal links as markdown links to the docs files; ``references``: the
+    text of each definition line the file holds, by its mark."""
 
     front_matter: dict[str, Any]
     body: str
     labels_dir: str
+    references: Mapping[str, str] = field(default_factory=dict)
 
     def _target(self, href: str) -> tuple[str, str]:
         """``(kind, id)`` of an internal link's docs file (without ``.md``)."""
@@ -252,14 +267,40 @@ class DocsPage:
 
     @property
     def text(self) -> str:
-        """The page's text: wiki links, the marks kept (the index's ``text``)."""
+        """The page's text: wiki links, the marks kept (what the take-in reads)."""
         return self._links(lambda kind, target, text: f"[[{'label:' if kind == LABEL else ''}{target}|{text}]]")
 
+    def _dated(self, text: str, dates: DateTags) -> tuple[str, bool]:
+        """``text`` (this page's, its links in any form) with each run of marks outside code
+        its date tag, or taken out when none of its marks has a readable date; and whether it
+        got a tag."""
+        months = {mark: dates.months_of(reference) for mark, reference in self.references.items()}
+        tagged = []
+
+        def run(match: re.Match[str]) -> str:
+            marks = match.group(0).lstrip(" \t")
+            tag = dates.run_tag(month for mark in _MARK.findall(marks) for month in months.get(mark, ()))
+            tagged.append(tag is not None)
+            return _dropped(match) if tag is None else match.group(0).removesuffix(marks) + tag
+
+        return "\n".join(line if code else _outside_code_sub(_MARKS, run, line) for line, code in _lines(text)), any(tagged)
+
+    def agent_text(self, dates: DateTags) -> str:
+        """The page's text as agents read it (the index's ``text``): wiki links, date tags."""
+        return self._dated(self.text, dates)[0]
+
+    def _twin_links(self, twins: Twins) -> str:
+        return self._links(lambda kind, target, text: f"[{text}]({urljoin(twins.site_url, twins.twin_path(twins.link_file(kind, target)))})")
+
     def twin_body(self, twins: Twins) -> str:
-        """The text of the page's twin: links to the twins, no marks."""
-        return strip_marks(self._links(
-            lambda kind, target, text: f"[{text}]({urljoin(twins.site_url, twins.twin_path(twins.link_file(kind, target)))})"
-        )).strip()
+        """The text of the twin of an own page: links to the twins, no marks."""
+        return strip_marks(self._twin_links(twins)).strip()
+
+    def dated_twin_body(self, twins: Twins) -> tuple[str, bool]:
+        """The text of a wiki page's twin: links to the twins, date tags, no marks (one in code
+        taken out, as before the tags); and whether it has a tag."""
+        body, tagged = self._dated(self._twin_links(twins), twins.dates)
+        return strip_marks(body).strip(), tagged
 
     def out_links(self, page_id: str, published: Collection[str]) -> list[str]:
         """The published pages the text links to, first appearance first, not ``page_id``."""
@@ -273,7 +314,9 @@ def read_docs_page(text: str, labels_dir: str, name: str) -> DocsPage:
     """The wiki page's docs file ``name`` (``text``) turned back into its text (see the module
     docstring)."""
     front_matter, body = split_page(text, name)
-    return DocsPage(front_matter, _cleaned(body), labels_dir)
+    references = {match.group(1): line[match.end():].strip()
+                  for line, code in _lines(body) if not code and (match := _DEFINITION.match(line))}
+    return DocsPage(front_matter, _cleaned(body), labels_dir, references)
 
 
 def body_text(body: str, labels_dir: str) -> str:
@@ -372,8 +415,9 @@ def own_copies(docs_files: Mapping[str, str], home_twin: str | None, disclaimer:
 
 
 def twin_text(page: DocsPage, docs_file: str, disclaimer: str, twins: Twins) -> str:
-    """The twin of the wiki page of ``docs_file``: its header, its text, then when it was
-    generated and how many claims it rests on (counts and dates, no text)."""
+    """The twin of the wiki page of ``docs_file``: its header (with the line on the date tags
+    when its text has any), its text, then when it was generated and how many claims it rests
+    on (counts and dates, no text)."""
     front_matter = page.front_matter
     claims = front_matter["claims"]
     about = [twins.updated_line.format(updated=str(front_matter["generated"]["at"])[:10]),
@@ -381,7 +425,9 @@ def twin_text(page: DocsPage, docs_file: str, disclaimer: str, twins: Twins) -> 
     if claims["first_claim_at"] and claims["last_claim_at"]:
         about.append(twins.claims_dates_line.format(first=claims["first_claim_at"], last=claims["last_claim_at"]))
     header = twins.header(front_matter["title"], twins.page_url(docs_file), disclaimer)
-    return "\n".join([*header, page.twin_body(twins), "", "---", "", " ".join(about), ""])
+    body, tagged = page.dated_twin_body(twins)
+    dates = [twins.dates_line, ""] if tagged else []
+    return "\n".join([*header, *dates, body, "", "---", "", " ".join(about), ""])
 
 
 def index_json(index: Mapping[str, Any]) -> str:
@@ -399,7 +445,7 @@ def agent_copies(index: Mapping[str, Any], docs_files: Mapping[str, str], twins:
     for entry in index["pages"]:
         docs_file = f"{entry['id']}.md"
         page = read_docs_page(docs_files[entry["id"]], twins.labels_dir, docs_file)
-        entries.append({**entry, "out_links": page.out_links(entry["id"], published), "text": page.text})
+        entries.append({**entry, "out_links": page.out_links(entry["id"], published), "text": page.agent_text(twins.dates)})
         made[twins.twin_path(docs_file)] = twin_text(page, docs_file, index["disclaimer"], twins)
     return {**index, "pages": entries}, made
 
