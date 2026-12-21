@@ -184,7 +184,9 @@ def test_the_site_built_from_theirs_and_step_12_after_the_edit_is_taken_in_agree
         twin = (repo.root / "docs" / "_agent" / page_id / "index.md").read_text(encoding="utf-8")
         hook_twin = (repo.root.parent / "out" / page_id / "index.md").read_text(encoding="utf-8")
         assert _twin_body(hook_twin) == _twin_body(twin), page_id
-    assert f"[^{IDS[9]}]" not in index["pages"][1]["text"] and f"[^{IDS[1]}]" in index["pages"][1]["text"]
+    # the index's text holds date tags, no mark: IDS[9]'s (10/2023) went with its definition, IDS[1]'s stays
+    costs = index["pages"][1]["text"]
+    assert "[^" not in costs and "[10/2023]" not in costs and "פתיח על עלויות.[2/2023–6/2024]\n" in costs
 
 
 def test_a_new_anchor_for_a_heading_retires_the_old_and_one_that_is_no_anchor_is_refused(repo: Repository) -> None:
