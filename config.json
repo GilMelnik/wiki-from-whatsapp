@@ -679,6 +679,7 @@
           "approved_destinations": {
             "https://internationalfertilityinsurance.com": "goifi.com"
           },
+          "approved_addresses": ["https://baby-koala.com"],
           "title_scan_chars": 50000,
           "title_max_chars": 120,
           "browsers": ["google-chrome", "chromium", "chromium-browser"],

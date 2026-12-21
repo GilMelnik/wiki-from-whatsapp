@@ -9,7 +9,8 @@ of the latest one), then writes:
 
 - ``docs/<page_id>.md``: each planned page that has a written page, OKF front matter (hidden by
   mkdocs) + body with its wiki links resolved, the e-mail addresses and the web addresses it
-  names made links (``web_links``; a web address only once the link check has opened it) and
+  names made links (``web_links``; a web address only once the link check has opened it, or
+  on the owner's approval of it: ``link_check``) and
   its references (short id, when, how many people took part) rendered as footnotes from the
   claim records;
 - ``docs/<labels_dir>/<label_id>.md``: one page per label that a published page carries, and

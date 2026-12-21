@@ -138,6 +138,22 @@ def test_an_address_that_leads_to_another_site_is_a_link_only_while_that_site_is
     assert [(problem["target"], problem["verdict"]) for problem in links.problems()] == [("https://old-name.com", ELSEWHERE)]
 
 
+def test_an_address_the_owner_approved_is_a_link_while_this_computer_cannot_open_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    web = Web({"https://refuses.org": REFUSED, "https://www.refuses.org": REFUSED})
+    links = LinkChecks(tmp_path / LINKS_FILE, _found(a="אתרים: refuses.org וגם gone.com."))
+    links.check(web.plain, None, LOGGER)
+    assert links.opens == {} and len(links.problems()) == 2
+    monkeypatch.setitem(CHECK_CONFIG, "approved_addresses", ["https://refuses.org", "https://gone.com"])
+    assert links.opens == {"https://refuses.org": "https://refuses.org", "https://gone.com": "https://gone.com"}
+    assert links.problems() == []
+    # once it opens here it goes by where it leads: a name someone else took over is no link
+    web.answers["https://gone.com"] = _opens("https://gone.com", final="https://taken-over.net/")
+    links.check(web.plain, None, LOGGER, everything=True)
+    assert links.opens == {"https://refuses.org": "https://refuses.org"}
+    assert [(problem["target"], problem["verdict"]) for problem in links.problems()] == [("https://gone.com", ELSEWHERE)]
+
+
 def test_a_record_is_opened_again_only_after_recheck_days(tmp_path: Path) -> None:
     path = tmp_path / LINKS_FILE
     web = Web({"https://example.com": _opens("https://example.com/")})

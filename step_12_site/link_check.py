@@ -29,8 +29,13 @@ The verdicts:
 - ``unverified``: the site refused the plain request (``refused_statuses``) and no browser was
   there to ask again.
 
-``problems`` lists every address that is not ``ok`` (an approved ``elsewhere`` is left out):
-the build warns about each. A record is opened again after ``recheck_days``; a build with
+Some sites answer a person and refuse this computer. An address the owner opened themselves
+and approved (``approved_addresses``: the target as written) becomes a link while this
+computer cannot open it (``broken`` or ``unverified``); once it opens here, it goes by where
+it leads, like any other address.
+
+``problems`` lists every address that is not ``ok`` (an approved ``elsewhere`` and an approved
+address are left out): the build warns about each. A record is opened again after ``recheck_days``; a build with
 nothing due opens nothing. The settings are ``site.web_links.check`` of config.json; the
 request names no project and no person.
 """
@@ -132,7 +137,9 @@ def _linked(target: str, record: Mapping[str, Any]) -> bool:
     if record["verdict"] == ELSEWHERE:
         site = _site(record["final"])
         return site in CHECK_CONFIG["trusted_sites"] or CHECK_CONFIG["approved_destinations"].get(target) == site
-    return record["verdict"] in (OK, MOVED)
+    if record["verdict"] in (BROKEN, UNVERIFIED):
+        return target in CHECK_CONFIG["approved_addresses"]
+    return True
 
 
 def _load(path: Path) -> dict[str, dict[str, Any]]:
@@ -218,14 +225,17 @@ class LinkChecks:
     @property
     def opens(self) -> dict[str, str]:
         """``{target of an address as written: the target that opens}`` for the addresses that
-        become links (``step_12_site.web_links.with_web_links``)."""
-        return {target: record["opens"] for target, record in self.records.items() if _linked(target, record)}
+        become links (``step_12_site.web_links.with_web_links``); an approved address that
+        did not open here is linked as it is written."""
+        return {target: record["opens"] or target for target, record in self.records.items()
+                if _linked(target, record)}
 
     def problems(self) -> list[dict[str, Any]]:
         """The records of this build's addresses that need the owner's look, each with its
-        ``target``: every verdict but ``ok``, an approved ``elsewhere`` left out."""
+        ``target``: every verdict but ``ok``, what is a link by the owner's approval left out
+        (an approved ``elsewhere``, an approved address that did not open here)."""
         return [{"target": target, **record} for target, record in self.records.items()
-                if record["verdict"] != OK and not (record["verdict"] == ELSEWHERE and _linked(target, record))]
+                if record["verdict"] != OK and not (record["verdict"] != MOVED and _linked(target, record))]
 
     def unchecked(self) -> list[str]:
         """This build's targets that were never opened (they stay plain text)."""
