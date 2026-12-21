@@ -13,10 +13,12 @@ text. How it works, in plain words:
   fingerprints of the sentences of each page as it was sent, and the sentences an accepted
   refined section wrote count as read (``read``), as do the sentences the owner typed in the
   review site's Editor (the page's saves in the fixes file, task 127b: the owner's text is
-  final); a sentence whose marks alone a save changed keeps the state it had. A page whose fixes wait for the owner (step 8
-  or 9) is not sent, nor one step 8 or step 9 has work on (it is not kept as it is): both are
-  logged and counted. ``--only PAGE [PAGE…]`` sends exactly those pages when they have text,
-  due or not.
+  final); a sentence whose marks alone a save changed keeps the state it had, and so does a
+  sentence an accepted language edit of step 11 reworded (``carried``: a proofread sentence is
+  the same sentence, so proofreading never makes a page due here). A page whose fixes wait for
+  the owner (step 8 or 9) is not sent, nor one step 8 or step 9 has work on (it is not kept as
+  it is): both are logged and counted. ``--only PAGE [PAGE…]`` sends exactly those pages when
+  they have text, due or not.
 - ONE REQUEST PER DUE PAGE (``step_10_refine.refiner``: the article alone, and the answer a list
   of tightening edits), all in ONE batch by default (half price; ``--sync``: one call per
   page), stage ``refine`` (``claude-opus-5-5`` at high effort).
@@ -64,7 +66,9 @@ from page_engine.fixes.fix import PageParts, base_page
 from page_engine.fixes.fixes_file import (
     ACCEPTED,
     EDITOR,
+    MADE,
     REFINE,
+    language_edits,
     proposed,
     proposed_language,
     read_fixes,
@@ -142,16 +146,35 @@ def made(fixes: Mapping[str, Any], page_id: str, known: Mapping[str, Any]) -> se
     return found
 
 
+def carried(fixes: Mapping[str, Any], page_id: str) -> list[tuple[frozenset[str], frozenset[str]]]:
+    """What changed sentences of the page without writing new text, each as (the sentences
+    before, the sentences after), by fingerprint: an owner's save that only took a mark out of
+    a sentence or put one back in (the save's ``marked``), and an accepted language edit of
+    step 11 (the sentences it stood in when step 11 read the page, and those its accept made:
+    ``fixes_file.MADE``)."""
+    pairs = [(frozenset((was,)), frozenset((now,)))
+             for save in side_proposals(fixes, page_id, EDITOR) if save["status"] == ACCEPTED
+             for was, now in save["marked"]]
+    return pairs + [(frozenset(edit.get("sentences") or ()), frozenset(edit.get(MADE) or ()))
+                    for edit in language_edits(fixes, page_id) if edit["status"] == ACCEPTED]
+
+
 def read(fixes: Mapping[str, Any], page_id: str, known: Mapping[str, Any]) -> frozenset[str]:
     """The sentences of the page that have been through tightening: those step 10 read when it
     last sent the page, and those its accepted refined sections and the owner's saves wrote
-    (``made``; ``known``: the page's entry of the record); a sentence a save only took a mark
-    out of or put one back in (the save's ``marked``: its fingerprints before and after) keeps
-    the state it had."""
+    (``made``; ``known``: the page's entry of the record); a sentence that changed without
+    new text (``carried``: a mark a save took out or put back, a language edit of step 11)
+    keeps the state it had: it counts when every sentence it was made from counts, whatever
+    the order the changes were made in."""
     found = set(known["read"]) | made(fixes, page_id, known)
-    for save in side_proposals(fixes, page_id, EDITOR):
-        if save["status"] == ACCEPTED:
-            found |= {now for was, now in save["marked"] if was in found}
+    pairs = carried(fixes, page_id)
+    grew = True
+    while grew:
+        grew = False
+        for was, now in pairs:
+            if was and was <= found and not now <= found:
+                found |= now
+                grew = True
     return frozenset(found)
 
 
