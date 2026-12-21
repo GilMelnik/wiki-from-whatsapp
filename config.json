@@ -720,6 +720,10 @@
       "updated_line": "Page generated {updated}.",
       "claims_line": "It rests on {total} claims from the group's conversations (members backing them: {supporting}, disputing them: {opposing}).",
       "claims_dates_line": "The claims are dated {first} to {last}.",
+      "robots": {
+        "file": "robots.txt",
+        "text": "User-agent: *\nAllow: /\n\nSitemap: {site_url}sitemap.xml\n"
+      },
       "host_headers": {
         "file": "_headers",
         "content_types": {

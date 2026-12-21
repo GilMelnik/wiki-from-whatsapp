@@ -28,6 +28,10 @@ encoding. So this module also writes the host's headers file (``host_headers``:
 ``site.agent_markdown.host_headers``, Cloudflare's ``_headers``), which mkdocs copies into the
 built site as it is: per pattern, the host's own ``Content-Type`` is taken off and the full one
 set. The deploy's last step checks the live site for it (``worker/scripts/check-deploy.ts``).
+
+And it writes the site's own ``robots.txt`` (``robots_file``: ``site.agent_markdown.robots``):
+every crawler may read everything, and the sitemap mkdocs builds is named, so a search engine
+finds all the pages (the host adds its own comment above the file's lines).
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ LLMS_CONFIG = AGENT_CONFIG["llms"]
 TWIN_FILE = AGENT_CONFIG["twin_file"]
 LLMS_FILE = AGENT_CONFIG["llms_file"]
 HOST_HEADERS = AGENT_CONFIG["host_headers"]
+ROBOTS = AGENT_CONFIG["robots"]
 MCP_ROUTE = section("mcp")["route"]
 
 
@@ -109,6 +114,11 @@ def host_headers() -> str:
     return "\n".join(lines) + "\n"
 
 
+def robots_file() -> str:
+    """The site's own ``robots.txt`` (see the module docstring)."""
+    return ROBOTS["text"].format(site_url=SITE_CONFIG["url"])
+
+
 class AgentPages:
     """The markdown twins of one :class:`Site` other than the wiki pages', and ``llms.txt``."""
 
@@ -117,7 +127,8 @@ class AgentPages:
 
     def files(self) -> dict[str, str]:
         """``{docs-relative path: text}``: the twins of the home, about, terms, accessibility and
-        label pages under the agent folder, plus ``llms.txt`` and the host's headers file."""
+        label pages under the agent folder, plus ``llms.txt``, ``robots.txt`` and the host's
+        headers file."""
         site = self.site
         twins = {
             HOME_FILE: self._home(),
@@ -127,6 +138,7 @@ class AgentPages:
         files = {twin_docs_path(docs_file): text for docs_file, text in twins.items()}
         files[LLMS_FILE] = self._llms()
         files[HOST_HEADERS["file"]] = host_headers()
+        files[ROBOTS["file"]] = robots_file()
         return files
 
     # --------------------------------------------------------------------- pieces

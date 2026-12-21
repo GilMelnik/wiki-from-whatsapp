@@ -190,6 +190,12 @@ def test_the_hosts_headers_file_gives_the_text_files_their_character_set(built: 
                     "/*.txt\n  ! Content-Type\n  Content-Type: text/plain; charset=utf-8\n")
 
 
+def test_robots_txt_lets_every_crawler_in_and_names_the_sitemap_the_build_made(built: Path) -> None:
+    text = (built / "out" / AGENT["robots"]["file"]).read_text(encoding="utf-8")
+    assert text == f"User-agent: *\nAllow: /\n\nSitemap: {BASE}sitemap.xml\n"
+    assert (built / "out" / "sitemap.xml").is_file()
+
+
 def test_llms_txt_lists_every_page_once_with_a_working_link(built: Path) -> None:
     text = (built / "out" / AGENT["llms_file"]).read_text(encoding="utf-8")
     lines = text.splitlines()
