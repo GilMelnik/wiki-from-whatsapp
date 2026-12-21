@@ -248,7 +248,7 @@ def test_merged_ids_get_redirect_stubs_and_links_follow_them(tmp_path: Path) -> 
     plan = operations.merge(plan, "usa", ["georgia"]).plan
     pages = {
         "agencies": make_page(plan, "agencies", "ראו [[costs]] ו-[[label:georgia]].", labels=("georgia",)),
-        "clinics": make_page(plan, "clinics", "טקסט.", related=("costs",)),
+        "clinics": make_page(plan, "clinics", "טקסט.", labels=("usa",), related=("costs",)),
     }
     result = run_site(tmp_path, plan, pages)
     docs = tmp_path / "docs"
@@ -328,10 +328,32 @@ def test_refuses_to_own_the_project_folder() -> None:
         sync_docs(PROJECT_ROOT, {})
 
 
+def test_a_label_only_one_page_carries_is_no_tag_of_the_site(tmp_path: Path) -> None:
+    plan = make_site_plan()
+    pages = {
+        "agencies": make_page(plan, "agencies", 'ראו [[label:georgia|גאורגיה]] ו-[[label:usa|ארה"ב]].',
+                              labels=("usa", "georgia")),
+        "clinics": make_page(plan, "clinics", "טקסט.", labels=("usa",)),
+    }
+    result = run_site(tmp_path, plan, pages)
+    docs = tmp_path / "docs"
+    assert (docs / "labels" / "usa.md").is_file() and not (docs / "labels" / "georgia.md").exists()
+    _, body = _read(docs, "agencies.md")
+    assert body == 'ראו גאורגיה ו-[ארה"ב](labels/usa.md).\n'  # the link to the label with one page is plain text
+    nav = yaml.safe_load((tmp_path / "mkdocs.yml").read_text(encoding="utf-8"))["nav"]
+    assert nav[-1] == {"תגיות": [{"מדינות": [{"ארצות הברית": "labels/usa.md"}]}]}
+    index = json.loads((docs / "wiki_index.json").read_text(encoding="utf-8"))
+    assert list(index["labels"]) == ["usa"] and index["pages"][0]["labels"] == ["usa"]
+    # by the rule, not a fault: neither a broken link nor a label nobody carries
+    assert issues_of(result, "broken_label_link") == [] and issues_of(result, "label_not_carried") == []
+    assert result["labels"] == 1
+
+
 def test_label_kind_without_a_title_is_reported(tmp_path: Path) -> None:
     plan = operations.add_label(make_site_plan(), "x-label", title_he="תגית", description="ת", kind="odd").plan
     pages = _pages(plan)
-    pages["costs"] = make_page(plan, "costs", "טקסט.", labels=("x-label",))
+    for page_id in ("costs", "clinics"):
+        pages[page_id] = make_page(plan, page_id, "טקסט.", labels=("x-label",))
     result = run_site(tmp_path, plan, pages)
     assert issues_of(result, "untitled_label_kind") == [("", "odd")]
     nav = yaml.safe_load((tmp_path / "mkdocs.yml").read_text(encoding="utf-8"))["nav"]

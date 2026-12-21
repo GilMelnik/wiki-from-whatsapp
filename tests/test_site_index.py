@@ -38,7 +38,7 @@ def _build(tmp_path: Path) -> dict[str, Any]:
             summary="סיכום קצר.",
             questions=["מה?"],
         ),
-        "clinics": make_page(plan, "clinics", "טקסט על ENTITY1.\n", status="stable"),
+        "clinics": make_page(plan, "clinics", "טקסט על ENTITY1.\n", labels=("usa",), status="stable"),
     }
     run_site(tmp_path, plan, pages)
     return json.loads((tmp_path / "docs" / INDEX_FILE).read_text(encoding="utf-8"))
@@ -50,10 +50,9 @@ def test_index_fields_follow_the_contract_table(tmp_path: Path) -> None:
     assert index["index_version"] == section("mcp")["index_version"]
     assert list(index) == ["index_version", "generated_at", "disclaimer", "labels", "pages"]
     assert index["disclaimer"] == disclaimer_line()  # what get_page puts before every page body
-    assert index["labels"] == {
-        label_id: {"title": label["title_he"], "description": label["description"], "kind": label["kind"]}
-        for label_id, label in plan["labels"].items()
-    }
+    usa = plan["labels"]["usa"]  # the one label two pages carry; georgia, carried by none, is no tag
+    assert index["labels"] == {"usa": {"title": usa["title_he"], "description": usa["description"],
+                                       "kind": usa["kind"]}}
     assert [page["id"] for page in index["pages"]] == ["agencies", "costs", "clinics"]  # nav order
     agencies = index["pages"][0]
     assert list(agencies) == [

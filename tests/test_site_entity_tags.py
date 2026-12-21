@@ -98,7 +98,7 @@ def test_the_index_and_the_agents_pages_carry_the_tags_like_labels(tmp_path: Pat
     run_site(tmp_path, plan, pages, claims)
     docs = tmp_path / "docs"
     index = json.loads((docs / section("mcp")["index_file"]).read_text(encoding="utf-8"))
-    assert list(index["labels"]) == [*plan["labels"], SOL]
+    assert list(index["labels"]) == ["usa", SOL]  # the site's tags: the plan's label pages carry, then the entity tag
     assert index["labels"][SOL] == {"title": "Clinica Sol", "description": "", "kind": TAG_KIND}
     assert {page["id"]: page["labels"] for page in index["pages"]} == {
         "agencies": ["usa", SOL], "costs": ["usa"], "clinics": ["usa", SOL]}

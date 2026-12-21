@@ -42,7 +42,7 @@ PAGES = ("agencies", "clinics", "about", "terms", "accessibility", "labels/usa",
 def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
     tmp_path = tmp_path_factory.mktemp("site_heading_links")
     plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
-    pages = {"agencies": make_page(plan, "agencies", AGENCIES, labels=("usa",)), "clinics": make_page(plan, "clinics", CLINICS)}
+    pages = {"agencies": make_page(plan, "agencies", AGENCIES, labels=("usa",)), "clinics": make_page(plan, "clinics", CLINICS, labels=("usa",))}
     build_html(tmp_path, plan, pages)
     return tmp_path
 

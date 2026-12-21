@@ -22,6 +22,12 @@ labels and the tags alike, so a tag gets a page next to the label pages (its tit
 pages, nothing else), a place in the labels' navigation and its id in ``page_labels``.
 Entities the owner still has to decide on (``waiting``) get no tag.
 
+A label of the plan that fewer than ``site.labels_min_pages`` published pages carry is no tag
+of the site (the owner, 2026-12-21: no tag with only one page in it): it gets no page and no
+place in the navigation, it is not in ``catalog`` or in its pages' ``page_labels`` (so not in
+the MCP index either), and a link to it in a page's text is plain text, with no issue
+(``few_labels``). An entity tag has its own floor (``site.entity_tags``).
+
 Wiki links in page bodies are resolved here: ``[[page_id|text]]`` becomes a relative markdown
 link to that page, ``[[label:label_id|text]]`` a link to the label's page; a link to a merged
 id goes to the survivor; a link to anything not published becomes its plain text. The
@@ -38,6 +44,7 @@ write again before the site is published.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
@@ -152,8 +159,14 @@ class Site:
         self._page_redirects = _redirects(plan["pages"])
         self._label_redirects = _redirects(plan["labels"])
         self.page_labels = {page_id: self._resolve_labels(page_id) for page_id in self.order}
-        carried = {label for labels in self.page_labels.values() for label in labels}
-        self.labels = [label_id for label_id in plan["labels"] if label_id in carried]
+        carried = Counter(label for labels in self.page_labels.values() for label in labels)
+        # A label too few pages carry is no tag of the site: no page of its own, none on its pages.
+        self.few_labels = {label for label, pages_count in carried.items()
+                           if pages_count < SITE_CONFIG["labels_min_pages"]}
+        self.page_labels = {page_id: [label for label in labels if label not in self.few_labels]
+                            for page_id, labels in self.page_labels.items()}
+        self.labels = [label_id for label_id in plan["labels"]
+                       if label_id in carried and label_id not in self.few_labels]
         for label_id in plan["labels"]:
             if label_id not in carried:
                 self._issue("label_not_carried", "", label_id)
@@ -262,7 +275,8 @@ class Site:
                 target = self._label_target(link.target)
                 found = target and (self.catalog[target]["title_he"], label_file(target))
             if not found:
-                if report:
+                few = link.kind != "page" and self._label_redirects.get(link.target, link.target) in self.few_labels
+                if report and not few:
                     self._issue(f"broken_{link.kind}_link", page_id, link.target)
                 planned = self.plan["pages" if link.kind == "page" else "labels"].get(link.target)
                 return link.text or (planned["title_he"] if planned else link.target)

@@ -52,7 +52,7 @@ def built(tmp_path: Path) -> Path:
     """A strict build of a merged plan with ``BODY`` on agencies and a short page clinics."""
     plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
     pages = {"agencies": make_page(plan, "agencies", BODY, labels=("usa",)),
-             "clinics": make_page(plan, "clinics", "טקסט על המרפאות.[^%s]\n" % IDS[2])}
+             "clinics": make_page(plan, "clinics", "טקסט על המרפאות.[^%s]\n" % IDS[2], labels=("usa",))}
     build_html(tmp_path, plan, pages)
     return tmp_path
 
@@ -169,7 +169,7 @@ def _old_twin_body(site: Site, page_id: str) -> str:
 def test_the_twins_are_the_ones_step_12_made_before(tmp_path: Path, body: str) -> None:
     plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
     pages = {"agencies": make_page(plan, "agencies", body, labels=("usa",)),
-             "clinics": make_page(plan, "clinics", "טקסט.\n")}
+             "clinics": make_page(plan, "clinics", "טקסט.\n", labels=("usa",))}
     sources = write_claim_inputs(claim_records(4), tmp_path)
     run_site(tmp_path, plan, pages, sources=sources)
     site = build_site(plan_path=tmp_path / "plan.json", pages_path=tmp_path / "wiki_pages.json",

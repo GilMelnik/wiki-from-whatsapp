@@ -64,14 +64,13 @@ def _page_entry(site: Site, page_id: str) -> dict[str, Any]:
 
 
 def build_index(site: Site, docs: Mapping[str, str], generated_at: str) -> tuple[dict[str, Any], dict[str, str]]:
-    """Every label of the plan, then every entity tag (a label of kind ``site.entity_tags.kind``
-    with no description), then the pages, their ``text`` and ``out_links`` made from their
-    files of ``docs`` (``{docs-relative path: text}``); and the twins of the pages
-    (``{docs-relative path: text}``)."""
-    catalog = {**site.plan["labels"], **{tag_id: site.catalog[tag_id] for tag_id in site.entity_tags}}
+    """Every tag of the site (``Site.catalog``: the plan's labels that enough pages carry, then
+    every entity tag, a label of kind ``site.entity_tags.kind`` with no description), then the
+    pages, their ``text`` and ``out_links`` made from their files of ``docs`` (``{docs-relative
+    path: text}``); and the twins of the pages (``{docs-relative path: text}``)."""
     labels = {
         label_id: {"title": label["title_he"], "description": label["description"], "kind": label["kind"]}
-        for label_id, label in catalog.items()
+        for label_id, label in site.catalog.items()
     }
     index = {
         "index_version": MCP_CONFIG["index_version"],

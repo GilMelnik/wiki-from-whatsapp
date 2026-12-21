@@ -24,7 +24,7 @@ def test_generated_site_builds_strict_with_footer_hidden_metadata_and_search_var
     plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
     pages = {
         "agencies": make_page(plan, "agencies", BODY, labels=("usa",), summary="סיכום-נסתר"),
-        "clinics": make_page(plan, "clinics", "טקסט.\n", status="draft"),
+        "clinics": make_page(plan, "clinics", "טקסט.\n", labels=("usa",), status="draft"),
     }
     shutil.copytree(PROJECT_ROOT / "docs" / "stylesheets", tmp_path / "docs" / "stylesheets")
     run_site(tmp_path, plan, pages)

@@ -40,7 +40,7 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
     plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
     pages = {
         "agencies": make_page(plan, "agencies", BODY, labels=("usa",)),
-        "clinics": make_page(plan, "clinics", "טקסט.\n"),
+        "clinics": make_page(plan, "clinics", "טקסט.\n", labels=("usa",)),
     }
     build_html(tmp_path, plan, pages)
     return tmp_path
@@ -122,7 +122,7 @@ def test_get_page_and_the_twins_carry_the_same_disclaimer_line(built: Path) -> N
     email = SITE["contact_email"]
     assert index["disclaimer"] == (
         f"{disclaimer['label']}: {disclaimer['text']} השימוש באתר מהווה הסכמה ל[תנאי השימוש]({BASE}terms/index.md). "
-        f"לבקשות לתיקון או הסרה: [{email}](mailto:{email}) {disclaimer['gender_note']}"
+        f"לבקשות תיקון או הסרה: [{email}](mailto:{email}) {disclaimer['gender_note']}"
     )
     for path in (built / "out").rglob(AGENT["twin_file"]):
         assert path.read_text(encoding="utf-8").split("\n\n")[1] == f"> {index['disclaimer']}", path

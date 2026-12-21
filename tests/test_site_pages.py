@@ -37,7 +37,7 @@ def built_site(tmp_path_factory: pytest.TempPathFactory) -> Path:
     plan = operations.merge(make_site_plan(), "agencies", ["costs"]).plan
     pages = {
         "agencies": make_page(plan, "agencies", BODY, labels=("usa",)),
-        "clinics": make_page(plan, "clinics", "טקסט.\n"),
+        "clinics": make_page(plan, "clinics", "טקסט.\n", labels=("usa",)),
     }
     build_html(tmp_path, plan, pages)
     return tmp_path
@@ -60,7 +60,7 @@ def test_config_text_is_the_approved_banner() -> None:
     assert disclaimer["label"] == "לתשומת לבך"  # the box's title: no colon
     assert disclaimer["agreement"] == "השימוש באתר מהווה הסכמה ל{terms}."
     assert disclaimer["terms_link_text"] == "תנאי השימוש"
-    assert disclaimer["contact"] == "לבקשות לתיקון או הסרה: {email}"
+    assert disclaimer["contact"] == "לבקשות תיקון או הסרה: {email}"
     assert SITE["contact_email"] == "comments@gaysurrogacy.co.il"
 
 
@@ -120,7 +120,7 @@ def test_disclaimer_is_in_the_html_of_every_page(built_site: Path) -> None:
         assert re.search(
             re.escape(APPROVED_BANNER) + r"\s+" + re.escape("השימוש באתר מהווה הסכמה ל")
             + rf'<a href="{terms_href}">' + re.escape("תנאי השימוש") + r"</a>\.\s+"
-            + re.escape("לבקשות לתיקון או הסרה: ")
+            + re.escape("לבקשות תיקון או הסרה: ")
             + re.escape(f'<a href="mailto:{email}">{email}</a>') + r"$",
             banner.strip(),
         ), name
