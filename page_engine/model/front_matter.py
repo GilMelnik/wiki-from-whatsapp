@@ -28,7 +28,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from page_engine.model.checks import cited_ids, lead, plain
+from page_engine.model.checks import cited_ids, lead, plain, strip_definitions
 from page_engine.model.inputs import PAGES_CONFIG, Corpus, PageContext
 from page_engine.model.names_in_text import TextNames, link_text
 from step_6_plan.model import find_node
@@ -101,6 +101,52 @@ def lead_summary(body: str, plan: Mapping[str, Any]) -> str:
     each link replaced by the text a reader sees (``names_in_text.link_text``: its own text,
     else the title of the planned page or label it points to), white space normalised."""
     return plain(lead(body), lambda link: link_text(link, plan))
+
+
+def body_front_matter(front_matter: Mapping[str, Any], body: str, context: PageContext | None,
+                      corpus: Corpus) -> dict[str, Any]:
+    """``front_matter`` with the keys that follow the body made from ``body`` (no footnote
+    definitions), each in its place: ``summary`` (``lead_summary``; left out when empty) and
+    ``entities`` (``page_entities``; kept as it is when the page has no ``context`` now: it
+    left the plan or has no claims)."""
+    made = {**front_matter, "summary": lead_summary(body, corpus.plan)}
+    if context is not None:
+        made["entities"] = page_entities(context, corpus, body)
+    return {key: value for key, value in made.items() if key != "summary" or value}
+
+
+class BodyKeys:
+    """What a page the owner's edited copy keeps becomes when a writer stores the pages
+    (``kept``, ``utils.reconcile.merge_edited``'s ``on_kept``; ``page_engine.runs.page_files.
+    pages_payloads``, ``page_engine.runs.run_guard.store_run``), over the writer's ``corpus``:
+    its front matter is refreshed from step 8's item, but its ``summary`` and ``entities``
+    follow its OWN body (``body_front_matter``), not the item's, whose body may be older
+    (language edits are stored in the edited copy only)."""
+
+    def __init__(self, corpus: Corpus) -> None:
+        self.corpus = corpus
+        self.catalogue = corpus.catalogue()
+        self.contexts: dict[str, PageContext | None] = {}
+
+    def context(self, page_id: str) -> PageContext | None:
+        """The page's context now (``None``: it is no page of the plan or has no claims)."""
+        if page_id not in self.contexts:
+            planned = page_id in self.corpus.plan["pages"]
+            self.contexts[page_id] = (self.corpus.context(page_id, self.catalogue)
+                                      if planned else None)
+        return self.contexts[page_id]
+
+    def kept(self, page_id: str, page: dict[str, Any], fresh: Mapping[str, Any]
+             ) -> dict[str, Any]:
+        """``page`` (kept, its front matter refreshed from step 8's item ``fresh``) with its
+        summary and entities made from its own body when that is not ``fresh``'s body (an equal
+        body keeps the step's front matter as it is)."""
+        if page["body_md"] == fresh["body_md"]:
+            return page
+        front_matter = body_front_matter(page["front_matter"],
+                                         strip_definitions(page["body_md"]),
+                                         self.context(page_id), self.corpus)
+        return {**page, "front_matter": front_matter}
 
 
 def page_front_matter(context: PageContext, corpus: Corpus, *, body: str,

@@ -15,10 +15,11 @@ embedding of the moves (``step_9_review.embed``) work on these files.
 changes (``utils.reconcile.backup_file``), writes the files given before (``Write``), then the
 pages' edited copy when the owner has one (three-way merged as step 8 merges its own output
 into it, ``utils.reconcile.merge_edited`` with step 8's refresh keys, so the stored pages take
-the new text and every other page keeps the owner's version), then step 8's own pages file
-(``pages_payloads``); when a write fails the files already written are put back. It returns
-the backups and each written file's path and sha1, which an undo needs: ``changed_since`` says
-which of them changed since, and ``restore_written`` puts them back.
+the new text and every other page keeps the owner's version, its summary and entities made
+from its own body), then step 8's own pages file (``pages_payloads``); when a write fails the
+files already written are put back. It returns the backups and each written file's path and
+sha1, which an undo needs: ``changed_since`` says which of them changed since, and
+``restore_written`` puts them back.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from page_engine.fixes.fixes_file import read_fixes
+from page_engine.model.front_matter import BodyKeys
 from page_engine.model.inputs import WRITE_CONFIG, Corpus, input_fingerprint
 from page_engine.runs.page_run import PageRun
 from page_engine.runs.planner import Job
@@ -123,7 +125,8 @@ def pages_payloads(wiki: Wiki, items: Mapping[str, dict[str, Any]],
                    states: Mapping[str, dict[str, Any]]
                    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Step 8's pages file and the owner's edited copy (``None``: none) once the C9 ``items``
-    and their ``metadata.pages`` ``states`` (by page id) are stored."""
+    and their ``metadata.pages`` ``states`` (by page id) are stored (a page the edited copy
+    keeps takes its summary and entities from its own body: ``front_matter.BodyKeys``)."""
     original = copy.deepcopy(wiki.previous)
     metadata = original.setdefault("metadata", {})
     for page_id, item in items.items():
@@ -133,7 +136,8 @@ def pages_payloads(wiki: Wiki, items: Mapping[str, dict[str, Any]],
     if wiki.edited is None:
         return original, None
     merged = merge_edited(wiki.previous["pages"], wiki.edited.get("pages") or {},
-                          original["pages"], refresh_keys=REFRESH_KEYS)
+                          original["pages"], refresh_keys=REFRESH_KEYS,
+                          on_kept=BodyKeys(wiki.corpus).kept)
     return original, {**original, "pages": merged.items}
 
 
