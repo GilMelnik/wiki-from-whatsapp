@@ -12,5 +12,7 @@
     // Only the MCP endpoint runs the script; every other request is a free static-asset hit.
     "run_worker_first": ["/mcp"]
   },
+  // Workers Logs: one entry per request to the script, that is per MCP request.
+  "observability": { "enabled": true },
   "routes": [{ "pattern": "gaysurrogacy.co.il", "custom_domain": true }]
 }
