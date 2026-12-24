@@ -135,6 +135,8 @@ class Kind(ABC):
     name: str
     # The statuses of the rule whose items the orchestrator reads himself (``rule.OWN_FILES``).
     own_statuses: tuple[str, ...]
+    # Whether a round can be a second reading of corrected proposals (``prepare --refix-of``).
+    second_reading = True
 
     def __init__(self, step: str, reviews_path: Path, proposals: Proposals,
                  rounds: Path | None = None) -> None:
@@ -160,8 +162,8 @@ class Kind(ABC):
     @property
     @abstractmethod
     def schema(self) -> dict[str, Any]:
-        """The JSON schema of a reader's answer: ``{reviews: [{id, verdict, note, suggestion,
-        ...}], summary}``."""
+        """The JSON schema of a reader's answer: ``{reviews: [{id, verdict, note, ...}],
+        summary}``; an entry holds ``suggestion`` when a reader may write a version."""
 
     @abstractmethod
     def entry_problem(self, entry: Mapping[str, Any]) -> str:

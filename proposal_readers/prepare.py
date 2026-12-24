@@ -75,6 +75,9 @@ def prepare(kind: Kind, stage: Round, files: PageFiles, logger: logging.Logger, 
             max_words: int | None = None, max_items: int | None = None,
             refix_of: str | None = None) -> None:
     """Write the round ``stage`` (refused when it has packets already)."""
+    if refix_of and not kind.second_reading:
+        raise StageError(f"a {kind.name} round cannot be a second reading (--refix-of): the "
+                         "correction of its proposals is not built")
     if stage.packets.exists():
         raise StageError(f"the round {stage.name} already has packets; name another round")
     max_words = max_words or kind.config["max_words_per_group"]
