@@ -150,4 +150,4 @@ Web page: https://gaysurrogacy.co.il/about/
 
 ## כלים
 
-האתר נבנה ב-[MkDocs](https://www.mkdocs.org/) עם ערכת העיצוב [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/).
+האתר נבנה ב-[MkDocs](https://www.mkdocs.org/). את העיצוב יצר [Sean Katz](https://github.com/SeanZoR). הסמלים לקוחים מ-[Material for MkDocs](https://squidfunk.github.io/mkdocs-material/).
