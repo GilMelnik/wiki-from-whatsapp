@@ -2,7 +2,7 @@
   The accessibility button of the header and its menu. The labels, the icons, the text sizes and
   the list of switches come from config.json (`site.accessibility`); assets/wiki/a11y.js runs it.
   Without JavaScript only the link shows: the button and the menu need the script
-  (html.wiki-js, wiki.css).
+  (html.wiki-js, style.css).
 -#}
 {% set a11y = config.extra.accessibility %}
 {% set menu = a11y.menu %}
@@ -10,10 +10,10 @@
   <span class="wiki-a11y__icon" aria-hidden="true">{% include ".icons/" ~ a11y.icons[name] ~ ".svg" %}</span>
 {%- endmacro %}
 <div class="wiki-a11y">
-  <a class="md-header__button md-icon wiki-a11y__link" href="{{ a11y.path | url }}" title="{{ a11y.title | e }}" aria-label="{{ a11y.title | e }}">
+  <a class="icon wiki-a11y__link" href="{{ a11y.path | url }}" title="{{ a11y.title | e }}" aria-label="{{ a11y.title | e }}">
     {% include ".icons/" ~ a11y.icons.button ~ ".svg" %}
   </a>
-  <button type="button" class="md-header__button md-icon wiki-a11y__button" aria-expanded="false" aria-controls="wiki-a11y-menu" title="{{ menu.title | e }}" aria-label="{{ menu.title | e }}">
+  <button type="button" class="icon wiki-a11y__button" aria-expanded="false" aria-controls="wiki-a11y-menu" title="{{ menu.title | e }}" aria-label="{{ menu.title | e }}">
     {% include ".icons/" ~ a11y.icons.button ~ ".svg" %}
   </button>
   <div class="wiki-a11y__menu" id="wiki-a11y-menu" role="group" aria-labelledby="wiki-a11y-title" hidden>

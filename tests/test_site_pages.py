@@ -100,17 +100,17 @@ def test_disclaimer_is_in_the_html_of_every_page(built_site: Path) -> None:
         if name.startswith("search/"):
             continue
         assert APPROVED_BANNER in html, name
-        # Material's own info admonition, inside md-typeset (the theme styles it only there)
+        # a section of the footer, under its own heading
         box = re.search(
-            r'<aside class="wiki-disclaimer md-grid md-typeset" aria-label="([^"]*)">\s*<div class="admonition info" role="note">\s*'
-            r'<p class="admonition-title">([^<]*)</p>\s*<p>(.*?)</p>\s*<p>(.*?)</p>\s*</div>',
+            r'<section class="wiki-disclaimer" aria-labelledby="(notice)"><h2 id="notice">([^<]*)</h2>\s*'
+            r'<p>(.*?)</p>\s*<p>(.*?)</p>\s*</section>',
             html,
             re.S,
         )
         assert box, name
-        name_of_aside, title, banner, note = box.groups()
+        _, title, banner, note = box.groups()
         assert note == SITE["disclaimer"]["gender_note"], name  # the second paragraph: the note alone
-        assert name_of_aside == title == SITE["disclaimer"]["label"] and not title.endswith(":"), name
+        assert title == SITE["disclaimer"]["label"] and not title.endswith(":"), name
         assert APPROVED_BANNER in banner, name
         # the ending: only the terms words link the terms page, then the address as a mail link
         terms_href = (
@@ -128,16 +128,18 @@ def test_disclaimer_is_in_the_html_of_every_page(built_site: Path) -> None:
         assert "wiki-disclaimer-bar" not in html and "<strong>" not in banner, name
 
 
-def test_home_page_opens_with_the_paragraph_ending_in_the_about_link_then_the_scope_note(built_site: Path) -> None:
+def test_home_page_shows_the_search_the_stages_and_the_tags(built_site: Path) -> None:
     html = _html(built_site, "index.html")
-    article = html.split('<article class="md-content__inner md-typeset">', 1)[1]
-    first, second = re.findall(r"<p>(.*?)</p>", article, re.S)[:2]
+    main = html.split('<main id="main">', 1)[1].split("</main>", 1)[0]
+    home = SITE["reader"]["home"]
+    assert f"<h1>{home['title']}</h1>" in main and home["note"] in main and 'type="search"' in main
+    assert re.findall(r"<h3>([^<]+)</h3><span class=\"desc\">", main) == ["לפני", "במהלך"]
+    assert 'href="agencies/"' in main and 'href="clinics/"' in main and 'href="about/"' in html
+    # the agents read the generated opening: the group's months and the scope note
     intro, note = OWN.body(HOME_FILE).split("\n\n")
-    link = re.fullmatch(r"(.*) \[(.*)\]\(about\.md\)\.", intro)
-    assert link and "ינואר 2023" in intro and "יוני 2024" in intro
-    assert first == f'{link.group(1)} <a href="about/">{link.group(2)}</a>.'
-    assert second == note
-    assert 'class="admonition' not in article.split("</article>", 1)[0]  # no box in the content
+    assert "ינואר 2023" in intro and "יוני 2024" in intro and intro.endswith("](about.md).")
+    twin = _html(built_site, "index.md")
+    assert "ינואר 2023" in twin and note in twin
 
 
 def test_terms_page_carries_the_contact_address_and_is_linked_from_banner_and_footer_not_in_nav(
@@ -162,13 +164,14 @@ def test_terms_page_carries_the_contact_address_and_is_linked_from_banner_and_fo
     )
 
 
-def test_about_page_is_linked_only_from_the_home_page(built_site: Path) -> None:
-    linking = [
-        name
-        for name, html in _all_html(built_site).items()
-        if name != "about/index.html" and re.search(r'href="(?:\.\./)*about/"', html)
-    ]
-    assert linking == ["index.html"]
+def test_about_page_opens_short_and_keeps_the_approved_text_below(built_site: Path) -> None:
+    pages = _all_html(built_site)
+    html = pages["about/index.html"]
+    short, full = html.split('<div class="body">', 1)[1].split('<details class="long">', 1)
+    assert all(f"<p>{line}</p>" in short for line in SITE["reader"]["about_short"])
+    assert "<h2" not in short and full.count("<h2") >= 4
+    for name in ("index.html", "agencies/index.html", "404.html"):  # from the header of every page
+        assert re.search(r'href="(?:\.\./|/)*about/"', pages[name]), name
     config = yaml.safe_load((built_site / "mkdocs.yml").read_text(encoding="utf-8"))
     assert (
         "about.md" not in json.dumps(config["nav"])
@@ -210,7 +213,7 @@ def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(bu
     """Each step: its bold title alone (no period), then the text (with its bullets), the
     numbers and the models as paragraphs of the same item; twelve items, one list."""
     steps = about_steps()
-    article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
+    article = _html(built_site, "about/index.html").split('<details class="long">', 1)[1].split("</details>", 1)[0]
     assert article.count("<ol") == 1  # a list broken by a step's text would restart at 1
     numbered = article.split("<ol>", 1)[1].split("</ol>", 1)[0]
     items = re.split(r"<li>\s*<p><strong>", numbered)[1:]
@@ -232,7 +235,7 @@ def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(bu
 def test_about_page_percents_are_plain_numbers_before_the_sign(built_site: Path) -> None:
     """The sign stands right of the number on the right-to-left page only when nothing wraps
     the number: no tag between them, no isolation around it."""
-    article = _html(built_site, "about/index.html").split("<article", 1)[1].split("</article>", 1)[0]
+    article = _html(built_site, "about/index.html").split('<details class="long">', 1)[1].split("</details>", 1)[0]
     signs = [match.start() for match in re.finditer("%", article)]
     assert len(signs) == sum(step["numbers"].count("%") for step in about_steps()) == 7
     assert all(article[sign - 1].isdigit() for sign in signs)
@@ -270,14 +273,14 @@ def test_about_page_follows_a_model_change_in_config(
 
 def test_no_stylesheet_lets_a_block_s_first_letter_choose_its_direction() -> None:
     """A Hebrew paragraph or bullet that starts with a Latin word must stay right-to-left."""
-    for sheet in ("docs/stylesheets/hebrew.css", "overrides/assets/wiki/wiki.css"):
+    for sheet in ("docs/stylesheets/hebrew.css", "overrides/assets/wiki/style.css"):
         assert "plaintext" not in (PROJECT_ROOT / sheet).read_text(encoding="utf-8"), sheet
 
 
 def test_a_reference_mark_is_isolated_from_the_direction_of_the_text() -> None:
     """After a Latin word or a number, the period stays with its sentence and the mark follows."""
-    sheet = (PROJECT_ROOT / "overrides/assets/wiki/wiki.css").read_text(encoding="utf-8")
-    assert '.md-typeset sup[id^="fnref"] {\n  unicode-bidi: isolate;\n}' in sheet
+    sheet = (PROJECT_ROOT / "overrides/assets/wiki/style.css").read_text(encoding="utf-8")
+    assert re.search(r'\.body sup\{[^}]*unicode-bidi:isolate', sheet)
 
 
 def test_about_page_states_its_principles_before_the_steps() -> None:
@@ -308,57 +311,23 @@ def test_config_value_names_the_missing_part() -> None:
         config_value("llm_client.stages.nothing.model")
 
 
-def test_wiki_pages_get_the_references_toggle_other_pages_do_not(
-    built_site: Path,
-) -> None:
+def test_wiki_pages_get_the_references_toggle_other_pages_do_not(built_site: Path) -> None:
     for name in ("agencies/index.html", "clinics/index.html"):
         html = _html(built_site, name)
-        assert 'class="wiki-refs-toggle"' in html and 'aria-pressed="false"' in html, (
-            name
-        )
-        assert SITE["refs_toggle"]["label"] in html
-    for name in (
-        "index.html",
-        "labels/usa/index.html",
-        "about/index.html",
-        "terms/index.html",
-        "404.html",
-    ):
-        assert "wiki-refs-toggle" not in _html(built_site, name).replace(
-            "assets/wiki/refs-toggle.js", ""
-        ), name
+        assert 'class="refsw" aria-pressed="false"' in html, name
+        assert SITE["refs_toggle"]["show"] in html and SITE["refs_toggle"]["hide"] in html, name
+    for name in ("index.html", "labels/usa/index.html", "about/index.html", "terms/index.html", "404.html"):
+        assert 'class="refsw"' not in _html(built_site, name), name
 
 
-def test_toggle_assets_are_shipped_and_wired_with_the_configured_storage_key(
-    built_site: Path,
-) -> None:
-    css = (built_site / "out" / "assets" / "wiki" / "wiki.css").read_text(
-        encoding="utf-8"
-    )
-    script = (built_site / "out" / "assets" / "wiki" / "refs-toggle.js").read_text(
-        encoding="utf-8"
-    )
-    # the selectors the references markup relies on (python-markdown footnotes)
-    assert 'html:not(.wiki-refs-on) .md-typeset sup[id^="fnref"]' in css
-    assert "html:not(.wiki-refs-on) .md-typeset .footnote" in css
-    assert (
-        "wiki-refs-on" in script
-        and "document.currentScript.dataset.storageKey" in script
-    )
-    assert (
-        SITE["refs_toggle"]["storage_key"] not in script
-    )  # the key comes from config, not from the file
-    for name in ("index.html", "agencies/index.html", "404.html"):
-        html = _html(built_site, name)
-        assert 'href="' in html and "assets/wiki/wiki.css" in html
-        assert (
-            f'refs-toggle.js" data-storage-key="{SITE["refs_toggle"]["storage_key"]}"'
-            in html
-        )
-    # no page markdown carries the toggle: the footnotes stay plain markdown
-    assert "wiki-refs" not in (built_site / "docs" / "agencies.md").read_text(
-        encoding="utf-8"
-    )
+def test_toggle_assets_are_shipped_and_wired_with_the_configured_storage_key(built_site: Path) -> None:
+    key = SITE["refs_toggle"]["storage_key"]
+    html = _html(built_site, "agencies/index.html")
+    assert f'data-refs-key="{key}"' in html and f'getItem("{key}")' in html
+    script = _html(built_site, "assets/wiki/wiki.js")
+    assert key not in script and "dataset.refsKey" in script
+    css = _html(built_site, "assets/wiki/style.css")
+    assert ".body .footnote{display:none" in css and "html.refs .body .footnote{display:block}" in css
 
 
 def test_the_new_pages_are_not_wiki_content(built_site: Path) -> None:

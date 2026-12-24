@@ -542,7 +542,7 @@
     "custom_dir": "overrides",
     "docs_dir": "docs",
     "mkdocs_file": "mkdocs.yml",
-    "keep": ["stylesheets"],
+    "keep": ["stylesheets", "contribute.md"],
     "repo_edits": {
       "published_ref": "origin/main",
       "record_file": "repo_edits_last_apply.json",
@@ -592,7 +592,7 @@
       "accessibility": {
         "file": "accessibility.md",
         "source": "step_12_site/pages/accessibility.md",
-        "updated": "נובמבר 2026",
+        "updated": "דצמבר 2026",
         "drawer_label": "תפריט הניווט",
         "storage_key": "wiki-accessibility",
         "text_sizes": [100, 125, 150, 175, 200],
@@ -627,10 +627,267 @@
         }
       },
       "refs_toggle": {
-        "label": "הצגת הפניות ומקורות",
-        "state_on": "מוצגות",
-        "state_off": "מוסתרות",
+        "show": "הצגת מקורות",
+        "hide": "הסתרת מקורות",
         "storage_key": "wiki-show-references"
+      },
+      "reader": {
+        "skip": "לדלג לתוכן",
+        "menu": {
+          "title": "כל הנושאים",
+          "close": "סגירת התפריט",
+          "home": "דף הבית",
+          "tags": "תגיות"
+        },
+        "links": {
+            "label": "קישורים ראשיים",
+          "stages": "כל השלבים",
+          "answers": "תשובות קצרות",
+          "about": "איך זה נכתב"
+        },
+        "dark": "מצב כהה",
+        "search": {
+          "label": "חיפוש בוויקי",
+          "question": "מה רוצים לדעת?",
+          "placeholder": "מילה או שאלה, למשל ״צו הורות״"
+        },
+        "toc": "בדף הזה",
+        "reported": "התאריך: מתי דווח לאחרונה",
+        "dates_note": "התאריך שאחרי כל משפט הוא מתי זה נכתב בקבוצה. {old} אומר שעברו יותר משנתיים, וכדאי לבדוק שוב.",
+        "dates_note_old": "תאריך מודגש",
+        "old_months": 24,
+        "stage": "שלב {number} מתוך {count}: {title}",
+        "updated": "עודכן ב-{date}, לפי {claims} טענות מהשיחות בקבוצה בשנים {first} עד {last}. נכתב בבינה מלאכותית ולא אומת.",
+        "full_notice": "ההבהרה המלאה",
+        "references": "מקורות",
+        "before": "הדף הקודם",
+        "after": "הדף הבא",
+        "top": "חזרה לראש הדף",
+        "not_found": "הדף לא נמצא",
+        "not_found_text": "אולי הכתובת השתנתה. אפשר לחפש, או לפתוח את התפריט.",
+        "term_more": "לקריאה נוספת",
+        "term_close": "סגירה",
+        "about_short": [
+          "הוויקי נכתב בבינה מלאכותית, על סמך שיחות בקבוצת הוואטסאפ, ואדם בודק ומתקן לאורך הדרך.",
+          "חברי הקבוצה, פונדקאיות, תורמות וילדים לא מופיעים בשמם. סוכנויות, מרפאות ואנשי מקצוע כן."
+        ],
+        "about_full": "איך זה נבנה, שלב אחר שלב",
+        "contribute": {
+          "file": "contribute.md",
+          "repository": "https://github.com/GilMelnik/wiki-from-whatsapp",
+          "title": "מצאתם טעות? חסר משהו?",
+          "text": "העתיקו את ההוראה, הדביקו אותה לסוכן ה-AI שלכם וכתבו לו מה לתקן. הוא יכין את השינוי בגיטהאב.",
+          "button": "העתקת ההוראה",
+          "copied": "הועתק. עכשיו מדביקים לסוכן",
+          "failed": "ההעתקה נכשלה. אפשר לסמן ולהעתיק מכאן:",
+          "how": "איך זה עובד",
+          "footer": "איך מתקנים",
+          "prompt": "אני רוצה להציע תיקון לוויקי פונדקאות לגייז.\nקודם קרא את ההוראות: {guide}\nהדף: {title}, {url}\nהקובץ: {file}\nמה לתקן: "
+        },
+        "home": {
+          "title": "פונדקאות לגייז, מניסיון של אבות",
+          "lead": "{count} דפים על כל שלב בדרך, לפי מה שאבות גאים ואבות לעתיד כתבו זה לזה בקבוצת וואטסאפ. רוב הדפים עוסקים בתהליך בארה״ב.",
+          "examples_label": "לדוגמה:",
+          "examples": [
+            "דרכון לתינוק",
+            "צו הורות",
+            "ביטוח ליילוד",
+            "עלויות",
+            "ויזה או ESTA",
+            "חופשת לידה"
+          ],
+          "note": "את הדפים כתבה בינה מלאכותית, והמידע לא אומת. הוא אינו ייעוץ רפואי, משפטי או כלכלי.",
+          "stages_title": "באיזה שלב אתם?",
+          "stages_text": "שישה שלבים, לפי סדר הדרך. פותחים שלב ורואים את כל הדפים שלו.",
+          "pages": "{count} דפים",
+          "answers_title": "תשובות קצרות לשאלות נפוצות",
+          "answers_text": "כל תשובה מובילה למקום שבו היא כתובה, עם התאריכים והמקורות.",
+          "answer_when": "דווח בקבוצה: {when}",
+          "answer_more": "לתשובה המלאה",
+          "answers": [
+            {
+              "question": "כמה זמן מחכים למאץ׳ בארה״ב?",
+              "answer": "כדאי להיערך לחצי שנה עד שנה",
+              "when": "יוני 2026",
+              "page": "surrogate-matching",
+              "anchor": "match-waiting-time"
+            },
+            {
+              "question": "כמה מקבלת פונדקאית בארה״ב?",
+              "answer": "בדרך כלל 50 עד 65 אלף דולר, ומנוסה מקבלת יותר. לא כולל הוצאות נוספות",
+              "when": "ינואר עד יולי 2026",
+              "page": "costs-financing",
+              "anchor": "surrogate-compensation-in-usa"
+            },
+            {
+              "question": "ויזה או ESTA?",
+              "answer": "ההמלצה הנפוצה היא ויזה. ESTA מוגבל ל-90 יום, בלי הארכה",
+              "when": "פברואר עד יולי 2025",
+              "page": "us-visa-esta",
+              "anchor": "visa-or-esta"
+            },
+            {
+              "question": "באיזה שבוע מגיעים ללידה?",
+              "answer": "רוב ההורים מגיעים בין שבוע 36 ל-38, ובתאומים מוקדם יותר",
+              "when": "דצמבר 2022 עד יולי 2026",
+              "page": "flight-booking",
+              "anchor": "which-week-to-arrive-for-birth"
+            },
+            {
+              "question": "כמה זמן נשארים בארה״ב אחרי הלידה?",
+              "answer": "שבועיים עד חודש, אחרי לידה תקינה ללא פגייה",
+              "when": "דצמבר 2023",
+              "page": "birth-certificate-timeline",
+              "anchor": "how-long-to-stay-after-birth"
+            },
+            {
+              "question": "כמה חופשת לידה מקבל אב?",
+              "answer": "15 שבועות בתשלום מביטוח לאומי, למי שצבר מספיק חודשי עבודה",
+              "when": "ינואר 2024 עד יוני 2026",
+              "page": "maternity-pay",
+              "anchor": "leave-length-eligibility-and-payment"
+            }
+          ],
+          "tags_title": "חיפוש לפי יעד, ספק או סוג מידע",
+          "tags": [
+            {
+              "title": "לפי יעד",
+              "labels": [
+                "country-usa",
+                "country-israel",
+                "country-argentina",
+                "country-canada"
+              ]
+            },
+            {
+              "title": "לפי סוג מידע",
+              "labels": [
+                "info-warning",
+                "info-recommendation",
+                "info-price",
+                "info-forms"
+              ]
+            },
+            {
+              "title": "לפי מי שמולו עובדים",
+              "labels": [
+                "prov-agency",
+                "prov-clinic",
+                "prov-lawyer",
+                "prov-bituach-leumi"
+              ]
+            }
+          ]
+        },
+        "glossary": [
+          {
+            "words": [
+              "אפוסטיל"
+            ],
+            "tip": "חותמת רשמית של המדינה שבה הונפק המסמך, כדי שיכירו בו גם במדינה אחרת.",
+            "page": "notary-translation",
+            "anchor": "apostille-and-israeli-documents-in-english"
+          },
+          {
+            "words": [
+              "צו הורות"
+            ],
+            "tip": "צו של בית משפט שקובע מי ההורים של הילד. בישראל כך מוכר גם בן הזוג שאינו ההורה הביולוגי.",
+            "page": "parentage-order-dna",
+            "anchor": "judicial-parentage-order-non-biological-parent"
+          },
+          {
+            "words": [
+              "ניתוק זיקה",
+              "ניתוק הזיקה"
+            ],
+            "tip": "הליך משפטי שאחריו הפונדקאית כבר לא נחשבת הורה של הילד.",
+            "page": "north-cyprus-risks",
+            "anchor": "severing-legal-ties-meaning"
+          },
+          {
+            "words": [
+              "חשבון נאמנות",
+              "חשבון הנאמנות",
+              "escrow"
+            ],
+            "tip": "חשבון נפרד שמחזיק את הכסף של ההורים, וממנו משלמים לפונדקאית.",
+            "page": "us-lawyers-escrow",
+            "anchor": "escrow-account"
+          },
+          {
+            "words": [
+              "גרנטי"
+            ],
+            "tip": "מסלול שבו לא משלמים שוב כשצריך להתחיל שלב מחדש. התנאים משתנים מחברה לחברה.",
+            "page": "costs-financing",
+            "anchor": "grantee-or-pay-per-stage"
+          },
+          {
+            "words": [
+              "PGT-A"
+            ],
+            "tip": "בדיקה גנטית של העובר לפני ההחזרה: האם מספר הכרומוזומים תקין.",
+            "page": "embryo-creation-pgt",
+            "anchor": "pgt-a-testing"
+          },
+          {
+            "words": [
+              "PGT-M"
+            ],
+            "tip": "בדיקה גנטית של העוברים למוטציה שכבר ידועה אצל אחד ההורים הגנטיים.",
+            "page": "embryo-creation-pgt",
+            "anchor": "pgt-m-testing"
+          },
+          {
+            "words": [
+              "NIPT"
+            ],
+            "tip": "בדיקת דם של הפונדקאית שבודקת בעיות כרומוזומליות בעובר, בלי הסיכון שבמי שפיר.",
+            "page": "pregnancy-tests",
+            "anchor": "nipt-and-nuchal-translucency"
+          },
+          {
+            "words": [
+              "מאץ׳"
+            ],
+            "tip": "ההתאמה בין ההורים לפונדקאית.",
+            "page": "surrogate-matching",
+            "anchor": "match-waiting-time"
+          },
+          {
+            "words": [
+              "ESTA"
+            ],
+            "tip": "אישור כניסה לארה״ב בלי ויזה, למי שיש לו דרכון זר מתאים. עד 90 יום.",
+            "page": "us-visa-esta",
+            "anchor": "visa-or-esta"
+          },
+          {
+            "words": [
+              "SSN"
+            ],
+            "tip": "המספר האישי של הילד מול הרשויות בארה״ב, של ה-Social Security.",
+            "page": "ssn",
+            "anchor": "why-the-number-is-needed"
+          },
+          {
+            "words": [
+              "ETA-IL"
+            ],
+            "tip": "אישור שמוציאים לפני הטיסה למי שנכנס לישראל בדרכון זר, גם לתינוק.",
+            "page": "entering-israel",
+            "anchor": "eta-il-authorization"
+          },
+          {
+            "words": [
+              "lien"
+            ],
+            "tip": "שעבוד: חברת הביטוח יכולה לדרוש חלק מהפיצוי של הפונדקאית.",
+            "page": "surrogate-insurance",
+            "anchor": "lien-on-surrogate-compensation"
+          }
+        ]
       },
       "heading_links": {
         "label": "העתקת קישור לסעיף",

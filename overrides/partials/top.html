@@ -1,0 +1,18 @@
+{#- The bar at the top of every page: the name, the main links, the search, the menu button, the
+    light/dark switch and the accessibility menu. -#}
+{% import "partials/icons.html" as icons %}
+{% set r = config.extra.reader %}
+<header class="top"><div class="wrap">
+  <a class="name" href="{{ nav.homepage.url | url }}"><span class="flag" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>{{ config.site_name }}</a>
+  <nav aria-label="{{ r.links.label | e }}"><a class="keep" href="{{ nav.homepage.url | url }}#stages">{{ r.links.stages }}</a><a href="{{ nav.homepage.url | url }}#answers">{{ r.links.answers }}</a><a href="{{ 'about/' | url }}">{{ r.links.about }}</a></nav>
+  <form class="find hfind" role="search">
+    <div class="field">{{ icons.glass() }}<input class="q" aria-label="{{ r.search.label | e }}" type="search" autocomplete="off" enterkeyhint="search" placeholder="{{ r.search.label | e }}"><kbd aria-hidden="true">/</kbd></div>
+    <div class="hits" hidden></div><span class="vh live" role="status"></span>
+  </form>
+  <button type="button" class="icon mbtn" popovertarget="topics" aria-label="{{ r.menu.title | e }}" title="{{ r.menu.title | e }}">{{ icons.bars() }}</button>
+  <button type="button" class="icon sbtn" aria-expanded="false" aria-label="{{ r.search.label | e }}" title="{{ r.search.label | e }}">{{ icons.glass() }}</button>
+  <div class="tools">
+    <button type="button" class="icon theme" aria-pressed="false" aria-label="{{ r.dark | e }}" title="{{ r.dark | e }}"><span class="moon">{% include ".icons/material/weather-night.svg" %}</span><span class="sun">{% include ".icons/material/weather-sunny.svg" %}</span></button>
+    {% include "partials/wiki-a11y.html" %}
+  </div>
+</div><div class="prog" aria-hidden="true"></div></header>

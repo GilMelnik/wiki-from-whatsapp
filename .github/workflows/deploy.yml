@@ -11,6 +11,7 @@ on:
       - "step_12_site/agent_hook.py"
       - "step_12_site/agent_dates.py"
       - "step_12_site/heading_hook.py"
+      - "step_12_site/reader_hook.py"
       - "wrangler.jsonc"
       - "worker/**"
       - "config.json"

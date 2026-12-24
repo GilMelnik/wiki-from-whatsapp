@@ -35,7 +35,7 @@ AGENCIES = (
 )
 CLINICS = "## חדש לפני\n\nטקסט.\n\n## רקע כללי\n\nטקסט.\n\n### שאלות נפוצות\n\nטקסט.\n"
 HEADING = re.compile(r'<h([1-6]) id="([^"]+)">(.*?)</h\1>', re.S)
-PAGES = ("agencies", "clinics", "about", "terms", "accessibility", "labels/usa", "index")
+PAGES = ("agencies", "clinics", "about", "terms", "accessibility", "labels/usa")  # the home page shows its stages from the template
 
 
 @pytest.fixture(scope="module")
@@ -54,7 +54,7 @@ def _html(built: Path, page: str) -> str:
 
 def _headings(built: Path, page: str) -> list[tuple[int, str, str]]:
     """(level, id, inner html) of every heading of the page's text that has an id."""
-    article = _html(built, page).split('<article class="md-content__inner md-typeset">', 1)[1].split("</article>", 1)[0]
+    article = _html(built, page).split('<div class="body">', 1)[1].split('<section class="fix"', 1)[0].split("</article>", 1)[0]
     return [(int(level), anchor, inner) for level, anchor, inner in HEADING.findall(article)]
 
 
@@ -101,12 +101,10 @@ def test_the_status_line_and_the_script_come_with_every_page(built: Path) -> Non
 
 
 def test_the_icon_shows_without_hover_and_only_on_section_headings() -> None:
-    css = (ASSETS / "wiki.css").read_text(encoding="utf-8")
-    rule = css.split(".md-typeset .headerlink {", 1)[1].split("}", 1)[0]
-    assert "opacity: 1;" in rule  # Material shows it on hover only
-    assert "calc(1.2rem * var(--wiki-a11y-scale, 1))" in rule  # 24 px at least, grows with the text
-    for level in (1, 5, 6):
-        assert f".md-typeset h{level} > .headerlink" in css
+    css = (ASSETS / "style.css").read_text(encoding="utf-8")
+    rule = css.split(".body .headerlink{", 1)[1].split("}", 1)[0]
+    assert "opacity:.55" in rule and "width:28px;height:28px" in rule  # seen without hover, 24 px at least
+    assert ".body :is(h1,h5,h6)>.headerlink{display:none}" in css
 
 
 def test_the_agent_files_get_no_link_icon_and_no_anchor(built: Path) -> None:
@@ -125,7 +123,7 @@ def test_toc_search_and_references_follow_the_anchors(built: Path) -> None:
     html = _html(built, "agencies")
     stored = _stored(built, "agencies")
     for heading in stored:
-        assert f'<a href="#{heading["anchor"]}" class="md-nav__link">' in html
+        assert (heading["level"] != 2) or f'<a href="#{heading["anchor"]}"><span>' in html
     # the references keep their footnote anchors, which no heading gives
     assert f'<sup id="fnref:{IDS[1]}"><a class="footnote-ref" href="#fn:{IDS[1]}">' in html
     assert f'<li id="fn:{IDS[1]}">' in html

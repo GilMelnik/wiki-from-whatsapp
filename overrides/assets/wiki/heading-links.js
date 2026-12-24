@@ -1,6 +1,6 @@
 /* Copy-link icons of the section headings.
    Every heading of a page's text ends in the link python-markdown's toc writes
-   (<a class="headerlink" href="#anchor">, named by site.heading_links.label); wiki.css draws
+   (<a class="headerlink" href="#anchor">, named by site.heading_links.label); style.css draws
    it as an icon. Following it moves the address bar to the section, as any link does; this
    script also copies the full address of the section and says so in the status line
    (.wiki-copy-status, role="status": read out by screen readers, focus stays where it is).
@@ -36,7 +36,7 @@
 
   // One listener on the document, so it also serves pages that arrive with instant navigation.
   document.addEventListener("click", function (event) {
-    var link = event.target.closest(".md-typeset .headerlink");
+    var link = event.target.closest(".body .headerlink");
     if (!link) return;
     // Going to the section takes the focus away from the link (the browser's own step, after
     // this listener); a keyboard reader gets it back, so the focus stays where it was.
