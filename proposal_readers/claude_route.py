@@ -1,10 +1,12 @@
 """The readers through the Claude Code command (``claude -p``), on the machine's own Claude login
 (the subscription), with no tools; config section ``readers.claude``.
 
-The login is guarded twice, because the project's ``.env`` puts ``ANTHROPIC_API_KEY`` into this
-process and a ``claude`` that inherits it bills the API account: the command gets ONLY the
-environment variables named in ``keep_env``, and an answer whose first event does not say
-``apiKeySource: "none"``, or names another model than the one asked, stops the whole ``read``.
+The login is guarded, because the project's ``.env`` puts ``ANTHROPIC_API_KEY`` into this process
+and a ``claude`` that inherits it bills the API account, and because the machine's own login could
+be an API key: the command gets ONLY the environment variables named in ``keep_env``; before the
+real calls of an ``ask`` one tiny call per model (``check``) must answer; and any call, the check
+too, whose first event does not say ``apiKeySource: "none"``, or names another model than the one
+asked, stops the whole ``read``.
 """
 
 from __future__ import annotations
@@ -15,14 +17,17 @@ import os
 import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from page_engine.model.rules import object_schema
 from proposal_readers.panel import READERS_CONFIG
 from proposal_readers.routes import Answer, Call, Route, RouteError
 
 SUBSCRIPTION = "none"  # the ``apiKeySource`` of a call no API key pays for
+CHECK_SCHEMA = object_schema({"ready": {"type": "boolean"}})
 _SHOWN = 300           # characters of the command's own message kept in a reason
 
 
@@ -66,6 +71,9 @@ class ClaudeRoute(Route):
         self._stopped = False
         pool = ThreadPoolExecutor(self.config["concurrency"])
         try:
+            for checked in pool.map(self._run, self._checks(calls)):
+                if checked.error:
+                    raise RouteError(f"{checked.call.id}: {checked.error}; no reader was asked")
             for done in as_completed([pool.submit(self._run, call) for call in calls]):
                 yield done.result()
         finally:  # also when the login is refused or the user interrupts: leave nothing running
@@ -75,6 +83,14 @@ class ClaudeRoute(Route):
                 for process in self._running:
                     process.kill()
             pool.shutdown(wait=True)
+
+    def _checks(self, calls: Sequence[Call]) -> list[Call]:
+        """One tiny call per distinct model of ``calls``, run as they are."""
+        check = self.config["check"]
+        readers = {call.reader.model: call.reader for call in calls}
+        return [Call(f"login check of {model}", replace(reader, effort=check["effort"]),
+                     check["system"], check["user"], CHECK_SCHEMA, 0)
+                for model, reader in readers.items()]
 
     def _start(self, call: Call) -> subprocess.Popen[str]:
         environment = {name: os.environ[name] for name in self.config["keep_env"]
@@ -144,7 +160,8 @@ class ClaudeRoute(Route):
     def estimate(self, calls: Sequence[Call]) -> list[str]:
         return [f"{len(calls)} calls of the {self.config['command']} command, "
                 f"{sum(call.chars for call in calls)} prompt characters, on the machine's Claude "
-                "login (the subscription): nothing is billed by the call"]
+                "login (the subscription): nothing is billed by the call; one tiny login check per "
+                "model goes first"]
 
     def spent(self, answers: Sequence[Answer]) -> list[str]:
         listed = sum(answer.usage.get("total_cost_usd") or 0 for answer in answers)

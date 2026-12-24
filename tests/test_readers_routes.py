@@ -22,16 +22,23 @@ from utils.llm_client import BatchRequest, _flatten
 from utils.model_prices import usd
 
 LOGGER = logging.getLogger("readers_tests")
+FABLE = "claude-fable-5-2"
 VALUE = {"reviews": [], "summary": "ok\u2028still one line"}
-# It records what it was given beside itself, then does what ``mode.json`` says.
+CHECK = READERS_CONFIG["claude"]["check"]
+# It records what it was given beside itself, then does what ``mode.json`` says (the login check
+# and a real call each have their own output).
 FAKE_COMMAND = """#!{python}
 import json, os, sys, time
 from pathlib import Path
 here = Path(__file__).parent
 mode = json.loads((here / "mode.json").read_text(encoding="utf-8"))
-given = {{"args": sys.argv[1:], "stdin": sys.stdin.buffer.read().decode("utf-8"),
+model = sys.argv[sys.argv.index("--model") + 1]
+given = {{"at": time.time_ns(), "args": sys.argv[1:], "stdin": sys.stdin.buffer.read().decode("utf-8"),
          "env": dict(os.environ), "cwd": os.getcwd()}}
 (here / f"given-{{os.getpid()}}.json").write_text(json.dumps(given), encoding="utf-8")
+if mode["check_system"] in sys.argv:
+    sys.stdout.buffer.write(mode["check"].replace("@MODEL@", model).encode("utf-8"))
+    sys.exit(0)
 time.sleep(mode["sleep"])
 sys.stdout.buffer.write(mode["output"].encode("utf-8"))
 sys.stderr.write(mode["errors"])
@@ -49,6 +56,7 @@ class FakeCommand:
         self.path.chmod(0o755)
         self.round = root / "round"
         self.round.mkdir()
+        self.check = [self.event(model="@MODEL@"), self.result()]
         self.prints(self.event(), self.result())
 
     def event(self, **fields: Any) -> dict[str, Any]:
@@ -63,16 +71,20 @@ class FakeCommand:
         output = "\n".join(event if isinstance(event, str)
                            else json.dumps(event, ensure_ascii=False) for event in events)
         (self.root / "mode.json").write_text(json.dumps(
-            {"output": output, "sleep": sleep, "errors": errors, "code": code}), encoding="utf-8")
+            {"check_system": CHECK["system"], "check": "\n".join(map(json.dumps, self.check)),
+             "output": output, "sleep": sleep, "errors": errors, "code": code}), encoding="utf-8")
 
     def ask(self, *calls: Call, **config: Any) -> list[Answer]:
         route = ClaudeRoute(self.round, LOGGER, {**READERS_CONFIG["claude"],
                                                  "command": str(self.path), **config})
         return list(route.ask(calls or [make_call()]))
 
-    def given(self) -> list[dict[str, Any]]:
-        return [json.loads(path.read_text(encoding="utf-8"))
-                for path in sorted(self.root.glob("given-*.json"))]
+    def given(self, *, checks: bool = False) -> list[dict[str, Any]]:
+        """What the real calls (``checks``: the login checks) were given, the first first."""
+        found = [json.loads(path.read_text(encoding="utf-8"))
+                 for path in self.root.glob("given-*.json")]
+        return sorted((given for given in found if (CHECK["system"] in given["args"]) is checks),
+                      key=lambda given: given["at"])
 
 
 @pytest.fixture()
@@ -113,6 +125,45 @@ def test_another_login_or_model_stops_the_read(command: FakeCommand) -> None:
         command.ask()
     with pytest.raises(RouteError, match="cannot be run"):
         command.ask(command=str(command.root / "no-such-command"))
+
+
+def model_of(given: dict[str, Any]) -> str:
+    return given["args"][given["args"].index("--model") + 1]
+
+
+def test_one_tiny_check_per_model_runs_before_the_real_calls(command: FakeCommand,
+                                                             monkeypatch: pytest.MonkeyPatch
+                                                             ) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up-key")
+    command.prints(command.event(model="claude-opus-5-5"), command.result())
+    calls = [make_call("G01-A", 1), make_call("G01-B", 2), make_call("G02-A", 1)]
+    assert [answer.value for answer in command.ask(*calls)] == [VALUE] * 3  # no check among them
+    [check] = command.given(checks=True)
+    real = command.given()
+    assert len(real) == 3 and check["at"] < real[0]["at"]
+    assert check["stdin"] == CHECK["user"] and "ANTHROPIC_API_KEY" not in check["env"]
+    assert check["args"][check["args"].index("--effort") + 1] == CHECK["effort"]
+    differs = {CHECK["system"], CHECK["effort"], check["args"][-1]}
+    assert [arg for arg in check["args"] if arg not in differs] == [
+        arg for arg in real[0]["args"] if arg not in {calls[0].system, "high",
+                                                      real[0]["args"][-1]}]
+    with pytest.raises(RouteError):  # the fake's real call names opus also when asked for Fable
+        command.ask(calls[0], make_call("G01-C", 3, FABLE))
+    assert sorted(map(model_of, command.given(checks=True))) == [
+        FABLE, "claude-opus-5-5", "claude-opus-5-5"]
+
+
+@pytest.mark.parametrize(("event", "result", "why"), [
+    ({"apiKeySource": "user"}, {}, "login check of claude-opus-5-5: .* apiKeySource 'user'"),
+    ({"model": "claude-sonnet-5-5"}, {}, "'claude-sonnet-5-5', not the model asked for"),
+    ({}, {"is_error": True, "result": "Please log in"}, "Please log in; no reader was asked")])
+def test_a_failed_check_stops_the_read_before_any_real_call(
+        command: FakeCommand, event: dict[str, Any], result: dict[str, Any], why: str) -> None:
+    command.check = [command.event(**{"model": "@MODEL@", **event}), command.result(**result)]
+    command.prints(command.event(), command.result())
+    with pytest.raises(RouteError, match=why):
+        command.ask(make_call(), make_call("G01-B", 2))
+    assert len(command.given(checks=True)) == 1 and command.given() == []
 
 
 def test_a_refused_login_leaves_nothing_running(command: FakeCommand) -> None:
@@ -192,7 +243,6 @@ def made() -> list[FakeClient]:
     return FakeClient.made
 
 
-FABLE = "claude-fable-5-2"
 CALLS = [make_call("G01-A", 1), make_call("G01-B", 2), make_call("G01-C", 3, FABLE)]
 
 
