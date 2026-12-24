@@ -7,9 +7,11 @@ ids, the owner's rule (``proposal_readers.rule``), the merge into the site's rev
 - what the readers are told: its brief (``briefs/<name>.md``), the ``instructions`` of the model
   whose proposals they judge, the ``schema`` of their answer and what else must hold of one entry
   (``entry_problem``);
-- what they are shown and what they judge: ``ProposalsNow.packet``, a page's files and its ITEMS
-  (an item can be a whole proposal, as a language edit is, or a part of one);
-- what the orchestrator reads himself: ``own_statuses`` and ``shown``;
+- what they are shown and what they judge: ``ProposalsNow.packet``, a page's files, its block in
+  the user message (``Packet.parts``) and its ITEMS (an item can be a whole proposal, as a
+  language edit is, or a part of one), and ``ProposalsNow.shared``, what stands before the pages;
+- what the orchestrator reads himself: ``own_statuses``, ``shown`` and ``said``, and what his
+  answers count for (``readings``);
 - how the reviews look on the site: ``published``, checked by the site's own checker;
 - what the outcome MEANS: ``decision`` (a ``Decision``): what it still needs of the orchestrator
   beyond the rule, the reviews it writes, and what becomes of the items that pass and of those
@@ -27,7 +29,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from page_engine.fixes.fixes_file import PROPOSED, page_proposals
 from page_engine.runs.fix_store import FixStore, Proposals
@@ -53,16 +55,29 @@ def reason(problem: str) -> str:
     return problem.partition(":")[0]
 
 
+class Part(NamedTuple):
+    """One part of what the readers are shown of a page: its ``tag`` in the user message, the
+    ending of its file (``groups/G<nn>/<page>.<ending>``) and its ``text``."""
+
+    tag: str
+    ending: str
+    text: str
+
+
 @dataclass(frozen=True)
 class Packet:
-    """What the readers are shown of one page (``article``, ``edits``: the two files' text), its
-    ``items`` (``{item id: {page, ...}}``) and its ``words``."""
+    """What the readers are shown of one page (``article``, and ``edits``: its proposals as
+    text), its ``items`` (``{item id: {page, ...}}``) and its ``words``."""
 
     page_id: str
     article: str
     edits: str
     items: dict[str, dict[str, Any]]
     words: int
+
+    def parts(self) -> list[Part]:
+        """The parts of the page's block in the user message, in order."""
+        return [Part("article", "page.md", self.article), Part("edits", "edits.md", self.edits)]
 
 
 class ProposalsNow(ABC):
@@ -84,6 +99,10 @@ class ProposalsNow(ABC):
         found = {page_id: list(self.waiting(page_id).values())
                  for page_id in self.wiki.fixes["pages"]}
         return {page_id: proposals for page_id, proposals in found.items() if proposals}
+
+    def shared(self) -> dict[str, str]:
+        """What every group is shown before its pages, by tag (nothing)."""
+        return {}
 
     @abstractmethod
     def packet(self, page_id: str, proposals: Sequence[Mapping[str, Any]]) -> Packet:
@@ -137,6 +156,8 @@ class Kind(ABC):
     own_statuses: tuple[str, ...]
     # Whether a round can be a second reading of corrected proposals (``prepare --refix-of``).
     second_reading = True
+    # Whether the reviews file is backed up before a round is merged into it.
+    backs_up_reviews = False
 
     def __init__(self, step: str, reviews_path: Path, proposals: Proposals,
                  rounds: Path | None = None) -> None:
@@ -176,6 +197,18 @@ class Kind(ABC):
     @abstractmethod
     def shown(self, item_id: str, item: Mapping[str, Any]) -> list[str]:
         """The lines that show an item to the orchestrator."""
+
+    def said(self, name: str, review: Mapping[str, Any], item: Mapping[str, Any]) -> list[str]:
+        """The lines that show him what the reader ``name``, who does not call the item sound,
+        said of it and would write."""
+        lines = [f"{name} says {review['verdict'].upper()}: {review['note'].strip()}"]
+        if review.get("suggestion"):
+            lines.append(f"{name} would write: {review['suggestion']}")
+        return lines
+
+    def readings(self, stage: Round) -> Readings:
+        """A round as read, with which items pass the rule."""
+        return Readings.of(stage)
 
     @abstractmethod
     def published(self, now: ProposalsNow, readings: Readings) -> ReviewPages:

@@ -5,13 +5,13 @@ its words nor its items pass the caps (a page above a cap has a group of its own
 ``refix_of`` it is a SECOND READING: the corrected proposals of that round's ``refix.json``
 (``{item id: {the version's fields, "by": [who wrote it]}}``) under the ids of the ones they
 correct, with the same brief, so the readers are not told that they are corrections; every one
-must fit its page alone.
+must fit its page alone. A kind without second readings (``Kind.second_reading``) refuses it.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from page_engine.fixes.reviews_file import VERSIONS, in_version
@@ -39,12 +39,20 @@ def grouped(packets: Sequence[Packet], max_words: int, max_items: int) -> list[d
     return groups
 
 
-def user_message(instructions: str, packets: Sequence[Packet]) -> str:
-    """The user message of a group (at call time a line that names the reader goes before it,
+def _block(tag: str, text: str) -> str:
+    return f"<{tag}>\n{text}\n</{tag}>"
+
+
+def user_message(instructions: str, packets: Sequence[Packet],
+                 shared: Mapping[str, str] | None = None) -> str:
+    """The user message of a group: the instructions, what every group is shown (``shared``, by
+    tag) and each page's block (at call time a line that names the reader goes before it,
     ``proposal_readers.read``)."""
-    pages = "\n\n".join(f'<page id="{packet.page_id}">\n<article>\n{packet.article}\n</article>\n'
-                        f"<edits>\n{packet.edits}\n</edits>\n</page>" for packet in packets)
-    return f"<editor_instructions>\n{instructions}\n</editor_instructions>\n\n{pages}\n"
+    before = {"editor_instructions": instructions, **(shared or {})}
+    pages = ["\n".join([f'<page id="{packet.page_id}">',
+                        *(_block(part.tag, part.text) for part in packet.parts()), "</page>"])
+             for packet in packets]
+    return "\n\n".join([*(_block(tag, text) for tag, text in before.items()), *pages]) + "\n"
 
 
 def corrected(now: ProposalsNow, first: Round) -> dict[str, list[dict[str, Any]]]:
@@ -90,6 +98,7 @@ def prepare(kind: Kind, stage: Round, files: PageFiles, logger: logging.Logger, 
     if not packets:
         raise StageError(f"no {kind.name} proposal waits for a decision; nothing to read")
     groups = grouped(list(packets.values()), max_words, max_items)
+    shared = now.shared()
     items = {item_id: item for group in groups for page_id in group["pages"]
              for item_id, item in packets[page_id].items.items()}
     stage.prompts.mkdir(parents=True, exist_ok=True)
@@ -99,10 +108,10 @@ def prepare(kind: Kind, stage: Round, files: PageFiles, logger: logging.Logger, 
         folder.mkdir(parents=True)
         shown = [packets[page_id] for page_id in group["pages"]]
         for packet in shown:
-            (folder / f"{packet.page_id}.page.md").write_text(packet.article, encoding="utf-8")
-            (folder / f"{packet.page_id}.edits.md").write_text(packet.edits, encoding="utf-8")
-        stage.prompt_path(group["name"]).write_text(user_message(kind.instructions, shown),
-                                                    encoding="utf-8")
+            for part in packet.parts():
+                (folder / f"{packet.page_id}.{part.ending}").write_text(part.text, encoding="utf-8")
+        stage.prompt_path(group["name"]).write_text(
+            user_message(kind.instructions, shown, shared), encoding="utf-8")
     write_json_file(groups, stage.groups_path)
     write_json_file(items, stage.items_path)
     write_json_file({

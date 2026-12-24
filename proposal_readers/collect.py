@@ -24,20 +24,18 @@ from proposal_readers.rule import OWN_FILES, outcome_of
 from utils.json_io import write_json_file
 
 
-def _own_block(kind: Kind, item_id: str, item: Mapping[str, Any], entry: Mapping[str, Any]
-               ) -> list[str]:
-    """One item as the orchestrator reads it."""
+def _own_block(kind: Kind, item_id: str, item: Mapping[str, Any],
+               reviews: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """One item as the orchestrator reads it (``reviews``: the readers' reviews of it)."""
     lines = kind.shown(item_id, item)
-    for name, verdict in entry["verdicts"].items():
-        if verdict != SOUND:
-            lines.append(f"{name} says {verdict.upper()}: {entry['notes'].get(name, '')}")
-            if name in entry["suggestions"]:
-                lines.append(f"{name} would write: {entry['suggestions'][name]}")
+    for name, review in reviews.items():
+        if review["verdict"] != SOUND:
+            lines += kind.said(name, review, item)
     return [*lines, ""]
 
 
-def _own_files(kind: Kind, stage: Round, status: str, outcome: Mapping[str, Mapping[str, Any]]
-               ) -> tuple[int, int]:
+def _own_files(kind: Kind, stage: Round, status: str, outcome: Mapping[str, Mapping[str, Any]],
+               found: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> tuple[int, int]:
     """Write the orchestrator's files of the items with ``status`` that he has not answered yet;
     returns how many they are and how many he answered before."""
     name, letter = OWN_FILES[status]
@@ -54,7 +52,7 @@ def _own_files(kind: Kind, stage: Round, status: str, outcome: Mapping[str, Mapp
     chunk = READERS_CONFIG["own_chunk"]
     for number, start in enumerate(range(0, len(left), chunk), first):
         lines = [line for item_id in left[start:start + chunk]
-                 for line in _own_block(kind, item_id, stage.items[item_id], outcome[item_id])]
+                 for line in _own_block(kind, item_id, stage.items[item_id], found[item_id])]
         (folder / f"{letter}{number:02d}.md").write_text("\n".join(lines), encoding="utf-8")
     return len(left), len(judged)
 
@@ -91,6 +89,6 @@ def collect(kind: Kind, stage: Round, logger: logging.Logger) -> None:
     write_json_file(outcome, stage.outcome_path)
     _log_counts(outcome, found, missing, logger)
     for status in kind.own_statuses:
-        left, judged = _own_files(kind, stage, status, outcome)
+        left, judged = _own_files(kind, stage, status, outcome, found)
         logger.info(f"for the orchestrator, {status}: {left} items not yet answered (answered: "
                     f"{judged}), in {OWN_FILES[status][0]}/")

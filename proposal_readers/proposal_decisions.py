@@ -48,7 +48,11 @@ WAITS = "it does not pass, so the edit waits for the owner."
 class PickedReviews:
     """The reviews of a round's proposals. ``deciding``: they are written with the decision, so
     the orchestrator's review of each is due and says what became of it; else (``publish``) only
-    what he answered is shown and nothing is said to be accepted."""
+    what he answered is shown and nothing is said to be accepted. What a kind says or builds in
+    its own way is in the methods below ``pages`` and in ``picks``."""
+
+    # The sentence of each pick that names no version.
+    picks = PICKS
 
     def __init__(self, now: ProposalsNow, readings: Readings, *, deciding: bool) -> None:
         self.now = now
@@ -68,8 +72,32 @@ class PickedReviews:
             reviews = [self._reader(name, entry, proposal) for name in entry["verdicts"]]
             own = self.own(entry, proposal)
             pages.setdefault(page_id, {})[item_id] = {
-                "of": fix_of(proposal, self.now.name), "reviews": reviews + ([own] if own else [])}
+                "of": fix_of(proposal, self.now.name),
+                "reviews": self.finished(reviews + ([own] if own else []), proposal)}
         return pages
+
+    def finished(self, reviews: list[dict[str, Any]], proposal: Mapping[str, Any]
+                 ) -> list[dict[str, Any]]:
+        """The reviews of a proposal, once all are made (as they are)."""
+        return reviews
+
+    def left_out(self, misfit: str) -> str:
+        """What a reader's note says of a version the page refuses."""
+        return f"(This reader's own replacement is left out: {misfit})"
+
+    def reader_version(self, name: str, entry: Mapping[str, Any], proposal: Mapping[str, Any]
+                       ) -> dict[str, Any] | None:
+        """The version the reader ``name`` wrote (``None``: none); not checked."""
+        suggestion = entry["suggestions"].get(name)
+        return None if suggestion is None else self.now.reader_version(proposal, suggestion)
+
+    def own_version(self, mine: Mapping[str, Any], proposal: Mapping[str, Any]) -> dict[str, Any]:
+        """The orchestrator's own version, his pick (``StageError``: it has not the shape of
+        one)."""
+        shape = self.versions.problem(mine["pick"])
+        if shape:
+            raise StageError(f"{proposal['id']}: the orchestrator's own version: {shape}")
+        return mine["pick"]
 
     def _misfit(self, proposal: Mapping[str, Any], version: Mapping[str, Any]) -> str:
         return self.now.problem(in_version(proposal, version, self.now.name))
@@ -80,19 +108,18 @@ class PickedReviews:
         verdict = entry["verdicts"][name]
         note = entry["notes"].get(name) or ("Sound." if verdict == SOUND else
                                             "The reader wrote no note.")
-        suggestion = entry["suggestions"].get(name)
-        version = None if suggestion is None else self.now.reader_version(proposal, suggestion)
+        version = self.reader_version(name, entry, proposal)
         if version is not None:
             misfit = self._misfit(proposal, version)
             if misfit:
-                note += f" (This reader's own replacement is left out: {misfit})"
+                note += f" {self.left_out(misfit)}"
                 version = None
         return {"by": name, "verdict": verdict, "note": note, "suggestion": version}
 
     def own(self, entry: Mapping[str, Any], proposal: Mapping[str, Any]) -> dict[str, Any] | None:
         """The orchestrator's review of a proposal (``None``: there is none to show)."""
         mine = self.readings.own.get(proposal["id"])
-        if entry["status"] == KEEP:
+        if entry["status"] == KEEP and proposal["id"] in self.readings.kept:
             return ({"by": ORCHESTRATOR, "verdict": SOUND, "note": ALL_SOUND, "suggestion": None}
                     if self.deciding else None)
         if mine is None:
@@ -120,21 +147,16 @@ class PickedReviews:
             raise StageError(f"{item_id}: the pick and the verdict {verdict!r} disagree (a sound "
                              "proposal is picked as proposed; the model's is picked only when it "
                              "is sound or borderline)")
-        if isinstance(pick, str) and pick in PICKS:
-            return PICKS[pick], None
+        if isinstance(pick, str) and pick in self.picks:
+            return self.picks[pick], None
         if isinstance(pick, str):
-            suggestion = entry["suggestions"].get(pick)
-            version = (None if suggestion is None
-                       else self.now.reader_version(proposal, suggestion))
+            version = self.reader_version(pick, entry, proposal)
             if version is None:
                 raise StageError(f"{item_id}: {pick!r} is no pick: that reader wrote no version "
                                  "of their own")
             sentence = f"My pick: {pick.replace('reader-', 'Reader ')}'s version."
         else:
-            sentence, version = PICK_OWN, pick
-            shape = self.versions.problem(version)
-            if shape:
-                raise StageError(f"{item_id}: the orchestrator's own version: {shape}")
+            sentence, version = PICK_OWN, self.own_version(mine, proposal)
         misfit = self._misfit(proposal, version)
         if misfit:
             raise StageError(f"{item_id}: the picked version does not fit the page: "
@@ -146,6 +168,9 @@ class RuleDecision(Decision):
     """A first reading: what passes is accepted as the model proposed it, page by page (one
     accept, one backup and one undo a page); the rest stays proposed with the orchestrator's
     pick."""
+
+    # What builds the reviews it writes.
+    reviews_of_round: type[PickedReviews] = PickedReviews
 
     def __init__(self, now: ProposalsNow, readings: Readings, logger: logging.Logger) -> None:
         self.now, self.readings, self.logger = now, readings, logger
@@ -170,7 +195,7 @@ class RuleDecision(Decision):
             raise StageError(f"{len(gone)} items of the round are no longer proposed: {gone[:6]}")
 
     def reviews(self) -> ReviewPages:
-        return PickedReviews(self.now, self.readings, deciding=True).pages()
+        return self.reviews_of_round(self.now, self.readings, deciding=True).pages()
 
     def lines(self) -> list[str]:
         outcome = self.readings.outcome
