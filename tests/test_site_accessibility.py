@@ -108,6 +108,26 @@ def test_high_contrast_reaches_7_to_1() -> None:
         assert contrast(scheme["brand-ink"], scheme["brand"]) >= 7
         assert contrast(scheme["old"], scheme["old-bg"]) >= 7
 
+def test_motion_stops_for_the_system_and_for_the_menu_and_every_link_is_highlighted() -> None:
+    """What the statement says of motion and of the highlighted links, pseudo-elements included."""
+    still = "{animation-duration:0s!important;animation-iteration-count:1!important;transition:none!important;scroll-behavior:auto!important}"
+    assert "@media(prefers-reduced-motion:reduce){*,*::before,*::after" + still in CSS
+    assert "html.wiki-a11y-still *,html.wiki-a11y-still *::before,html.wiki-a11y-still *::after{transition:none!important" in CSS
+    assert "html.wiki-a11y-links a{background:#ffeb3b!important;color:#000!important;text-decoration:underline 2px!important" in CSS
+
+
+def test_every_text_size_follows_the_menu_without_a_limit_and_a_found_word_is_in_the_text_colour() -> None:
+    assert "min(var(--wiki-a11y-scale" not in CSS  # headings reach 200 % as the statement says
+    assert "mark{background:var(--mark);color:var(--ink);" in CSS  # its contrast is the one computed above
+
+
+def test_the_menu_stays_closed_in_a_browser_without_popovers() -> None:
+    """Such a browser does not hide the menu by itself: the sheet does, and the script opens it."""
+    assert "@supports not selector(:popover-open){.topics{display:none}.topics.open{display:block}" in CSS
+    script = (ASSETS / "wiki.js").read_text(encoding="utf-8")
+    assert "if (!('popover' in HTMLElement.prototype))" in script and "menu.classList.toggle('open'" in script
+
+
 def test_every_switch_of_the_menu_has_its_style_and_label() -> None:
     script = (ASSETS / "a11y.js").read_text(encoding="utf-8")
     for name in A11Y["toggles"]:

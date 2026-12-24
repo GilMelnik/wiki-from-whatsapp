@@ -12,7 +12,8 @@
   heading, a link, code or the references, and not on the page that explains the word.
 - **The home page and the menu.** The stages, their topics and pages, and the tags, from the
   navigation step 12 writes; a stage's line is the first paragraph under its heading in
-  ``index.md``.
+  ``index.md``, and the invitation to the About page is the question and the link that close
+  that file's opening.
 - **Search.** ``search/titles.js`` (page and section titles, small, loaded first) and
   ``search/text.js`` (the text of the sections), for ``assets/wiki/wiki.js``.
 
@@ -56,6 +57,7 @@ _CLOSED = frozenset({"a", "h1", "h2", "h3", "h4", "h5", "h6", "sup", "code", "pr
 _LETTER = "א-תa-zA-Z0-9"
 _PREFIX = "[והבלמשכ]{0,2}"
 _STAGE = re.compile(r"^## (.+?)(?:[ \t]*\{#([^}\s]+)\})?[ \t]*\n+(?!#)(\S.*)$", re.MULTILINE)
+_INVITATION = re.compile(r"([^.?!\n]+\?)\s*\[([^\]]+)\]\(([\w-]+)\.md\)")
 
 
 def short_date(months: Sequence[Month]) -> tuple[str, str] | None:
@@ -141,6 +143,13 @@ def stage_lines(home: str) -> dict[str, str]:
     return {title.strip(): line.strip() for title, _, line in _STAGE.findall(home)}
 
 
+def invitation(home: str) -> dict[str, str] | None:
+    """The question and the link that close the opening of the home page's docs file, and the
+    page the link leads to; ``None``: the opening holds none."""
+    match = _INVITATION.search(home.partition("\n## ")[0])
+    return {"question": match.group(1).strip(), "link": match.group(2), "page": match.group(3)} if match else None
+
+
 class Reader:
     """One build's stages, tags and sections (what the templates get as ``reader``)."""
 
@@ -149,6 +158,7 @@ class Reader:
         self.tags: list[dict[str, Any]] = []
         self.sections: dict[str, list[dict[str, Any]]] = {}
         self.cards: list[dict[str, Any]] = []
+        self.invite: dict[str, str] | None = None
 
     @property
     def articles(self) -> list[Page]:
@@ -189,7 +199,9 @@ def on_nav(nav: Navigation, config: MkDocsConfig, files: Files) -> Navigation:
     _reader = Reader()
     labels = config.extra["agent_markdown"]["labels_dir"] + "/"
     home = Path(config.docs_dir) / "index.md"
-    lines = stage_lines(home.read_text(encoding="utf-8")) if home.is_file() else {}
+    text = home.read_text(encoding="utf-8") if home.is_file() else ""
+    lines = stage_lines(text)
+    _reader.invite = invitation(text)
     for item in nav.items:
         if not item.is_section:
             continue
@@ -244,7 +256,7 @@ def on_page_context(context: dict[str, Any], page: Page, config: MkDocsConfig, n
     before, after = _reader.neighbours(page)
     context["reader"] = {
         "stages": _reader.stages, "tags": _reader.tags, "cards": _reader.cards, "count": len(_reader.articles),
-        "stage": _reader.stage_of(page), "before": before, "after": after,
+        "stage": _reader.stage_of(page), "before": before, "after": after, "invite": _reader.invite,
         "toc": [section for section in _reader.sections.get(page.file.src_uri, []) if section["level"] == 2],
     }
     return context
@@ -253,7 +265,7 @@ def on_page_context(context: dict[str, Any], page: Page, config: MkDocsConfig, n
 def on_template_context(context: dict[str, Any], template_name: str, config: MkDocsConfig) -> dict[str, Any]:
     """The pages mkdocs makes without a docs file (404.html) have the menu too."""
     context["reader"] = {"stages": _reader.stages, "tags": _reader.tags, "cards": [], "count": len(_reader.articles),
-                         "stage": None, "before": None, "after": None, "toc": []}
+                         "stage": None, "before": None, "after": None, "invite": None, "toc": []}
     return context
 
 

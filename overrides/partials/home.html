@@ -1,5 +1,6 @@
 {#- The home page: the search, the stages, short answers, the main tags. Its words are
-    `site.reader.home` of config.json. The opening of index.md is what the agents' copy opens with. -#}
+    `site.reader.home` of config.json. The opening of index.md is what the agents' copy opens with;
+    its invitation to the About page (`reader.invite`) stands under the note. -#}
 {% import "partials/icons.html" as icons %}
 {% set r = config.extra.reader %}
 {% set h = r.home %}
@@ -12,7 +13,8 @@
     <div class="hits" hidden></div><span class="vh live" role="status"></span>
   </form>
   <p class="try"><span>{{ h.examples_label }}</span>{% for each in h.examples %}<button type="button" data-q="{{ each | e }}">{{ each }}</button>{% endfor %}</p>
-  <p class="note">{{ h.note }} <a href="#notice">{{ r.full_notice }}</a></p>
+  <p class="note">{{ h.note }} <a href="#notice">{{ r.full_notice }}</a>
+    {%- if reader.invite %}<span class="how">{{ reader.invite.question }} <a href="{{ (reader.invite.page ~ '/') | url }}">{{ reader.invite.link }}</a></span>{% endif %}</p>
 </div>
 <img src="{{ share.file | url }}" width="{{ share.width }}" height="{{ share.height }}" alt="{{ share.alt | e }}" fetchpriority="high"></section>
 

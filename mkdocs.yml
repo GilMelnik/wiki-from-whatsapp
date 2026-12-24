@@ -104,32 +104,7 @@ extra:
     not_found_text: אולי הכתובת השתנתה. אפשר לחפש, או לפתוח את התפריט.
     term_more: לקריאה נוספת
     term_close: סגירה
-    about_short:
-    - הוויקי נכתב בבינה מלאכותית, על סמך שיחות בקבוצת הוואטסאפ, ואדם בודק ומתקן לאורך
-      הדרך.
-    - חברי הקבוצה, פונדקאיות, תורמות וילדים לא מופיעים בשמם. סוכנויות, מרפאות ואנשי
-      מקצוע כן.
-    about_full: איך זה נבנה, שלב אחר שלב
-    contribute:
-      file: contribute.md
-      repository: https://github.com/GilMelnik/wiki-from-whatsapp
-      title: מצאתם טעות? חסר משהו?
-      text: העתיקו את ההוראה, הדביקו אותה לסוכן ה-AI שלכם וכתבו לו מה לתקן. הוא יכין
-        את השינוי בגיטהאב.
-      button: העתקת ההוראה
-      copied: הועתק. עכשיו מדביקים לסוכן
-      failed: 'ההעתקה נכשלה. אפשר לסמן ולהעתיק מכאן:'
-      how: איך זה עובד
-      footer: איך מתקנים
-      prompt: 'אני רוצה להציע תיקון לוויקי פונדקאות לגייז.
-
-        קודם קרא את ההוראות: {guide}
-
-        הדף: {title}, {url}
-
-        הקובץ: {file}
-
-        מה לתקן: '
+    fix_title: מצאתם טעות? חסר משהו?
     home:
       title: פונדקאות לגייז, מניסיון של אבות
       lead: '{count} דפים על כל שלב בדרך, לפי מה שאבות גאים ואבות לעתיד כתבו זה לזה
@@ -255,7 +230,8 @@ extra:
       anchor: match-waiting-time
     - words:
       - ESTA
-      tip: אישור כניסה לארה״ב בלי ויזה, למי שיש לו דרכון זר מתאים. עד 90 יום.
+      tip: אישור כניסה לארה״ב בלי ויזה, למי שיש לו דרכון ביומטרי לעשר שנים. עד 90
+        יום.
       page: us-visa-esta
       anchor: visa-or-esta
     - words:
@@ -340,7 +316,6 @@ extra:
     - about.md
     - terms.md
     - accessibility.md
-    - contribute.md
     dates:
       months:
       - ינואר
@@ -424,9 +399,7 @@ not_in_nav: '/david-shield.md
 
   /terms.md
 
-  /accessibility.md
-
-  /contribute.md'
+  /accessibility.md'
 nav:
 - בית: index.md
 - לפני שמתחילים:
