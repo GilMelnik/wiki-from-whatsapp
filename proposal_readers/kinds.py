@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
+from proposal_readers.fixes import FixesKind
 from proposal_readers.kind import Kind
 from proposal_readers.language import LanguageKind
 
-KINDS: dict[str, Kind] = {kind.name: kind for kind in (LanguageKind(),)}
+KINDS: dict[str, Kind] = {kind.name: kind for kind in (LanguageKind(), FixesKind())}
