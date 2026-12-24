@@ -138,6 +138,9 @@ def test_home_page_shows_the_search_the_stages_and_the_tags(built_site: Path) ->
     # the agents read the generated opening: the group's months and the scope note
     intro, note = OWN.body(HOME_FILE).split("\n\n")
     assert "ינואר 2023" in intro and "יוני 2024" in intro and intro.endswith("](about.md).")
+    # its invitation to the About page stands on the home page in the owner's own words
+    invite = re.search(r"([^.?!]+\?) \[([^\]]+)\]\(about\.md\)\.$", intro)
+    assert f'<span class="how">{invite.group(1).strip()} <a href="about/">{invite.group(2)}</a></span>' in main
     twin = _html(built_site, "index.md")
     assert "ינואר 2023" in twin and note in twin
 
@@ -164,12 +167,10 @@ def test_terms_page_carries_the_contact_address_and_is_linked_from_banner_and_fo
     )
 
 
-def test_about_page_opens_short_and_keeps_the_approved_text_below(built_site: Path) -> None:
+def test_about_page_shows_its_text_at_once_and_is_linked_from_every_header(built_site: Path) -> None:
     pages = _all_html(built_site)
-    html = pages["about/index.html"]
-    short, full = html.split('<div class="body">', 1)[1].split('<details class="long">', 1)
-    assert all(f"<p>{line}</p>" in short for line in SITE["reader"]["about_short"])
-    assert "<h2" not in short and full.count("<h2") >= 4
+    body = pages["about/index.html"].split('<div class="body">', 1)[1].split("</article>", 1)[0]
+    assert "<details" not in body and body.count("<h2") >= 4  # the approved text, nothing folded away
     for name in ("index.html", "agencies/index.html", "404.html"):  # from the header of every page
         assert re.search(r'href="(?:\.\./|/)*about/"', pages[name]), name
     config = yaml.safe_load((built_site / "mkdocs.yml").read_text(encoding="utf-8"))
@@ -213,7 +214,7 @@ def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(bu
     """Each step: its bold title alone (no period), then the text (with its bullets), the
     numbers and the models as paragraphs of the same item; twelve items, one list."""
     steps = about_steps()
-    article = _html(built_site, "about/index.html").split('<details class="long">', 1)[1].split("</details>", 1)[0]
+    article = _html(built_site, "about/index.html").split('<div class="body">', 1)[1].split("</article>", 1)[0]
     assert article.count("<ol") == 1  # a list broken by a step's text would restart at 1
     numbered = article.split("<ol>", 1)[1].split("</ol>", 1)[0]
     items = re.split(r"<li>\s*<p><strong>", numbered)[1:]
@@ -235,7 +236,7 @@ def test_about_page_is_one_numbered_list_of_the_steps_with_their_parts_inside(bu
 def test_about_page_percents_are_plain_numbers_before_the_sign(built_site: Path) -> None:
     """The sign stands right of the number on the right-to-left page only when nothing wraps
     the number: no tag between them, no isolation around it."""
-    article = _html(built_site, "about/index.html").split('<details class="long">', 1)[1].split("</details>", 1)[0]
+    article = _html(built_site, "about/index.html").split('<div class="body">', 1)[1].split("</article>", 1)[0]
     signs = [match.start() for match in re.finditer("%", article)]
     assert len(signs) == sum(step["numbers"].count("%") for step in about_steps()) == 7
     assert all(article[sign - 1].isdigit() for sign in signs)

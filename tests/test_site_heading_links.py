@@ -103,7 +103,7 @@ def test_the_status_line_and_the_script_come_with_every_page(built: Path) -> Non
 def test_the_icon_shows_without_hover_and_only_on_section_headings() -> None:
     css = (ASSETS / "style.css").read_text(encoding="utf-8")
     rule = css.split(".body .headerlink{", 1)[1].split("}", 1)[0]
-    assert "opacity:.55" in rule and "width:28px;height:28px" in rule  # seen without hover, 24 px at least
+    assert "opacity" not in rule and "width:28px;height:28px" in rule  # seen without hover in the text's own contrast, 24 px at least
     assert ".body :is(h1,h5,h6)>.headerlink{display:none}" in css
 
 

@@ -1,5 +1,5 @@
 /* The pages' script: the light/dark switch, the reference marks, the search, where the reader is
-   in the page, old dates, the explanations of hard words and the "tell your AI" button. The words
+   in the page, old dates, the explanations of hard words and the menu on a browser without popovers. The words
    it shows come from the page (config.json, `site.reader`), except the search's. */
 (() => {
   // theme and references: kept per browser, applied before first paint by the script in <head>
@@ -164,14 +164,16 @@
     } else if (e.target === sheet || e.target.closest('.shut, .sheet .go')) sheet.close();
   });
 
-  // ---- the words for the reader's own AI agent
-  document.addEventListener('click', e => {
-    const b = e.target.closest('.copy'); if (!b) return;
-    const box = b.closest('.fix').querySelector('textarea'), label = b.dataset.label ||= b.textContent;
-    const say = t => { b.textContent = t; clearTimeout(b.timer); b.timer = setTimeout(() => { b.textContent = label; }, 4000); document.querySelector('.wiki-copy-status').textContent = ''; };
-    const no = () => { say(b.dataset.failed); box.hidden = false; box.select(); };
-    navigator.clipboard ? navigator.clipboard.writeText(box.value).then(() => say(b.dataset.copied), no) : no();
-  });
+  // ---- a browser without popovers: the menu's buttons open and close it (style.css keeps it closed until then)
+  if (!('popover' in HTMLElement.prototype)) {
+    const menu = document.getElementById('topics'), shut = () => menu.classList.remove('open');
+    document.addEventListener('click', e => {
+      const b = e.target.closest('[popovertarget=topics]');
+      if (b) menu.classList.toggle('open', b.getAttribute('popovertargetaction') !== 'hide' && !menu.classList.contains('open'));
+      else if (!e.target.closest('#topics')) shut();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+  }
 
   const init = () => {
   sync();

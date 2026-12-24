@@ -13,7 +13,6 @@
 {{ contact[0] | e }}<a href="mailto:{{ email | e }}">{{ email | e }}</a>{{ contact[1] | e }}</p>
 <p>{{ disclaimer.gender_note | e }}</p></section>
 <nav class="wiki-footer-lines" aria-label="{{ config.site_name | e }}">
-<a href="{{ (config.extra.reader.contribute.file[:-3] ~ '/') | url }}">{{ config.extra.reader.contribute.footer }}</a>
 <a href="{{ config.extra.terms_path | url }}">{{ config.extra.terms_footer_text | e }}</a>
 <a href="{{ config.extra.accessibility.path | url }}">{{ config.extra.accessibility.title | e }}</a></nav>
 {% if config.extra.coffee_url %}<p class="coffee">{{ config.extra.coffee_text | e }} <a href="{{ config.extra.coffee_url | e }}" target="_blank" rel="noopener">{{ config.extra.coffee_link_text | e }}</a></p>{% endif %}
