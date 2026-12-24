@@ -21,7 +21,7 @@ of the latest one), then writes:
   intro with the months of the first and the last message, a note on which country's surrogacy
   most pages describe; ``info_pages``), then the plan's tree with each page's one-line
   description;
-- ``docs/about.md`` ("how this wiki was made", linked only from the home page; its numbers are
+- ``docs/about.md`` ("how this wiki was made", linked from the header and the home page; its numbers are
   counted from the pipeline's files, ``process_numbers``: a number whose file is missing stops
   the build with ``MissingNumber`` naming it and the file; step 10's sentence is left out when
   no refined section was accepted),
@@ -42,6 +42,8 @@ of the latest one), then writes:
   (``index.agent_files``), so a docs file edited in the git repository reaches the agents' copy
   in the deploy that publishes it;
 - ``mkdocs.yml``: the navigation in the plan's order plus the site settings of ``config.json``;
+  the pages' look is ``overrides/``, and ``reader_hook.py`` gives it the dates, the hard words,
+  the menu and the search files;
   every section heading carries a copy-link icon (the ``toc`` permalink, named by
   ``site.heading_links.label``; ``overrides/assets/wiki/heading-links.js`` copies the link);
 - ``heading_anchors.json`` (step 12's data folder): every h2–h4 heading of the pages above has
@@ -100,7 +102,7 @@ from step_5_same_complaint.claim_records import ClaimSources, load_claim_records
 from step_5_same_complaint.release import withheld_ids
 from step_6_plan.hebrew_first import fails, latin_first
 from step_11_proofread.proofreader import sentence_split
-from step_12_site import agent_hook, heading_hook, hebrew_search
+from step_12_site import agent_hook, heading_hook, hebrew_search, reader_hook
 from step_12_site.agent_pages import AgentPages, agent_settings
 from step_12_site.anchor_writer import AnchorWriter
 from step_12_site.browser import Browser, find_browser
@@ -187,6 +189,7 @@ def build_config(
             "disclaimer": SITE_CONFIG["disclaimer"],
             "contact_email": SITE_CONFIG["contact_email"],
             "refs_toggle": SITE_CONFIG["refs_toggle"],
+            "reader": SITE_CONFIG["reader"],
             "terms_path": SITE_CONFIG["terms"]["file"].removesuffix(".md") + "/",
             "terms_footer_text": SITE_CONFIG["terms"]["footer_link_text"],
             "accessibility": {**STATEMENT_CONFIG, "title": accessibility_title,
@@ -203,7 +206,7 @@ def build_config(
         },
         "extra_css": [HEBREW_CSS],
         "exclude_docs": f"/{AGENT_CONFIG['dir']}/\n/{STAMP_FILE}",
-        "hooks": [_config_path(Path(hook.__file__), mkdocs_path) for hook in (agent_hook, heading_hook)],
+        "hooks": [_config_path(Path(hook.__file__), mkdocs_path) for hook in (agent_hook, heading_hook, reader_hook)],
     }
     search = SITE_CONFIG["hebrew_search"]
     if search["enabled"]:

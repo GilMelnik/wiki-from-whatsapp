@@ -1,0 +1,43 @@
+{#- The home page: the search, the stages, short answers, the main tags. Its words are
+    `site.reader.home` of config.json. The opening of index.md is what the agents' copy opens with;
+    its invitation to the About page (`reader.invite`) stands under the note. -#}
+{% import "partials/icons.html" as icons %}
+{% set r = config.extra.reader %}
+{% set h = r.home %}
+{% set share = config.extra.share_banner %}
+<section class="hero wrap"><div>
+  <h1>{{ h.title }}</h1>
+  <p class="lead">{{ h.lead | replace("{count}", reader.count) }}</p>
+  <form class="find" role="search"><label for="q">{{ r.search.question }}</label>
+    <div class="field">{{ icons.glass() }}<input class="q" id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="{{ r.search.placeholder | e }}"></div>
+    <div class="hits" hidden></div><span class="vh live" role="status"></span>
+  </form>
+  <p class="try"><span>{{ h.examples_label }}</span>{% for each in h.examples %}<button type="button" data-q="{{ each | e }}">{{ each }}</button>{% endfor %}</p>
+  <p class="note">{{ h.note }} <a href="#notice">{{ r.full_notice }}</a>
+    {%- if reader.invite %}<span class="how">{{ reader.invite.question }} <a href="{{ (reader.invite.page ~ '/') | url }}">{{ reader.invite.link }}</a></span>{% endif %}</p>
+</div>
+<img src="{{ share.file | url }}" width="{{ share.width }}" height="{{ share.height }}" alt="{{ share.alt | e }}" fetchpriority="high"></section>
+
+<section class="sec tint" id="stages"><div class="wrap route">
+  <div class="rhead"><h2>{{ h.stages_title }}</h2><p>{{ h.stages_text }}</p></div>
+  <div class="rlist">
+  {% for stage in reader.stages %}
+    <details class="stage" name="stage" id="s{{ loop.index }}" style="--c:var(--c{{ loop.index0 % 6 + 1 }})"><summary><span class="num" aria-hidden="true">{{ loop.index }}</span><h3>{{ stage.title }}</h3><span class="desc">{{ stage.line }}</span><span class="count">{{ h.pages | replace("{count}", stage.count) }}</span>{{ icons.chevron() }}</summary>
+    <div class="groups">{% for topic in stage.topics %}<div class="group">{% if topic.title %}<h4>{{ topic.title }}</h4>{% endif %}<ul>{% for each in topic.pages %}<li><a href="{{ each.url | url }}">{{ each.title }}</a></li>{% endfor %}</ul></div>{% endfor %}</div></details>
+  {% endfor %}
+  </div>
+</div></section>
+
+{% if reader.cards %}
+<section class="sec wrap" id="answers"><h2>{{ h.answers_title }}</h2><p class="sub">{{ h.answers_text }}</p>
+<div class="qa">{% for card in reader.cards %}<a class="card" style="--c:var(--c{{ (card.stage or 0) % 6 + 1 }})" href="{{ card.url | url }}"><h3>{{ card.question }}</h3><p>{{ card.answer }}</p><span class="when">{{ h.answer_when | replace("{when}", card.when) }}</span><span class="more">{{ h.answer_more }}</span></a>{% endfor %}</div></section>
+{% endif %}
+
+{% if reader.tags %}
+<section class="sec tint"><div class="wrap"><h2>{{ h.tags_title }}</h2><div class="tags">
+{% for group in h.tags %}<div><h3>{{ group.title }}</h3><ul>
+{%- for label in group.labels %}{% set path = config.extra.agent_markdown.labels_dir ~ "/" ~ label ~ "/" %}
+{%- for topic in reader.tags %}{% for each in topic.pages if each.url == path %}<li><a href="{{ path | url }}">{{ each.title }}</a></li>{% endfor %}{% endfor %}{% endfor -%}
+</ul></div>{% endfor %}
+</div></div></section>
+{% endif %}

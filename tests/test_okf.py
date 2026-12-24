@@ -6,6 +6,7 @@ import copy
 import re
 import subprocess
 import sys
+from html import unescape
 from pathlib import Path
 from typing import Any
 
@@ -273,27 +274,29 @@ def test_mkdocs_strict_build_renders_none_of_the_front_matter(tmp_path: Path) ->
     body = "# קולומביה\n\nתוכן **גלוי** לקורא.\n"
     out = _build_site(
         tmp_path,
-        {"index.md": render_page(fm, body), "page.md": render_page(make_fm(title="עמוד שני"), "# שני\n\nעוד\n")},
+        {"index.md": "# בית\n", "first.md": render_page(fm, body),
+         "page.md": render_page(make_fm(title="עמוד שני"), "# שני\n\nעוד\n")},
     )
     hidden = [
         "okf_version", "wiki-page", "סיכום-סודי-למכונות", "שאלה-סודית", "ישות-סודית", "claim:g-1a2b3c4d",
         "g-1a2b3c4d", "wiki-from-whatsapp/test-model", "stale_after", "usage_window", "2027-05-09",
         "sibling", "first_claim_at",
     ]  # fmt: skip
-    for page in (out / "index.html", out / "page" / "index.html"):
+    for page in (out / "first" / "index.html", out / "page" / "index.html"):
         html = page.read_text(encoding="utf-8")
         article = _article(html)
         assert "תוכן" in article or "עוד" in article
         for token in hidden:
             assert token not in html, f"{token!r} leaked into {page.name}"
         assert "md-status" not in html and "md-tag" not in html
-    index_html = (out / "index.html").read_text(encoding="utf-8")
-    assert fm["title"].replace('"', "&quot;") in index_html or fm["title"] in index_html
-    assert f'<meta name="description" content="{fm["description"]}">' in index_html
+    first_html = (out / "first" / "index.html").read_text(encoding="utf-8")
+    assert f"<title>{fm['title']} - " in unescape(first_html)
+    assert f'<meta name="description" content="{fm["description"]}">' in first_html
     assert "סיכום-סודי-למכונות" not in (out / "search" / "search_index.json").read_text(encoding="utf-8")
 
 
-def test_non_default_status_shows_a_material_nav_badge(tmp_path: Path) -> None:
-    """Why ``stable`` is never written: Material renders any ``status`` as a nav badge."""
-    out = _build_site(tmp_path, {"index.md": render_page(make_fm(status="draft"), "# א\n")})
-    assert "md-status--draft" in (out / "index.html").read_text(encoding="utf-8")
+def test_a_status_is_never_shown_to_the_reader(tmp_path: Path) -> None:
+    """Material shows any ``status`` as a badge in its menu; the site's own menu shows none."""
+    out = _build_site(tmp_path, {"index.md": "# בית\n", "page.md": render_page(make_fm(status="draft"), "# א\n")})
+    html = (out / "page" / "index.html").read_text(encoding="utf-8")
+    assert "md-status" not in html and "draft" not in html

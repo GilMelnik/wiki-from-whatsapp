@@ -22,9 +22,8 @@ A11Y = SITE["accessibility"]
 MENU = A11Y["menu"]
 TITLE = OwnPages(OwnSources(), None, None).title(STATEMENT_FILE)
 ASSETS = PROJECT_ROOT / SITE["custom_dir"] / "assets" / "wiki"
-CSS = (ASSETS / "a11y.css").read_text(encoding="utf-8")
+CSS = (ASSETS / "style.css").read_text(encoding="utf-8")
 WHITE, BLACK = "#ffffff", "#000000"
-SLATE_BACKGROUND = "#1e2129"  # Material's dark page: hsla(232, 15%, 14%)
 TEXT_RATIO = 4.5
 BODY = (
     f"## רקע\n\nטענה.[^{IDS[1]}] ראו [[clinics|המרפאות]].\n\n"
@@ -68,10 +67,11 @@ def contrast(first: str, second: str) -> float:
 
 
 def _properties(selector: str) -> dict[str, str]:
-    """The custom properties a11y.css sets in the rule for exactly ``selector``."""
-    match = re.search(r"(?:^|\n)" + re.escape(selector) + r" \{([^}]*)\}", CSS)
+    """The custom properties style.css sets in the rule for exactly ``selector``, colours as #rrggbb."""
+    match = re.search(r"(?:^|\n|\{)" + re.escape(selector) + r"\{([^}]*)\}", CSS)
     assert match, selector
-    return dict(re.findall(r"(--[\w-]+):\s*([^;]+);", match.group(1)))
+    found = dict(re.findall(r"--([\w-]+):([^;]+)(?:;|$)", match.group(1)))
+    return {name: re.sub(r"^#(.)(.)(.)$", r"#\1\1\2\2\3\3", value) for name, value in found.items()}
 
 
 def test_contrast_is_computed_as_wcag_says() -> None:
@@ -79,38 +79,53 @@ def test_contrast_is_computed_as_wcag_says() -> None:
     assert contrast("#777777", WHITE) == pytest.approx(4.48, abs=0.01)
 
 
-def test_the_palette_takes_our_colours_and_no_web_font() -> None:
-    theme = SITE["mkdocs"]["theme"]
-    assert [(scheme["primary"], scheme["accent"]) for scheme in theme["palette"]] == [("custom", "custom")] * 2
-    assert theme["font"] is False  # Material would load Roboto from Google's font service
+def test_no_web_font_and_the_same_dark_colours_by_system_and_by_button() -> None:
+    assert SITE["mkdocs"]["theme"]["font"] is False  # Material would load Roboto from Google's font service
+    assert "//" not in "".join(re.findall(r"url\(([^)]*)\)", CSS))
+    assert _properties(":root:not([data-theme=light])") == _properties(":root[data-theme=dark]")
 
 
 def test_our_text_colours_reach_4_5_to_1_in_both_schemes() -> None:
-    primary = _properties('[data-md-color-primary="custom"]')
-    accent = _properties('[data-md-color-accent="custom"]')
-    dark_links = _properties('[data-md-color-scheme="slate"][data-md-color-primary="custom"]')
-    dark_accent = _properties('[data-md-color-scheme="slate"][data-md-color-accent="custom"]')
-    pairs = {
-        "header text": (primary["--md-primary-bg-color"], primary["--md-primary-fg-color"]),
-        "links": (primary["--md-typeset-a-color"], WHITE),
-        "hovered links": (accent["--md-accent-fg-color"], WHITE),
-        "dark links": (dark_links["--md-typeset-a-color"], SLATE_BACKGROUND),
-        "dark hovered links": (dark_accent["--md-accent-fg-color"], SLATE_BACKGROUND),
-        # dark scheme, the header keeps the primary colour
-        "dark header text": (primary["--md-primary-bg-color"], primary["--md-primary-fg-color"]),
-    }
-    for name, (text, background) in pairs.items():
-        assert contrast(text, background) >= TEXT_RATIO, name
+    light = _properties(":root")
+    for scheme in (light, {**light, **_properties(":root[data-theme=dark]")}):
+        for ground in ("bg", "soft", "card", "field"):
+            for text in ("ink", "mute", "brand"):
+                assert contrast(scheme[text], scheme[ground]) >= TEXT_RATIO, (text, ground)
+        assert contrast(scheme["brand-ink"], scheme["brand"]) >= TEXT_RATIO  # buttons
+        assert contrast(scheme["old"], scheme["old-bg"]) >= TEXT_RATIO  # an old date
+        assert contrast(scheme["ink"], scheme["mark"]) >= TEXT_RATIO  # a word found by the search
 
 
 def test_high_contrast_reaches_7_to_1() -> None:
-    light = _properties("html.wiki-a11y-contrast [data-md-color-scheme]")
-    dark = {**light, **_properties('html.wiki-a11y-contrast [data-md-color-scheme="slate"]')}
-    for scheme in (light, dark):
-        background = scheme["--md-default-bg-color"]
-        for key in ("--md-default-fg-color", "--md-typeset-color", "--md-typeset-a-color"):
-            assert contrast(scheme[key], background) >= 7, key
-        assert contrast(scheme["--md-primary-bg-color"], scheme["--md-primary-fg-color"]) >= 7
+    light = {name: value.removesuffix("!important") for name, value in _properties("html.wiki-a11y-contrast").items()}
+    dark = {name: value.removesuffix("!important")
+            for name, value in _properties("html.wiki-a11y-contrast[data-dark]").items()}
+    for raw in (light, {**light, **dark}):
+        scheme = {name: "#" + "".join(c * 2 for c in value[1:]) if len(value) == 4 else value
+                  for name, value in raw.items()}
+        for text in ("ink", "mute", "brand"):
+            assert contrast(scheme[text], scheme["bg"]) >= 7, text
+        assert contrast(scheme["brand-ink"], scheme["brand"]) >= 7
+        assert contrast(scheme["old"], scheme["old-bg"]) >= 7
+
+def test_motion_stops_for_the_system_and_for_the_menu_and_every_link_is_highlighted() -> None:
+    """What the statement says of motion and of the highlighted links, pseudo-elements included."""
+    still = "{animation-duration:0s!important;animation-iteration-count:1!important;transition:none!important;scroll-behavior:auto!important}"
+    assert "@media(prefers-reduced-motion:reduce){*,*::before,*::after" + still in CSS
+    assert "html.wiki-a11y-still *,html.wiki-a11y-still *::before,html.wiki-a11y-still *::after{transition:none!important" in CSS
+    assert "html.wiki-a11y-links a{background:#ffeb3b!important;color:#000!important;text-decoration:underline 2px!important" in CSS
+
+
+def test_every_text_size_follows_the_menu_without_a_limit_and_a_found_word_is_in_the_text_colour() -> None:
+    assert "min(var(--wiki-a11y-scale" not in CSS  # headings reach 200 % as the statement says
+    assert "mark{background:var(--mark);color:var(--ink);" in CSS  # its contrast is the one computed above
+
+
+def test_the_menu_stays_closed_in_a_browser_without_popovers() -> None:
+    """Such a browser does not hide the menu by itself: the sheet does, and the script opens it."""
+    assert "@supports not selector(:popover-open){.topics{display:none}.topics.open{display:block}" in CSS
+    script = (ASSETS / "wiki.js").read_text(encoding="utf-8")
+    assert "if (!('popover' in HTMLElement.prototype))" in script and "menu.classList.toggle('open'" in script
 
 
 def test_every_switch_of_the_menu_has_its_style_and_label() -> None:
@@ -127,32 +142,33 @@ def test_every_switch_of_the_menu_has_its_style_and_label() -> None:
 def test_every_page_has_the_accessibility_button_after_the_light_dark_switch(built: Path) -> None:
     sizes, toggles = json.dumps(A11Y["text_sizes"]), json.dumps(A11Y["toggles"])
     for name, html in _pages(built).items():
-        header = html.split('<header class="md-header', 1)[1].split("</header>", 1)[0]
-        palette, menu = header.index('data-md-component="palette"'), header.index('<div class="wiki-a11y">')
-        assert palette < menu < header.index('for="__search"'), name
-        button = re.search(r'<button type="button" class="md-header__button md-icon wiki-a11y__button"([^>]*)>', header)
+        header = html.split('<header class="top">', 1)[1].split("</header>", 1)[0]
+        palette, menu = header.index('class="icon theme"'), header.index('<div class="wiki-a11y">')
+        assert palette < menu, name
+        button = re.search(r'<button type="button" class="icon wiki-a11y__button"([^>]*)>', header)
         assert button, name
         assert 'aria-expanded="false"' in button.group(1) and 'aria-controls="wiki-a11y-menu"' in button.group(1), name
         assert f'aria-label="{MENU["title"]}"' in button.group(1), name
         assert re.search(r'<div class="wiki-a11y__menu" id="wiki-a11y-menu" role="group" aria-labelledby="wiki-a11y-title" hidden>', header), name
         # without JavaScript: a plain link to the statement
-        assert re.search(r'<a class="md-header__button md-icon wiki-a11y__link" href="(?:\.\./|/)*\.?/?accessibility/"', header) or (
+        assert re.search(r'<a class="icon wiki-a11y__link" href="(?:\.\./|/)*\.?/?accessibility/"', header) or (
             name == "accessibility/index.html" and 'wiki-a11y__link" href="./"' in header
         ), name
         toggled = re.findall(r'data-wiki-a11y-toggle="([a-z]+)" aria-pressed="false">.*?</span>([^<]+)</button>', header, re.S)
         assert toggled == [(toggle, MENU[toggle]) for toggle in A11Y["toggles"]], name
         for key in ("close", "text_size", "bigger", "smaller", "text_reset", "reset"):
             assert MENU[key] in header, (name, key)
-        # Material's icon buttons have Hebrew names
-        assert f'for="__drawer" role="button" tabindex="0" aria-expanded="false" aria-label="{A11Y["drawer_label"]}"' in header, name
-        assert 'for="__search" aria-label="חיפוש"' in header, name
+        # the icon buttons have Hebrew names
+        reader = SITE["reader"]
+        for label in (reader["menu"]["title"], reader["search"]["label"], reader["dark"]):
+            assert re.search(rf'<button type="button" class="icon [^>]*aria-label="{label}"', header), (name, label)
         assert f"data-text-sizes='{sizes}' data-toggles='{toggles}'" in html, name
         assert f'data-storage-key="{A11Y["storage_key"]}"' in html, name
 
 
 def test_every_page_is_hebrew_right_to_left_and_asks_no_other_host(built: Path) -> None:
     for name, html in _pages(built).items():
-        assert '<html lang="he"' in html and '<body dir="rtl"' in html, name
+        assert '<html lang="he" dir="rtl">' in html, name
         assert "fonts.googleapis.com" not in html and "fonts.gstatic.com" not in html, name
         assert not re.search(r'<(?:script|img|iframe)[^>]+src="(?:https?:)?//', html), name
         assert not re.search(r'<link[^>]+rel="stylesheet"[^>]+href="(?:https?:)?//', html), name
@@ -161,8 +177,8 @@ def test_every_page_is_hebrew_right_to_left_and_asks_no_other_host(built: Path) 
 def test_the_statement_is_linked_from_every_footer_and_built_like_the_terms(built: Path) -> None:
     footer_link = re.compile(r'<a href="(?:\.\./|/)*(?:accessibility/|\./)">' + re.escape(TITLE) + "</a>")
     for name, html in _pages(built).items():
-        footer = html.split('<footer class="md-footer">', 1)[1]
-        lines = footer.split('<div class="wiki-footer-lines">', 1)[1].split("</div>", 1)[0]
+        footer = html.split('<footer class="legal">', 1)[1]
+        lines = footer.split('<nav class="wiki-footer-lines"', 1)[1]
         assert footer_link.search(lines), name
         assert lines.index(SITE["terms"]["footer_link_text"]) < lines.index(TITLE) < lines.index(SITE["coffee_text"])
     html = _pages(built)["accessibility/index.html"]
