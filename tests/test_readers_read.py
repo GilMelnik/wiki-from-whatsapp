@@ -75,7 +75,7 @@ def test_each_reader_of_a_group_is_asked_once_and_its_review_is_stored(space: Re
         entry["model"] for entry in READERS_CONFIG["kinds"]["language"]["panel"]]
     stage = space.round()
     stored = stage.prompt_path("G01").read_text(encoding="utf-8")
-    assert calls[1].user == f"Reader 2 of 3.\n\n{stored}" and calls[1].items == 4
+    assert calls[1].user == f"Reader 2 of 3.\n\n{stored}"
     # readers 1 and 2 are the same model: only the line that names them parts their requests
     assert calls[0].reader.model == calls[1].reader.model and calls[0].system == calls[1].system
     assert calls[0].user != calls[1].user

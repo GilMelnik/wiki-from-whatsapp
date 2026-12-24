@@ -58,7 +58,7 @@ class Reading:
                     calls.append(Call(
                         call_id, reader, system,
                         user_prompt(reader, len(self.stage.panel), stored), self.kind.schema,
-                        len(self.stage.item_ids(group)), again=self._refused(call_id)))
+                        again=self._refused(call_id)))
         return calls
 
     def _refused(self, call_id: str) -> bool:

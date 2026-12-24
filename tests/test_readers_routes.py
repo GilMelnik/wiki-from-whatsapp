@@ -295,9 +295,9 @@ def test_a_call_whose_answer_was_refused_is_not_served_from_the_cache(made: list
 
 def test_the_estimate_and_the_price_of_what_was_spent(made: list[FakeClient]) -> None:
     config = {**READERS_CONFIG["api"], "estimate": {
-        "chars_per_token": 2, "output_tokens_per_item": {"low": 100, "high": 1000}}}
-    calls = [make_call("G01-A", 1, system="x" * 1000, user="y" * 199000, items=50),
-             make_call("G01-C", 3, FABLE, system="x" * 1000, user="y" * 199000, items=50)]
+        "chars_per_token": 2, "output_tokens_per_call": {"low": 5000, "high": 50000}}}
+    calls = [make_call("G01-A", 1, system="x" * 1000, user="y" * 199000),
+             make_call("G01-C", 3, FABLE, system="x" * 1000, user="y" * 199000)]
     route = ApiRoute(LOGGER, client=FakeClient, config=config)
     opus = [usd("claude-opus-5-5", 100000, out, batch=True) for out in (5000, 50000)]
     fable = [usd(FABLE, 100000, out, batch=True) for out in (5000, 50000)]

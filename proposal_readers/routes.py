@@ -22,7 +22,7 @@ class RouteError(StageError):
 
 @dataclass(frozen=True)
 class Call:
-    """One request to one reader (``id``: ``G<nn>-<letter>``) about ``items`` items. ``again``:
+    """One request to one reader (``id``: ``G<nn>-<letter>``). ``again``:
     an answer to this same request came and did not count, so a stored copy of it must not be
     served."""
 
@@ -31,7 +31,6 @@ class Call:
     system: str
     user: str
     schema: Mapping[str, Any]
-    items: int
     again: bool = False
 
     @property

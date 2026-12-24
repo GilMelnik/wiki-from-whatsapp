@@ -547,7 +547,7 @@
       "provider": "anthropic",
       "batch": true,
       "max_output_tokens": 64000,
-      "estimate": {"chars_per_token": 1.55, "output_tokens_per_item": {"low": 250, "high": 650}}
+      "estimate": {"chars_per_token": 1.55, "output_tokens_per_call": {"low": 12000, "high": 26000}}
     }
   },
   "review": {

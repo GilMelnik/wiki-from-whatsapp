@@ -89,7 +89,7 @@ class ClaudeRoute(Route):
         check = self.config["check"]
         readers = {call.reader.model: call.reader for call in calls}
         return [Call(f"login check of {model}", replace(reader, effort=check["effort"]),
-                     check["system"], check["user"], CHECK_SCHEMA, 0)
+                     check["system"], check["user"], CHECK_SCHEMA)
                 for model, reader in readers.items()]
 
     def _start(self, call: Call) -> subprocess.Popen[str]:

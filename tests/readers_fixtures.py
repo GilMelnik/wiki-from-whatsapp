@@ -149,5 +149,5 @@ def make_call(call_id: str = "G01-A", number: int = 1, model: str = "claude-opus
     """A call about two made-up items."""
     given = {"system": "A synthetic brief.",
              "user": f"Reader {number} of 3.\n\n### Edit p:L1.1\n### Edit p:L1.2\n",
-             "schema": {"type": "object"}, "items": 2, **fields}
+             "schema": {"type": "object"}, **fields}
     return Call(call_id, Reader(number, model, effort), **given)

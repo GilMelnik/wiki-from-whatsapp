@@ -88,13 +88,12 @@ class ApiRoute(Route):
 
     def estimate(self, calls: Sequence[Call]) -> list[str]:
         settings = self.config["estimate"]
-        per_item = settings["output_tokens_per_item"]
+        per_call = settings["output_tokens_per_call"]
         lines, low_sum, high_sum = [], 0.0, 0.0
         for model in dict.fromkeys(call.reader.model for call in calls):
             chosen = [call for call in calls if call.reader.model == model]
             tokens = round(sum(call.chars for call in chosen) / settings["chars_per_token"])
-            items = sum(call.items for call in chosen)
-            low, high = items * per_item["low"], items * per_item["high"]
+            low, high = len(chosen) * per_call["low"], len(chosen) * per_call["high"]
             low_usd, high_usd = (usd(model, tokens, output, batch=self.batch)
                                  for output in (low, high))
             low_sum, high_sum = low_sum + low_usd, high_sum + high_usd
