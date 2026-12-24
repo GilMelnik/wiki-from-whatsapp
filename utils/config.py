@@ -6,7 +6,7 @@ top-level section with ``section(name)``; the sections are ``logging``
 cache/failure paths, batch/JSON knobs), ``entities`` (entity-clustering
 thresholds and signal vocabulary), ``input`` (chat export location and cutoff
 date), ``embedding``, ``classifier``, ``threads``, ``plan``,
-``pages``, ``review``, ``site`` and ``update``. ``LOGGING_CONFIG``,
+``pages``, ``readers``, ``review``, ``site`` and ``update``. ``LOGGING_CONFIG``,
 ``LLM_CONFIG`` and ``ENTITIES_CONFIG`` are shortcuts for the first three.
 
 ``DATA_DIR`` is the parent folder for all pipeline artifacts. It comes from the

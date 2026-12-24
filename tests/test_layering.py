@@ -11,7 +11,8 @@ and task 104).
    several steps use: it imports ``utils`` and steps 1 to 7 only (never steps 8 to 12,
    ``update_run`` or ``review_tool``), and inside it the dependencies go one way:
    ``runs`` -> ``fixes`` -> ``model``. Steps 8 to 12 may import it.
-4. ``update_run`` and ``review_tool`` run the steps and may import them and ``page_engine``.
+4. ``update_run``, ``review_tool`` and ``proposal_readers`` (the readers' stage) work over the steps
+   and may import them and ``page_engine``; no layer below imports them.
 
 The web app has the same kind of guard (``review_tool/web/scripts/check-imports.mjs``).
 """
@@ -25,7 +26,7 @@ from pathlib import Path
 
 from utils.config import PROJECT_ROOT
 
-ORCHESTRATION = ("update_run", "review_tool")
+ORCHESTRATION = ("update_run", "review_tool", "proposal_readers")
 PACKAGE = "page_engine"
 # The package's parts, each importing only itself and the parts before it.
 PACKAGE_PARTS = ("model", "fixes", "runs")
