@@ -3,8 +3,9 @@
 
 - ``round.json``: ``{kind, round, created_at, git_commit, config, max_words_per_group,
   max_items_per_group, panel, counts, refix_of}``;
-- ``groups.json``: ``[{name, pages, words, items}]``; ``groups/G<nn>/<page>.page.md`` and
-  ``<page>.edits.md``: what the readers are shown of each page;
+- ``groups.json``: ``[{name, pages, words, items}]``; ``groups/G<nn>/<page>.page.md``,
+  ``<page>.edits.md`` and any others of the kind (``Packet.parts``): what the readers are shown
+  of each page;
 - ``items.json``: ``{item id: {page, ...}}``, the items the readers judge (the rest of an entry
   is the kind's);
 - ``prompt/system.md`` and ``prompt/G<nn>.md``: the prompts as the readers get them;

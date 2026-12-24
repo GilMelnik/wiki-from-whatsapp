@@ -23,9 +23,9 @@ from page_engine.runs.reviews_check import check
 from proposal_readers.kind import Kind, ReviewPages
 from proposal_readers.panel import StageError
 from proposal_readers.round import Round
-from proposal_readers.rule import Readings
 from utils.file_lock import file_lock
 from utils.json_io import read_input, write_json_file
+from utils.reconcile import backup_file
 
 
 class RoundDecision:
@@ -36,7 +36,7 @@ class RoundDecision:
         self.stage = stage
         self.files = files
         self.logger = logger
-        self.readings = Readings.of(stage)
+        self.readings = kind.readings(stage)
 
     def _write_reviews(self, pages: ReviewPages, real: bool) -> None:
         """Check the round's part of the reviews file and, when ``real``, merge it into it."""
@@ -57,6 +57,8 @@ class RoundDecision:
         path = self.kind.reviews_path
         path.parent.mkdir(parents=True, exist_ok=True)
         with file_lock(path):
+            if self.kind.backs_up_reviews:
+                self.logger.info(f"backup of the reviews file: {backup_file(path)}")
             stored = read_reviews(path, self.kind.name)
             for page_id, entries in pages.items():
                 stored["pages"].setdefault(page_id, {}).update(entries)
