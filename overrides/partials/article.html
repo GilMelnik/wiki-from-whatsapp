@@ -1,0 +1,46 @@
+{#- Every page but the home page: a wiki page, a tag's page, or one of the site's own pages. -#}
+{% import "partials/icons.html" as icons %}
+{% set r = config.extra.reader %}
+{% set wiki = page.meta and page.meta.claims %}
+{% set about = page.file.src_uri == "about.md" %}
+{% set refs = config.extra.refs_toggle %}
+{% set c = r.contribute %}
+<article class="wrap art" style="--c:var(--{{ 'c' ~ (reader.stage % 6 + 1) if reader.stage is not none else 'brand' }})">
+<header>
+  {% if reader.stage is not none %}{% set stage = reader.stages[reader.stage] %}
+  <p class="crumb"><a href="{{ nav.homepage.url | url }}#s{{ reader.stage + 1 }}"><span class="steps" aria-hidden="true">{% for _ in reader.stages %}<i{% if loop.index0 == reader.stage %} class="on"{% endif %}></i>{% endfor %}</span>{{ r.stage | replace("{number}", reader.stage + 1) | replace("{count}", reader.stages | length) | replace("{title}", stage.title) }}</a></p>
+  {% endif %}
+  <h1>{{ page.title }}</h1>
+  {% if wiki and page.meta.generated and wiki.first_claim_at and wiki.last_claim_at %}{% set day = (page.meta.generated.at | string)[:10].split("-") %}
+  <p class="meta">{{ r.updated | replace("{date}", day[2] | int ~ "." ~ day[1] | int ~ "." ~ day[0]) | replace("{claims}", wiki.total) | replace("{first}", (wiki.first_claim_at | string)[:4]) | replace("{last}", (wiki.last_claim_at | string)[:4]) }} <a href="#notice">{{ r.full_notice }}</a></p>
+  {% endif %}
+</header>
+{% if reader.toc | length > 1 and not about %}
+<aside><details class="toc" open><summary><span>{{ r.toc }}</span><b class="cur"></b>{{ icons.chevron() }}</summary><nav aria-label="{{ r.toc | e }}">
+{% if wiki %}<p class="tnote">{{ r.reported }}</p>{% endif %}
+{% for each in reader.toc %}<a href="#{{ each.id }}"><span>{{ each.title }}</span>{% if each.latest %}<time datetime="{{ each.latest }}" data-m="{{ each.latest }}">{{ each.latest[5:] | int }}/{{ each.latest[:4] }}</time>{% endif %}</a>
+{% endfor %}</nav></details></aside>
+{% endif %}
+<div class="body">
+{% if wiki %}
+<div class="key"><p>{{ r.dates_note | replace("{old}", '<span class="d old">' ~ r.dates_note_old ~ '</span>') }}</p><button type="button" class="refsw" aria-pressed="false"><span class="off">{{ refs.show }}</span><span class="on">{{ refs.hide }}</span></button></div>
+{% endif %}
+{% if about %}
+{% for line in r.about_short %}<p>{{ line }}</p>{% endfor %}
+<p><a href="mailto:{{ config.extra.contact_email }}">{{ config.extra.contact_email }}</a> · <a href="{{ c.repository }}">GitHub</a></p>
+<details class="long"><summary>{{ r.about_full }}</summary>
+{{ page.content }}
+</details>
+{% else %}
+{{ page.content }}
+{% endif %}
+{% if wiki %}
+<section class="fix" aria-labelledby="fix"><h2 id="fix">{{ c.title }}</h2><p>{{ c.text }}</p>
+<p class="acts"><button type="button" class="copy" data-copied="{{ c.copied | e }}" data-failed="{{ c.failed | e }}">{{ c.button }}</button><a href="{{ (c.file[:-3] ~ '/') | url }}">{{ c.how }}</a></p>
+<textarea readonly rows="6" hidden aria-label="{{ c.button | e }}">{{ c.prompt | replace("{guide}", config.site_url ~ c.file[:-3] ~ "/" ~ config.extra.agent_markdown.twin_file) | replace("{title}", page.title) | replace("{url}", page.canonical_url) | replace("{file}", "docs/" ~ page.file.src_uri) | e }}</textarea></section>
+{% endif %}
+{% if reader.before or reader.after %}
+<nav class="next" aria-label="{{ r.before | e }}, {{ r.after | e }}">{% if reader.before %}<a href="{{ reader.before.url | url }}"><small>{{ r.before }}</small>{{ reader.before.title }}</a>{% else %}<span></span>{% endif %}{% if reader.after %}<a href="{{ reader.after.url | url }}"><small>{{ r.after }}</small>{{ reader.after.title }}</a>{% endif %}</nav>
+{% endif %}
+<p class="up"><a href="#main">{{ r.top }}</a></p>
+</div></article>

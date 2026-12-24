@@ -100,7 +100,7 @@ def agent_settings() -> dict[str, Any]:
              "tag": AGENT_CONFIG["date_tag"], "span_tag": AGENT_CONFIG["date_span_tag"]}
     return {**{key: AGENT_CONFIG[key] for key in keys}, "index_file": section("mcp")["index_file"],
             "site_url": SITE_CONFIG["url"], "labels_dir": SITE_CONFIG["labels_dir"], "home_file": HOME_FILE,
-            "own_files": list(INFO_FILES), "dates": dates}
+            "own_files": [*INFO_FILES, SITE_CONFIG["reader"]["contribute"]["file"]], "dates": dates}
 
 
 TWINS = Twins.of(agent_settings())

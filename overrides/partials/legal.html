@@ -1,0 +1,20 @@
+{#- The foot of every page: the disclaimer (the agreement sentence, where only the words that
+    stand for `{terms}` link the terms page, and the contact sentence, where `{email}` is the
+    address as a mail link; then the note that the words for a baby and a child mean a girl
+    too), the site's own pages and the support line. -#}
+{% set disclaimer = config.extra.disclaimer %}
+{% set email = config.extra.contact_email %}
+{% set agreement = disclaimer.agreement.split("{terms}") %}
+{% set contact = disclaimer.contact.split("{email}") %}
+<footer class="legal"><div class="wrap">
+<section class="wiki-disclaimer" aria-labelledby="notice"><h2 id="notice">{{ disclaimer.label | e }}</h2>
+<p>{{ disclaimer.text | e }}
+{{ agreement[0] | e }}<a href="{{ config.extra.terms_path | url }}">{{ disclaimer.terms_link_text | e }}</a>{{ agreement[1] | e }}
+{{ contact[0] | e }}<a href="mailto:{{ email | e }}">{{ email | e }}</a>{{ contact[1] | e }}</p>
+<p>{{ disclaimer.gender_note | e }}</p></section>
+<nav class="wiki-footer-lines" aria-label="{{ config.site_name | e }}">
+<a href="{{ (config.extra.reader.contribute.file[:-3] ~ '/') | url }}">{{ config.extra.reader.contribute.footer }}</a>
+<a href="{{ config.extra.terms_path | url }}">{{ config.extra.terms_footer_text | e }}</a>
+<a href="{{ config.extra.accessibility.path | url }}">{{ config.extra.accessibility.title | e }}</a></nav>
+{% if config.extra.coffee_url %}<p class="coffee">{{ config.extra.coffee_text | e }} <a href="{{ config.extra.coffee_url | e }}" target="_blank" rel="noopener">{{ config.extra.coffee_link_text | e }}</a></p>{% endif %}
+</div></footer>

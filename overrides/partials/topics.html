@@ -1,0 +1,21 @@
+{#- The menu of every page: each stage's topics and pages, then the tags. The topic of the page
+    is open and the page marked. It stays open at the side on a wide screen and opens from the
+    menu button on a narrow one (a popover: no script needed). -#}
+{% set r = config.extra.reader %}
+{% macro topic(title, pages) %}
+<details{% if page in pages %} open{% endif %}><summary>{{ title }}</summary><ul>
+{%- for each in pages %}<li><a href="{{ each.url | url }}"{% if each == page %} aria-current="page"{% endif %}>{{ each.title }}</a></li>{% endfor -%}
+</ul></details>
+{% endmacro %}
+<nav id="topics" class="topics" popover aria-label="{{ r.menu.title | e }}">
+<p class="thead"><b>{{ r.menu.title }}</b><button type="button" class="icon" popovertarget="topics" popovertargetaction="hide" aria-label="{{ r.menu.close | e }}">×</button></p>
+<a class="home" href="{{ nav.homepage.url | url }}">{{ r.menu.home }}</a>
+{% for stage in reader.stages %}
+<h2>{{ stage.title }}</h2>
+{% for each in stage.topics %}{{ topic(each.title or stage.title, each.pages) }}{% endfor %}
+{% endfor %}
+{% if reader.tags %}
+<h2>{{ r.menu.tags }}</h2>
+{% for each in reader.tags %}{{ topic(each.title or r.menu.tags, each.pages) }}{% endfor %}
+{% endif %}
+</nav>

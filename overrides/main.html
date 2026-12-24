@@ -1,35 +1,35 @@
-{% extends "base.html" %}
-
-{#- Everything the reader sees on top of Material: the disclaimer, the references toggle, the
-    copy-link icons of the section headings and their status line, the footer lines (terms and
-    accessibility statement links, support line); the accessibility button and its menu are in
-    partials/header.html. The wording and the settings come from config.json (`site`). a11y.js
-    is loaded in the head so that the reader's settings apply before the first paint. The icon
-    of the heading links is the svg named by `heading_links.icon`, handed to wiki.css as a
-    custom property (python-markdown writes the link itself, so no svg can go inside it). -#}
-
-{% block extrahead %}
-  <link rel="stylesheet" href="{{ 'assets/wiki/wiki.css' | url }}">
-  <link rel="stylesheet" href="{{ 'assets/wiki/a11y.css' | url }}">
+{#- The whole page. Material is still the theme mkdocs loads (its search index, its icons), but
+    nothing of its look: this file does not extend base.html. The words and the settings come
+    from config.json (`site`), what is counted or looked up (`reader`) from
+    step_12_site/reader_hook.py. a11y.js and the small script under it run in the head, so the
+    reader's settings apply before the first paint. -#}
+{%- set r = config.extra.reader -%}
+{%- set home = page and page.is_homepage -%}
+{%- set wiki = page and page.meta and page.meta.claims -%}
+{%- set own_title = r.not_found if not page else (config.site_name if home or not page.title else (page.meta.title or page.title)) -%}
+{%- set description = page.meta.description if page and page.meta and page.meta.description else config.site_description -%}
+{%- set root = ('assets/' | url)[:-7] -%}
+{%- set share = config.extra.share_banner -%}
+{%- set a11y = config.extra.accessibility -%}
+{%- set heading_links = config.extra.heading_links -%}
+{%- set refs = config.extra.refs_toggle -%}
+<!doctype html>
+<html lang="{{ config.theme.language }}" dir="{{ config.theme.direction }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% if page and not home %}{{ own_title | striptags }} - {% endif %}{{ config.site_name }}</title>
+  <meta name="description" content="{{ description | e }}">
+  {% if page and page.canonical_url %}<link rel="canonical" href="{{ page.canonical_url }}">{% endif %}
   {% if page and page.meta and page.meta.markdown_twin %}<link rel="alternate" type="text/markdown" href="{{ page.canonical_url }}{{ page.meta.markdown_twin }}">{% endif %}
-  <script src="{{ 'assets/wiki/refs-toggle.js' | url }}" data-storage-key="{{ config.extra.refs_toggle.storage_key | e }}"></script>
-  {% set a11y = config.extra.accessibility %}
-  <script src="{{ 'assets/wiki/a11y.js' | url }}" data-storage-key="{{ a11y.storage_key | e }}" data-text-sizes='{{ a11y.text_sizes | tojson }}' data-toggles='{{ a11y.toggles | tojson }}'></script>
-  {% set heading_links = config.extra.heading_links %}
-  {% set link_icon %}{% include ".icons/" ~ heading_links.icon ~ ".svg" %}{% endset %}
-  <style>:root { --wiki-heading-link-icon: url("data:image/svg+xml,{{ link_icon | trim | urlencode }}"); }</style>
-  <script src="{{ 'assets/wiki/heading-links.js' | url }}" data-copied="{{ heading_links.copied | e }}" data-failed="{{ heading_links.copy_failed | e }}" data-seconds="{{ heading_links.message_seconds }}"></script>
   {#- The link preview (Open Graph, read by WhatsApp, Facebook, Telegram, iMessage, Slack; X
       reads it too, with its own card kind): one image for the whole site (site.share_banner),
-      the page's own title and description. Addresses are absolute: the apps fetch them. -#}
-  {% set share = config.extra.share_banner %}
-  {% set share_title = config.site_name if not page or page.is_homepage or not page.title else page.title %}
-  {% set share_description = page.meta.description if page and page.meta and page.meta.description else config.site_description %}
+      the page's own title and description. Addresses are absolute: the apps fetch them. #}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{{ config.site_name | e }}">
   <meta property="og:locale" content="{{ share.locale | e }}">
-  <meta property="og:title" content="{{ share_title | striptags | e }}">
-  <meta property="og:description" content="{{ share_description | e }}">
+  <meta property="og:title" content="{{ (own_title if page else config.site_name) | striptags | e }}">
+  <meta property="og:description" content="{{ description | e }}">
   {% if page and page.canonical_url %}<meta property="og:url" content="{{ page.canonical_url | e }}">{% endif %}
   <meta property="og:image" content="{{ config.site_url ~ share.file }}">
   <meta property="og:image:type" content="{{ share.type | e }}">
@@ -37,68 +37,35 @@
   <meta property="og:image:height" content="{{ share.height }}">
   <meta property="og:image:alt" content="{{ share.alt | e }}">
   <meta name="twitter:card" content="{{ share.twitter_card | e }}">
-{% endblock %}
-
-{#- The disclaimer in Material's own info admonition (what `!!! info "title"` renders), which the
-    theme styles only inside `md-typeset`. After the text: the agreement sentence, where only the
-    words that stand for `{terms}` link the terms page, and the contact sentence, where `{email}`
-    is the address as a mail link. A second paragraph holds the note that the words for a baby
-    and a child mean a girl too. An aside, so it is a landmark of its own. -#}
-{% block hero %}
-  {% set disclaimer = config.extra.disclaimer %}
-  {% set email = config.extra.contact_email %}
-  {% set agreement = disclaimer.agreement.split("{terms}") %}
-  {% set contact = disclaimer.contact.split("{email}") %}
-  <aside class="wiki-disclaimer md-grid md-typeset" aria-label="{{ disclaimer.label | e }}">
-    <div class="admonition info" role="note">
-      <p class="admonition-title">{{ disclaimer.label | e }}</p>
-      <p>{{ disclaimer.text | e }}
-        {{ agreement[0] | e }}<a href="{{ config.extra.terms_path | url }}">{{ disclaimer.terms_link_text | e }}</a>{{ agreement[1] | e }}
-        {{ contact[0] | e }}<a href="mailto:{{ email | e }}">{{ email | e }}</a>{{ contact[1] | e }}</p>
-      <p>{{ disclaimer.gender_note | e }}</p>
-    </div>
-  </aside>
-{% endblock %}
-
-{#- Only wiki pages carry claims in their front matter: they are the pages with references.
-    The status line of the heading links is empty until a link is copied (heading-links.js). -#}
+  <link rel="icon" href="{{ 'assets/wiki/favicon.png' | url }}">
+  <script src="{{ 'assets/wiki/a11y.js' | url }}" data-storage-key="{{ a11y.storage_key | e }}" data-text-sizes='{{ a11y.text_sizes | tojson }}' data-toggles='{{ a11y.toggles | tojson }}'></script>
+  <script>try{const s=localStorage,h=document.documentElement;if(s.theme)h.dataset.theme=s.theme;if(s.getItem({{ refs.storage_key | tojson }})==='1')h.classList.add('refs')}catch{}</script>
+  <script src="{{ 'assets/wiki/heading-links.js' | url }}" data-copied="{{ heading_links.copied | e }}" data-failed="{{ heading_links.copy_failed | e }}" data-seconds="{{ heading_links.message_seconds }}"></script>
+  <link rel="preload" href="{{ 'assets/wiki/plex-hebrew-400.woff2' | url }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ 'assets/wiki/style.css' | url }}">
+  {% set link_icon %}{% include ".icons/" ~ heading_links.icon ~ ".svg" %}{% endset %}
+  <style>:root { --wiki-heading-link-icon: url("data:image/svg+xml,{{ link_icon | trim | urlencode }}"); }</style>
+</head>
+<body data-root="{{ root }}" data-refs-key="{{ refs.storage_key | e }}" data-old-months="{{ r.old_months }}">
+<a class="skip" href="#main">{{ r.skip }}</a>
+{% include "partials/top.html" %}
+{% include "partials/topics.html" %}
+<main id="main">
 {% block content %}
-  {% if page and page.meta and page.meta.claims %}
-    {% set toggle = config.extra.refs_toggle %}
-    <div class="wiki-tools">
-      <button type="button" class="wiki-refs-toggle" aria-pressed="false">
-        <span class="wiki-refs-toggle__label">{{ toggle.label | e }}:</span>
-        <span class="wiki-refs-toggle__state wiki-refs-toggle__state--on">{{ toggle.state_on | e }}</span>
-        <span class="wiki-refs-toggle__state wiki-refs-toggle__state--off">{{ toggle.state_off | e }}</span>
-      </button>
-    </div>
-  {% endif %}
-  {{ super() }}
-  <div class="wiki-copy-status" role="status"></div>
+{% if home %}
+  {% include "partials/home.html" %}
+{% elif page %}
+  {% include "partials/article.html" %}
+{% endif %}
 {% endblock %}
-
-{#- Material's footer (partials/footer.html without the page links, which the site does not turn
-    on), opened by two quiet lines: the terms and accessibility statement links, and right under
-    them the support line. Inside the footer element, so they are in its landmark. -#}
-{% block footer %}
-  <footer class="md-footer">
-  <div class="wiki-footer-lines">
-    <p>
-      <a href="{{ config.extra.terms_path | url }}">{{ config.extra.terms_footer_text | e }}</a>
-      <span aria-hidden="true">·</span>
-      <a href="{{ config.extra.accessibility.path | url }}">{{ config.extra.accessibility.title | e }}</a>
-    </p>
-    {% if config.extra.coffee_url %}
-      <p>
-        {{ config.extra.coffee_text | e }}
-        <a href="{{ config.extra.coffee_url | e }}" target="_blank" rel="noopener">{{ config.extra.coffee_link_text | e }}</a>
-      </p>
-    {% endif %}
-  </div>
-  <div class="md-footer-meta md-typeset">
-    <div class="md-footer-meta__inner md-grid">
-      {% include "partials/copyright.html" %}
-    </div>
-  </div>
-  </footer>
-{% endblock %}
+{%- if not page %}
+  <section class="wrap art lost"><header><h1>{{ r.not_found }}</h1><p class="meta">{{ r.not_found_text }}</p></header></section>
+{%- endif %}
+</main>
+{% include "partials/legal.html" %}
+<div class="wiki-copy-status" role="status"></div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-word"><div><h2 id="sheet-word"></h2><p></p><a class="go" href="">{{ r.term_more }}</a><button type="button" class="shut">{{ r.term_close }}</button></div></dialog>
+<script src="{{ 'assets/wiki/wiki.js' | url }}" defer></script>
+</body>
+</html>
