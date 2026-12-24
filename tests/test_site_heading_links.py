@@ -54,7 +54,7 @@ def _html(built: Path, page: str) -> str:
 
 def _headings(built: Path, page: str) -> list[tuple[int, str, str]]:
     """(level, id, inner html) of every heading of the page's text that has an id."""
-    article = _html(built, page).split('<div class="body">', 1)[1].split('<section class="fix"', 1)[0].split("</article>", 1)[0]
+    article = _html(built, page).split('<div class="body">', 1)[1].split("</article>", 1)[0]
     return [(int(level), anchor, inner) for level, anchor, inner in HEADING.findall(article)]
 
 

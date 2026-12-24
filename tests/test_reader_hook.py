@@ -1,5 +1,5 @@
 """What ``reader_hook`` adds to the pages: the dates, the hard words, the months of the table of
-contents, the invitation of the home page, the "found a mistake?" box and the search files."""
+contents, the invitation of the home page and the search files."""
 
 from __future__ import annotations
 
@@ -85,14 +85,12 @@ def test_the_page_shows_dates_and_the_month_of_each_section(built: Path) -> None
     assert entries == [("רקע", "<time"), ("בלי תאריך", "")]
 
 
-def test_only_wiki_pages_name_the_address_to_write_a_correction_to(built: Path) -> None:
-    html = (built / "agencies" / "index.html").read_text(encoding="utf-8")
-    box = html.split('<section class="fix"', 1)[1].split("</section>", 1)[0]
-    assert f'<h2 id="fix">{READER["fix_title"]}</h2>' in box
-    assert f'<a href="mailto:{SITE["contact_email"]}">{SITE["contact_email"]}</a>' in box
-    assert "<button" not in box and "<textarea" not in box  # nothing for an AI agent to copy
-    for name in ("index.html", "about/index.html", "labels/usa/index.html", "404.html"):
-        assert '<section class="fix"' not in (built / name).read_text(encoding="utf-8"), name
+def test_no_page_asks_the_reader_for_corrections(built: Path) -> None:
+    """The contact address stands in the notice at the foot of every page; nothing else invites an edit."""
+    for name in ("agencies/index.html", "index.html", "about/index.html", "labels/usa/index.html", "404.html"):
+        html = (built / name).read_text(encoding="utf-8")
+        assert 'class="fix"' not in html and "<textarea" not in html and "contribute" not in html, name
+        assert f'href="mailto:{SITE["contact_email"]}"' in html.split('<footer class="legal">', 1)[1], name
 
 
 def test_the_invitation_is_the_question_and_the_link_that_close_the_home_page_s_opening() -> None:

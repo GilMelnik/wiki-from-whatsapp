@@ -306,11 +306,6 @@ html.wiki-a11y-links a{background:#ffeb3b!important;color:#000!important;text-de
 .sheet .shut{background:none;color:var(--ink);margin-top:6px}
 @media(prefers-reduced-motion:no-preference){.sheet[open]{animation:up .22s ease-out}@keyframes up{from{transform:translateY(100%)}}}
 
-/* ---- "found a mistake?": the address to write to ---- */
-.body .fix{margin-top:48px;padding:20px 22px;border-radius:14px;background:var(--soft)}
-.body .fix h2{margin:0 0 6px;padding:0;border:0;font-size:calc(20px*var(--wiki-a11y-scale,1))}
-.body .fix p{margin:0;font-size:calc(16px*var(--wiki-a11y-scale,1));line-height:1.6}
-.body .fix a{min-height:44px;display:inline-flex;align-items:center}
 
 /* ---- the site's own pages, code and tables ---- */
 .long{margin-top:28px;border-top:1px solid var(--line)}
@@ -323,4 +318,4 @@ html:not(.wiki-js) :is(.wiki-a11y__button,.theme,.refsw),html.wiki-js .wiki-a11y
 .wiki-a11y__icon svg{width:20px;height:20px;fill:currentColor;display:block;margin-inline-end:10px}
 .wiki-a11y__close .wiki-a11y__icon svg{margin:auto}
 .wiki-a11y__title{font-weight:700}.wiki-a11y__size-label{padding:4px 10px}
-@media print{.fix,.tip,.headerlink,.wiki-copy-status,.topics{display:none!important}}
+@media print{.tip,.headerlink,.wiki-copy-status,.topics{display:none!important}}
