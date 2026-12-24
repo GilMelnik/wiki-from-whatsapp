@@ -511,6 +511,15 @@
           {"model": "claude-opus-5-5", "effort": "high"},
           {"model": "claude-fable-5-2", "effort": "high"}
         ]
+      },
+      "refine": {
+        "max_words_per_group": 9000,
+        "max_items_per_group": 100,
+        "panel": [
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-opus-5-5", "effort": "high"}
+        ]
       }
     },
     "claude": {

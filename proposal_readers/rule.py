@@ -22,14 +22,15 @@ OWN_FILES = {MINE: ("mine", "M"), WAIT: ("wait", "W")}
 
 
 def outcome_of(reviews: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
-    """One item's three reviews (by reader) as its outcome under the rule."""
+    """One item's three reviews (by reader) as its outcome under the rule. A review holds a
+    ``suggestion`` only when the kind's readers write one."""
     sound = sum(1 for review in reviews.values() if review["verdict"] == SOUND)
     status = KEEP if sound == len(LETTERS) else MINE if sound == len(LETTERS) - 1 else WAIT
     return {"verdicts": {name: review["verdict"] for name, review in reviews.items()},
             "notes": {name: review["note"].strip() for name, review in reviews.items()
                       if review["note"].strip()},
             "suggestions": {name: review["suggestion"] for name, review in reviews.items()
-                            if review["suggestion"] and review["verdict"] != SOUND},
+                            if review.get("suggestion") and review["verdict"] != SOUND},
             "status": status}
 
 
