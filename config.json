@@ -496,6 +496,60 @@
       }
     }
   },
+  "readers": {
+    "route": "claude",
+    "rounds_folder": "readers",
+    "attempts": 2,
+    "own_chunk": 40,
+    "near_chars": 450,
+    "kinds": {
+      "language": {
+        "max_words_per_group": 9000,
+        "max_items_per_group": 100,
+        "panel": [
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-fable-5-2", "effort": "high"}
+        ]
+      },
+      "refine": {
+        "max_words_per_group": 9000,
+        "max_items_per_group": 100,
+        "panel": [
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-opus-5-5", "effort": "high"}
+        ]
+      },
+      "fixes": {
+        "max_words_per_group": 9000,
+        "max_items_per_group": 30,
+        "panel": [
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-opus-5-5", "effort": "high"},
+          {"model": "claude-sonnet-5-5", "effort": "high"}
+        ]
+      }
+    },
+    "claude": {
+      "command": "claude",
+      "concurrency": 6,
+      "timeout_seconds": 3600,
+      "keep_env": ["HOME", "PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "TMPDIR", "XDG_CONFIG_HOME",
+                   "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "CLAUDE_CONFIG_DIR"],
+      "check": {
+        "effort": "low",
+        "system": "This is a check of the connection. Answer in the structured form you are given.",
+        "user": "Set ready to true."
+      }
+    },
+    "api": {
+      "provider": "anthropic",
+      "batch": true,
+      "max_output_tokens": 64000,
+      "estimate": {"chars_per_token": 1.55, "output_tokens_per_call": {"low": 12000, "high": 26000}}
+    }
+  },
   "review": {
     "host": "127.0.0.1",
     "port": 8780,
